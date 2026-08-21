@@ -95,6 +95,7 @@ public sealed partial class HomePage : Page
                 }
                 : new
                 {
+                    item_id = item.Id,
                     index = item.Index,
                     url = urlBox.Text.Trim(),
                     minutes,
@@ -172,7 +173,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        var result = await AppServices.Bridge.SendCommandAsync("remove", new { index = item.Index });
+        var result = await AppServices.Bridge.SendCommandAsync("remove", new { item_id = item.Id, index = item.Index });
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);

@@ -13,5 +13,8 @@ public sealed class CampaignItem
     public string Channels { get; set; } = "";
     public string GameImage { get; set; } = "";
     public string RewardImage { get; set; } = "";
+    public string EndsAt { get; set; } = "";
+    public bool IsExpired { get; set; }
+    public bool CanAdd => !IsExpired;
     public string RawJson { get; set; } = "";
 }

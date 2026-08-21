@@ -58,7 +58,7 @@ class StreamWorker(threading.Thread):
         self.offline_fresh_checks_to_switch = max(0, int(offline_fresh_checks_to_switch or 0))
         # Anti rate-limit: cache "is live" checks
         self._last_live_check = 0.0
-        self._last_live_value = True
+        self._last_live_value = None
         self._live_check_interval = 10  # seconds (reduced for faster detection)
         self._last_live_source = "unknown"  # api | dom | unknown
         # Category check interval (check every 30 seconds)
@@ -66,6 +66,7 @@ class StreamWorker(threading.Thread):
         self._category_check_interval = 30  # seconds
         self._last_quality_apply = 0.0
         self._quality_apply_until = 0.0
+        self._elapsed_fraction = 0.0
 
     def run(self):
         """Main worker loop"""
@@ -139,12 +140,17 @@ class StreamWorker(threading.Thread):
                 pass
 
             last_report = 0
+            last_tick = time.monotonic()
             while not self.stop_event.is_set():
+                now_tick = time.monotonic()
+                tick_seconds = max(0.0, now_tick - last_tick)
+                last_tick = now_tick
                 prev_live_check = self._last_live_check
                 live = self.is_stream_live()
                 fresh_check = self._last_live_check != prev_live_check
+                player_active = None
                 try:
-                    self.ensure_player_state()
+                    player_active = self.ensure_player_state()
                 except Exception:
                     pass
                 try:
@@ -153,13 +159,13 @@ class StreamWorker(threading.Thread):
                     pass
 
                 if fresh_check:
-                    if live:
+                    if live is True:
                         self._offline_fresh_checks = 0
-                    else:
+                    elif live is False:
                         self._offline_fresh_checks += 1
 
                 if (
-                    not live
+                    live is False
                     and self.offline_fresh_checks_to_switch
                     and self._offline_fresh_checks >= self.offline_fresh_checks_to_switch
                 ):
@@ -177,8 +183,7 @@ class StreamWorker(threading.Thread):
                             self.ended_because_wrong_category = True
                             break
                 
-                if live:
-                    self.elapsed_seconds += 1
+                self._record_playback_interval(tick_seconds, live, player_active)
                 if time.time() - last_report >= 1:
                     last_report = time.time()
                     if self.on_update:
@@ -211,6 +216,15 @@ class StreamWorker(threading.Thread):
                     self.on_finish(self.elapsed_seconds, self.completed)
             except Exception:
                 pass
+
+    def _record_playback_interval(self, seconds, live, player_active):
+        if live is not True or player_active is not True:
+            return
+        self._elapsed_fraction += max(0.0, float(seconds or 0))
+        whole_seconds = int(self._elapsed_fraction)
+        if whole_seconds:
+            self.elapsed_seconds += whole_seconds
+            self._elapsed_fraction -= whole_seconds
 
     def _position_driver(self):
         try:
@@ -437,28 +451,31 @@ class StreamWorker(threading.Thread):
             self._last_live_source = "unknown"
             return self._last_live_value
         except Exception:
-            self._last_live_value = False
+            self._last_live_value = None
             self._last_live_source = "unknown"
             return False
         finally:
             # Add slight jitter to desync multiple workers
             jitter = random.uniform(-3, 3)
-            base_interval = 8 if self._last_live_value else 5  # More frequent when offline
+            base_interval = 8 if self._last_live_value is True else 5
             self._live_check_interval = max(4, base_interval + jitter)
             self._last_live_check = now
 
     def ensure_player_state(self):
-        """Ensure video player is in the correct state (muted, hidden, etc.)"""
+        """Apply player settings and report whether video playback is advancing."""
         try:
             hide = "true" if self.hide_player else "false"
             muted = "true" if self.mute else "false"
             volume = "0" if self.mute else "1"
             mini = "true" if (not self.hide_player and self.mini_player) else "false"
             js = f"""
-            (function(){{
+            return (function(){{
               var v = document.querySelector('video');
               if (v) {{
                 try {{ v.muted = {muted}; v.volume = {volume}; }} catch(e) {{}}
+                if (v.paused) {{
+                  try {{ v.play().catch(function(){{}}); }} catch(e) {{}}
+                }}
                 if ({hide}) {{
                   v.style.opacity='0';
                   v.style.width='1px';
@@ -485,10 +502,12 @@ class StreamWorker(threading.Thread):
                   v.style.right='';
                   v.style.pointerEvents='';
                 }}
+                return !v.paused && v.readyState >= 2;
               }}
+              return null;
             }})();
             """
-            self.driver.execute_script(js)
+            return self.driver.execute_script(js)
         except Exception:
-            pass
+            return None
 

@@ -147,6 +147,7 @@ public sealed class AppState : INotifyPropertyChanged
             {
                 Drops.Add(new DropItem
                 {
+                    Id = ReadString(item, "id"),
                     Index = ReadInt(item, "index"),
                     Drop = ReadString(item, "drop"),
                     Creator = ReadString(item, "creator"),
@@ -230,6 +231,7 @@ public sealed class AppState : INotifyPropertyChanged
 
                     Drops.Add(new DropItem
                     {
+                        Id = ReadString(item, "id"),
                         Index = Drops.Count,
                         Drop = drop,
                         Creator = creator,

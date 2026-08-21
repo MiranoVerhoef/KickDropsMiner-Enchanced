@@ -5,6 +5,8 @@ namespace KickDropsMiner_WinUI.Models;
 
 public sealed class DropItem : INotifyPropertyChanged
 {
+    public string Id { get; set; } = "";
+
     private int _index;
     private string _drop = "";
     private string _creator = "";

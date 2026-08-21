@@ -1,6 +1,7 @@
 """Configuration management for KickDropsMiner"""
 import json
 import os
+import uuid
 from utils.helpers import CONFIG_FILE
 
 
@@ -28,12 +29,16 @@ class Config:
 
     def load(self):
         """Load configuration from file"""
+        needs_save = False
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             self.items = data.get("items", [])
             # Migrate old items format to new format with campaign info
             for item in self.items:
+                if not item.get("id"):
+                    item["id"] = uuid.uuid4().hex
+                    needs_save = True
                 if "campaign_id" not in item:
                     item["campaign_id"] = None
                 if "campaign_channels" not in item:
@@ -85,6 +90,8 @@ class Config:
             self.default_account_id = data.get("default_account_id")
             self.account_selection_mode = data.get("account_selection_mode", "default")
             self._migrate_accounts()
+            if needs_save:
+                self.save()
         else:
             self.items = []
             self._migrate_accounts()
@@ -127,8 +134,15 @@ class Config:
             "default_account_id": self.default_account_id,
             "account_selection_mode": self.account_selection_mode,
         }
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        config_dir = os.path.dirname(CONFIG_FILE)
+        if config_dir:
+            os.makedirs(config_dir, exist_ok=True)
+        temp_file = f"{CONFIG_FILE}.tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_file, CONFIG_FILE)
 
     def add(
         self,
@@ -151,6 +165,7 @@ class Config:
     ):
         """Add item with optional campaign grouping"""
         item = {
+            "id": uuid.uuid4().hex,
             "url": url,
             "minutes": minutes,
             "campaign_id": campaign_id,

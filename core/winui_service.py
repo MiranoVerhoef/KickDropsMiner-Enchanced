@@ -15,13 +15,12 @@ from core import (
     CookieManager,
     StreamWorker,
     make_chrome_driver,
-    kick_is_live_by_api,
     claim_available_drops,
     fetch_drops_campaigns_and_progress,
     fetch_drops_progress,
-    is_campaign_expired,
 )
 from core.browser import accept_kick_cookies
+from core.api import kick_live_status_by_api
 from utils.helpers import (
     DATA_DIR,
     cookie_file_for_account,
@@ -43,6 +42,7 @@ class WinUIBackend:
         self.workers = {}
         self.queue_running = False
         self.queue_current_idx = None
+        self.queue_current_item_id = None
         self._ignored_finishes = set()
         self._last_progress_log = {}
         self._last_progress_sync = {}
@@ -95,7 +95,7 @@ class WinUIBackend:
                 "ok": True,
                 "status": self._status,
                 "queue_running": self.queue_running,
-                "queue_current_idx": self.queue_current_idx,
+                "queue_current_idx": self._find_item_index(self.queue_current_item_id),
                 "accounts": [
                     {
                         **account,
@@ -149,7 +149,8 @@ class WinUIBackend:
         return {"ok": True, **self.state()}
 
     def edit_manual(self, payload):
-        idx = int(payload.get("index", -1))
+        item_id = payload.get("item_id")
+        idx = self._resolve_item_index(item_id) if item_id else int(payload.get("index", -1))
         url = (payload.get("url") or "").strip()
         minutes = int(payload.get("minutes") or 0)
         account_id = payload.get("account_id")
@@ -161,7 +162,7 @@ class WinUIBackend:
             return {"ok": False, "error": "Invalid URL"}
         with self._lock:
             self.config.load()
-            if idx < 0 or idx >= len(self.config.items):
+            if idx is None or idx < 0 or idx >= len(self.config.items):
                 return {"ok": False, "error": "Invalid item index"}
             item = self.config.items[idx]
             if not item.get("is_manual_link"):
@@ -214,8 +215,6 @@ class WinUIBackend:
                         reward["progress"] = 0.0
                         reward["claimed"] = False
 
-                if is_campaign_expired(campaign):
-                    continue
                 serialized = self._serialize_campaign(campaign)
                 mapped.append(serialized)
                 self.emit({
@@ -243,6 +242,8 @@ class WinUIBackend:
         account_id = payload.get("account_id")
         if not isinstance(campaign, dict):
             return {"ok": False, "error": "Missing campaign"}
+        if self._campaign_has_ended(campaign):
+            return {"ok": False, "error": "This drop campaign has ended"}
         with self._lock:
             if not account_id and self.config.accounts:
                 account_id = self.config.accounts[0].get("id")
@@ -270,6 +271,9 @@ class WinUIBackend:
                 if not isinstance(campaign, dict):
                     skipped += 1
                     continue
+                if self._campaign_has_ended(campaign):
+                    skipped += 1
+                    continue
                 if self._add_or_update_campaign(campaign, account_id):
                     added += 1
                 else:
@@ -280,19 +284,20 @@ class WinUIBackend:
             return {"ok": True, "added": added, "skipped": skipped, **self.state()}
 
     def remove(self, payload):
-        idx = int(payload.get("index", -1))
+        item_id = payload.get("item_id")
+        idx = self._resolve_item_index(item_id) if item_id else int(payload.get("index", -1))
         with self._lock:
-            if idx < 0 or idx >= len(self.config.items):
+            if idx is None or idx < 0 or idx >= len(self.config.items):
                 return {"ok": False, "error": "Invalid item index"}
-            if idx in self.workers:
-                self._save_worker_progress(idx, "removed")
-                self._ignored_finishes.add(idx)
-                self.workers[idx].stop()
-                self.workers.pop(idx, None)
             item = self.config.items[idx]
+            item_id = item["id"]
+            if item_id in self.workers:
+                self._save_worker_progress(item_id, "removed")
+                self._ignored_finishes.add(item_id)
+                self.workers[item_id].stop()
+                self.workers.pop(item_id, None)
             self._log_item(item, f"Removed {self._drop_title_for_item(item)}")
             self.config.remove(idx)
-            self._reindex_workers()
             return {"ok": True, **self.state()}
 
     def start_queue(self, _payload=None):
@@ -301,6 +306,7 @@ class WinUIBackend:
                 return self.stop_queue()
             self.queue_running = True
             self.queue_current_idx = None
+            self.queue_current_item_id = None
             self._status = "Running"
             self._log("Queue started", "Queue", "")
             self._emit_state()
@@ -311,24 +317,25 @@ class WinUIBackend:
         with self._lock:
             self.queue_running = False
             self.queue_current_idx = None
+            self.queue_current_item_id = None
             self._cancel_start_wait_timer()
-            for idx, worker in list(self.workers.items()):
-                self._save_worker_progress(idx, "queue stopped")
-                self._ignored_finishes.add(idx)
+            for item_id, worker in list(self.workers.items()):
+                self._save_worker_progress(item_id, "queue stopped")
+                self._ignored_finishes.add(item_id)
                 try:
                     worker.stop()
                 except Exception:
                     pass
-                self.workers.pop(idx, None)
+                self.workers.pop(item_id, None)
             self._status = "Ready"
             self._log("Queue stopped", "Queue", "")
             return {"ok": True, **self.state()}
 
     def skip_creator(self, _payload=None):
         with self._lock:
-            idx = self.queue_current_idx
+            idx = self._find_item_index(self.queue_current_item_id)
             if idx is None and self.workers:
-                idx = next(iter(self.workers.keys()))
+                idx = self._find_item_index(next(iter(self.workers.keys())))
             if idx is None or idx < 0 or idx >= len(self.config.items):
                 return {"ok": False, "error": "No active creator to skip"}
             item = self.config.items[idx]
@@ -353,9 +360,10 @@ class WinUIBackend:
                 item["_manual_skip_drop"] = True
                 self._log_item(item, f"No more creators for {self._drop_title_for_item(item)}; moving to next drop")
             self.config.save()
-            worker = self.workers.get(idx)
+            item_id = item["id"]
+            worker = self.workers.get(item_id)
             if worker:
-                self._save_worker_progress(idx, "creator skipped")
+                self._save_worker_progress(item_id, "creator skipped")
                 worker.stop()
             else:
                 self._complete_manual_skip(idx)
@@ -366,12 +374,13 @@ class WinUIBackend:
         if not account_id:
             return {"ok": False, "error": "Missing account id"}
         with self._lock:
-            for idx, worker in list(self.workers.items()):
-                if idx < len(self.config.items) and self.config.items[idx].get("account_id") == account_id:
-                    self._save_worker_progress(idx, "account removed")
-                    self._ignored_finishes.add(idx)
+            for item_id, worker in list(self.workers.items()):
+                idx = self._find_item_index(item_id)
+                if idx is not None and self.config.items[idx].get("account_id") == account_id:
+                    self._save_worker_progress(item_id, "account removed")
+                    self._ignored_finishes.add(item_id)
                     worker.stop()
-                    self.workers.pop(idx, None)
+                    self.workers.pop(item_id, None)
             self.config.items = [
                 item for item in self.config.items
                 if item.get("account_id") != account_id
@@ -541,17 +550,25 @@ class WinUIBackend:
                 item = self.config.items[idx]
                 if item.get("finished") or item.get("claimed"):
                     continue
+                if self._drop_has_ended(item):
+                    item["expired"] = True
+                    item["finished"] = True
+                    self.config.save()
+                    self._log_item(item, f"Drop expired at {self._format_datetime(item.get('campaign_ends_at'))}")
+                    continue
                 if not self._drop_has_started(item):
                     waiting_for_start = True
                     next_start = self._earlier_datetime(next_start, self._parse_datetime(item.get("campaign_starts_at")))
                     self._log_item(item, f"Drop has not started yet; starts {self._format_datetime(item.get('campaign_starts_at'))}")
                     continue
                 self.queue_current_idx = idx
+                self.queue_current_item_id = item.get("id")
                 self._status = f"Starting {self._streamer_name_from_url(item.get('url', ''))}"
                 self._emit_state()
                 self._actions.put(("start_index", idx))
                 return
             self.queue_current_idx = None
+            self.queue_current_item_id = None
             if waiting_for_start:
                 self.queue_running = True
                 self._status = f"Waiting for drop start: {self._format_datetime(next_start)}"
@@ -576,23 +593,28 @@ class WinUIBackend:
             self._log_item(item, f"Drop has not started yet; starts {self._format_datetime(item.get('campaign_starts_at'))}")
             with self._lock:
                 self.queue_current_idx = None
+                self.queue_current_item_id = None
                 start_at = self._parse_datetime(item.get("campaign_starts_at"))
                 self._status = f"Waiting for drop start: {self._format_datetime(start_at)}"
                 self._schedule_start_wait(start_at)
                 self._emit_state()
             return
 
-        if not kick_is_live_by_api(item["url"]):
+        current_live = kick_live_status_by_api(item["url"])
+        if current_live is not True:
             self._log_item(item, f"{self._streamer_name_from_url(item['url'])} is offline")
             if self._switch_to_live_alternative(idx):
                 time.sleep(8)
                 self._actions.put(("start_index", idx))
                 return
-            self._log_item(item, f"No live streamer available for {self._drop_title_for_item(item)}; waiting to retry")
-            with self._lock:
-                self._status = "Waiting for live streamer"
-                self._emit_state()
-            return
+            if current_live is None:
+                self._log_item(item, "Could not verify live status; trying the current creator in Chrome")
+            else:
+                self._log_item(item, f"No live streamer available for {self._drop_title_for_item(item)}; waiting to retry")
+                with self._lock:
+                    self._status = "Waiting for live streamer"
+                    self._emit_state()
+                return
 
         domain = domain_from_url(item["url"])
         if not domain:
@@ -619,25 +641,13 @@ class WinUIBackend:
             else:
                 self._log_item(item, f"Resuming manual watch at {self._format_duration(saved_seconds)} watched")
 
-            cumulative_cb = None
-            if item.get("is_global_drop"):
-                campaign_id = item.get("campaign_id")
-
-                def cumulative_time():
-                    return sum(
-                        int(other.get("cumulative_time", 0) or 0)
-                        for other in self.config.items
-                        if other.get("campaign_id") == campaign_id
-                    ) - saved_seconds
-
-                cumulative_cb = cumulative_time
-
+            item_id = item["id"]
             stop_event = threading.Event()
             worker = StreamWorker(
                 item["url"],
                 remaining_minutes,
-                on_update=lambda seconds, live, i=idx: self._on_worker_update(i, seconds, live),
-                on_finish=lambda elapsed, completed, i=idx: self._on_worker_finish(i, elapsed, completed),
+                on_update=lambda seconds, live, key=item_id: self._on_worker_update(key, seconds, live),
+                on_finish=lambda elapsed, completed, key=item_id: self._on_worker_finish(key, elapsed, completed),
                 stop_event=stop_event,
                 driver_path=self.config.chromedriver_path,
                 extension_path=self.config.extension_path,
@@ -647,48 +657,49 @@ class WinUIBackend:
                 force_160p=bool(self.config.force_160p),
                 stream_quality=self.config.stream_quality,
                 required_category_id=item.get("required_category_id"),
-                cumulative_time_callback=cumulative_cb,
                 account_id=item.get("account_id") or self.config.default_account_id,
             )
-            self.workers[idx] = worker
+            self.workers[item_id] = worker
             self.queue_current_idx = idx
+            self.queue_current_item_id = item_id
             self._status = f"Watching {self._streamer_name_from_url(item['url'])}"
             self._log_item(item, f"Start watching stream: {self._streamer_name_from_url(item['url'])} for {self._drop_title_for_item(item)}")
             self._emit_state()
             worker.start()
 
-    def _on_worker_update(self, idx, seconds, live):
+    def _on_worker_update(self, item_id, seconds, live):
         should_sync = False
         with self._lock:
-            if idx < 0 or idx >= len(self.config.items):
+            idx = self._find_item_index(item_id)
+            if idx is None:
                 return
             item = self.config.items[idx]
-            worker = self.workers.get(idx)
             progress = self._progress_text_for_seconds(item, seconds)
             status = "LIVE" if live else "Paused"
             self._status = f"{self._streamer_name_from_url(item.get('url', ''))}: {progress} ({status})"
-            self._maybe_log_progress(idx)
-            should_sync = self._should_sync_progress(idx, item)
+            self._maybe_log_progress(item_id, idx)
+            should_sync = self._should_sync_progress(item_id, item)
             self.emit({
                 "type": "progress",
                 "state": self.state(),
             })
         if should_sync:
-            self._sync_progress_timing(idx)
+            self._sync_progress_timing(item_id)
 
-    def _on_worker_finish(self, idx, elapsed, completed):
+    def _on_worker_finish(self, item_id, elapsed, completed):
         with self._lock:
-            if idx in self._ignored_finishes:
-                self._ignored_finishes.discard(idx)
+            if item_id in self._ignored_finishes:
+                self._ignored_finishes.discard(item_id)
                 return
-            if idx < 0 or idx >= len(self.config.items):
+            idx = self._find_item_index(item_id)
+            if idx is None:
                 return
             if self._complete_manual_skip(idx):
                 return
-            worker = self.workers.get(idx)
+            worker = self.workers.get(item_id)
             ended_offline = bool(worker and getattr(worker, "ended_because_offline", False))
             ended_wrong_category = bool(worker and getattr(worker, "ended_because_wrong_category", False))
-            self.workers.pop(idx, None)
+            self.workers.pop(item_id, None)
             item = self.config.items[idx]
             elapsed = int(elapsed or 0)
             completed_value = completed
@@ -729,8 +740,9 @@ class WinUIBackend:
                 self.config.save()
 
             self._emit_state()
-            if self.queue_running and self.queue_current_idx == idx:
+            if self.queue_running and self.queue_current_item_id == item_id:
                 self.queue_current_idx = None
+                self.queue_current_item_id = None
                 self._actions.put(("run_from", idx + 1))
 
     def _ensure_cookies(self, item, domain):
@@ -765,7 +777,7 @@ class WinUIBackend:
             tried.clear()
         for channel in channels:
             alt_url = channel.get("url") if isinstance(channel, dict) else channel
-            if alt_url and alt_url != current_url and alt_url not in tried and kick_is_live_by_api(alt_url):
+            if alt_url and alt_url != current_url and alt_url not in tried and kick_live_status_by_api(alt_url) is True:
                 item["url"] = alt_url
                 tried.append(alt_url)
                 item["tried_channels"] = tried
@@ -776,13 +788,33 @@ class WinUIBackend:
         self.config.save()
         return False
 
+    def _available_channel_url(self, item):
+        urls = []
+        current_url = item.get("url")
+        if current_url:
+            urls.append(current_url)
+        for channel in item.get("campaign_channels", []):
+            url = channel.get("url") if isinstance(channel, dict) else channel
+            if url and url not in urls:
+                urls.append(url)
+
+        unknown = []
+        for url in urls:
+            status = kick_live_status_by_api(url)
+            if status is True:
+                return url
+            if status is None:
+                unknown.append(url)
+        return unknown[0] if unknown else None
+
     def _complete_manual_skip(self, idx):
         item = self.config.items[idx]
+        item_id = item["id"]
         next_url = item.pop("_manual_next_url", None)
         skip_drop = bool(item.pop("_manual_skip_drop", False))
         if not next_url and not skip_drop:
             return False
-        self.workers.pop(idx, None)
+        self.workers.pop(item_id, None)
         if next_url:
             item["url"] = next_url
             self.config.save()
@@ -793,13 +825,18 @@ class WinUIBackend:
         self.config.save()
         if self.queue_running:
             self.queue_current_idx = None
+            self.queue_current_item_id = None
             self._actions.put(("run_from", idx + 1))
         self._emit_state()
         return True
 
-    def _save_worker_progress(self, idx, reason=None):
-        worker = self.workers.get(idx)
-        if not worker or idx < 0 or idx >= len(self.config.items):
+    def _save_worker_progress(self, item_ref, reason=None):
+        idx = self._resolve_item_index(item_ref)
+        if idx is None:
+            return 0
+        item_id = self.config.items[idx]["id"]
+        worker = self.workers.get(item_id)
+        if not worker:
             return 0
         elapsed = int(getattr(worker, "elapsed_seconds", 0) or 0)
         if elapsed <= 0:
@@ -893,9 +930,17 @@ class WinUIBackend:
                         continue
                     if not self._drop_has_started(item):
                         continue
-                    if kick_is_live_by_api(item["url"]):
-                        self._log_item(item, f"Stream back online, retrying: {self._streamer_name_from_url(item['url'])}")
-                        self._actions.put(("start_index", idx))
+                    live_url = self._available_channel_url(item)
+                    if live_url:
+                        with self._lock:
+                            current_idx = self._find_item_index(item.get("id"))
+                            if current_idx is None:
+                                continue
+                            current_item = self.config.items[current_idx]
+                            current_item["url"] = live_url
+                            self.config.save()
+                        self._log_item(current_item, f"Stream back online, retrying: {self._streamer_name_from_url(live_url)}", live_url)
+                        self._actions.put(("start_index", current_idx))
                         break
                 else:
                     with self._lock:
@@ -1053,36 +1098,37 @@ class WinUIBackend:
             self._streamer_name_from_url(creator_url or item.get("url", "")),
         )
 
-    def _maybe_log_progress(self, idx):
+    def _maybe_log_progress(self, item_id, idx):
         now = time.monotonic()
-        last = self._last_progress_log.get(idx, 0)
+        last = self._last_progress_log.get(item_id, 0)
         if now - last < 300:
             return
         item = self.config.items[idx]
-        self._last_progress_log[idx] = now
+        self._last_progress_log[item_id] = now
         self._log_item(item, f"Drop {self._drop_title_for_item(item)} is on {self._progress_text_for_seconds(item, 0)}")
 
-    def _should_sync_progress(self, idx, item):
+    def _should_sync_progress(self, item_id, item):
         if not item.get("is_global_drop") or not item.get("campaign_id"):
             return False
         now = time.monotonic()
-        last = self._last_progress_sync.get(idx)
+        last = self._last_progress_sync.get(item_id)
         if last is None:
-            self._last_progress_sync[idx] = now
+            self._last_progress_sync[item_id] = now
             return False
         if now - last < 900:
             return False
-        self._last_progress_sync[idx] = now
+        self._last_progress_sync[item_id] = now
         return True
 
-    def _sync_progress_timing(self, idx):
+    def _sync_progress_timing(self, item_id):
         with self._lock:
-            if idx < 0 or idx >= len(self.config.items):
+            idx = self._find_item_index(item_id)
+            if idx is None:
                 return
             item = self.config.items[idx]
             campaign_id = item.get("campaign_id")
             account_id = item.get("account_id")
-            worker = self.workers.get(idx)
+            worker = self.workers.get(item_id)
             driver = getattr(worker, "driver", None) if worker else None
             if not campaign_id:
                 return
@@ -1098,10 +1144,11 @@ class WinUIBackend:
                 return
 
             with self._lock:
-                if idx < 0 or idx >= len(self.config.items):
+                idx = self._find_item_index(item_id)
+                if idx is None:
                     return
                 item = self.config.items[idx]
-                worker = self.workers.get(idx)
+                worker = self.workers.get(item_id)
                 elapsed = int(getattr(worker, "elapsed_seconds", 0) or 0)
                 target_seconds = int(item.get("minutes", 0) or 0) * 60
                 actual_seconds = self._progress_seconds_from_api(match, target_seconds)
@@ -1114,11 +1161,12 @@ class WinUIBackend:
                 if abs(drift) < 60:
                     return
 
-                if worker and elapsed > actual_seconds:
-                    worker.elapsed_seconds = actual_seconds
-                    elapsed = actual_seconds
+                if worker:
+                    worker.elapsed_seconds = 0
+                    worker.minutes_target = max(0, target_seconds - actual_seconds) / 60 if target_seconds else 0
+                    elapsed = 0
 
-                corrected_base = max(0, actual_seconds - elapsed)
+                corrected_base = actual_seconds
                 for other in self.config.items:
                     if other.get("campaign_id") == campaign_id:
                         other["cumulative_time"] = corrected_base
@@ -1142,7 +1190,8 @@ class WinUIBackend:
                 self._emit_state()
         except Exception as exc:
             with self._lock:
-                if 0 <= idx < len(self.config.items):
+                idx = self._find_item_index(item_id)
+                if idx is not None:
                     self._log_item(self.config.items[idx], f"Timing check failed: {exc}")
 
     def _progress_seconds_from_api(self, progress, target_seconds=0):
@@ -1176,11 +1225,12 @@ class WinUIBackend:
         return int(max(values) * 60)
 
     def _serialize_item(self, idx, item):
-        worker = self.workers.get(idx)
+        worker = self.workers.get(item.get("id"))
         elapsed = int(getattr(worker, "elapsed_seconds", 0) or 0)
         url = item.get("url", "")
         return {
             "index": idx,
+            "id": item.get("id", ""),
             "drop": self._drop_title_for_item(item),
             "creator": self._streamer_name_from_url(url),
             "url": url,
@@ -1189,7 +1239,7 @@ class WinUIBackend:
             "target_seconds": int(item.get("minutes", 0) or 0) * 60,
             "watched_seconds": int(item.get("cumulative_time" if item.get("is_global_drop") else "watched_seconds", 0) or 0) + elapsed,
             "progress": self._progress_text_for_seconds(item, elapsed),
-            "status": "Watching" if worker else ("Finished" if item.get("finished") else "Queued"),
+            "status": "Watching" if worker else ("Expired" if item.get("expired") or self._drop_has_ended(item) else ("Finished" if item.get("finished") else "Queued")),
             "is_manual_link": bool(item.get("is_manual_link")),
         }
 
@@ -1219,6 +1269,7 @@ class WinUIBackend:
             "starts_at": self._campaign_start_value(campaign) or "",
             "ends_at": self._campaign_end_value(campaign) or "",
             "has_started": self._campaign_has_started(campaign),
+            "is_expired": self._campaign_has_ended(campaign),
             "rewards": ", ".join(rewards[:4]),
             "channels": ", ".join(
                 (channel.get("username") or self._streamer_name_from_url(channel.get("url", "")))
@@ -1293,12 +1344,15 @@ class WinUIBackend:
         ]
 
     def _campaign_minutes(self, campaign, default=120):
-        minutes = default
+        requirements = []
         for reward in campaign.get("rewards", []):
-            required = reward.get("required_units", 0)
-            if required > minutes:
-                minutes = required
-        return minutes
+            try:
+                required = int(reward.get("required_units", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if required > 0:
+                requirements.append(required)
+        return max(requirements) if requirements else default
 
     def _campaign_category_id(self, campaign):
         category = campaign.get("category", {})
@@ -1329,16 +1383,28 @@ class WinUIBackend:
         start_dt = self._parse_datetime(start_value)
         return start_dt is None or start_dt <= datetime.now(timezone.utc)
 
+    def _campaign_has_ended(self, campaign):
+        end_dt = self._parse_datetime(self._campaign_end_value(campaign))
+        return end_dt is not None and end_dt <= datetime.now(timezone.utc)
+
     def _drop_has_started(self, item):
         if item.get("is_manual_link"):
             return True
         start_dt = self._parse_datetime(item.get("campaign_starts_at"))
         return start_dt is None or start_dt <= datetime.now(timezone.utc)
 
+    def _drop_has_ended(self, item):
+        if item.get("is_manual_link"):
+            return False
+        end_dt = self._parse_datetime(item.get("campaign_ends_at"))
+        return end_dt is not None and end_dt <= datetime.now(timezone.utc)
+
     def _next_pending_start(self):
         next_start = None
         for item in self.config.items:
             if item.get("finished") or item.get("claimed") or item.get("is_manual_link"):
+                continue
+            if self._drop_has_ended(item):
                 continue
             start_dt = self._parse_datetime(item.get("campaign_starts_at"))
             if start_dt and start_dt > datetime.now(timezone.utc):
@@ -1456,6 +1522,19 @@ class WinUIBackend:
     def _cookies_valid(self, account_id):
         return bool(account_id and os.path.exists(cookie_file_for_account("kick.com", account_id)))
 
+    def _find_item_index(self, item_id):
+        if not item_id:
+            return None
+        for idx, item in enumerate(self.config.items):
+            if item.get("id") == item_id:
+                return idx
+        return None
+
+    def _resolve_item_index(self, item_ref):
+        if isinstance(item_ref, int):
+            return item_ref if 0 <= item_ref < len(self.config.items) else None
+        return self._find_item_index(item_ref)
+
     def _find_campaign_index(self, campaign_id):
         if not campaign_id:
             return None
@@ -1469,10 +1548,3 @@ class WinUIBackend:
         self.config.items = [item for item in self.config.items if not item.get("claimed")]
         if len(self.config.items) != before:
             self.config.save()
-
-    def _reindex_workers(self):
-        self.workers = {
-            new_idx: self.workers[old_idx]
-            for new_idx, old_idx in enumerate(sorted(self.workers.keys()))
-            if old_idx < len(self.config.items)
-        }
