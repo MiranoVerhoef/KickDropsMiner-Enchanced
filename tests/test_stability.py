@@ -12,7 +12,9 @@ from core.winui_service import WinUIBackend
 
 class FakeConfig(SimpleNamespace):
     def __init__(self, items):
-        super().__init__(items=items, accounts=[], default_account_id=None, saves=0)
+        super().__init__(items=items, accounts=[], default_account_id=None, saves=0,
+                         parallel_accounts=False, notifications=True, auto_start=False,
+                         auto_claim_rewards=True)
 
     def save(self):
         self.saves += 1
@@ -32,6 +34,15 @@ def make_backend(items):
     backend._last_progress_sync = {}
     backend._offline_until = {}
     backend._cookie_status_cache = {}
+    backend._starting_lanes = {}
+    backend._claiming = set()
+    backend._last_claim_attempt = {}
+    backend._last_login_notice = {}
+    backend._reward_next_check = {}
+    backend._reward_checked = set()
+    backend._reward_running = set()
+    backend._started_at = time.monotonic() - 3600
+    backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False
     backend._status = "Ready"
@@ -42,7 +53,7 @@ def make_backend(items):
     backend.logs = []
     backend._log = lambda message, *args, **kwargs: backend.logs.append(message)
     backend._emit_state = lambda: None
-    backend.emit = lambda event: None
+    backend.emit = lambda event: backend.notifications.append(event) if event.get("type") == "notify" else None
     return backend
 
 
@@ -221,5 +232,146 @@ class LegacyDataMigrationTests(unittest.TestCase):
             _migrate_portable_data("Z:/does/not/exist", new)
 
 
+class ParallelAccountTests(unittest.TestCase):
+    def items(self):
+        return [
+            {"id": "a1", "url": "https://kick.com/a1", "account_id": "alice"},
+            {"id": "a2", "url": "https://kick.com/a2", "account_id": "alice"},
+            {"id": "b1", "url": "https://kick.com/b1", "account_id": "bob"},
+        ]
+
+    def test_one_stream_per_account_when_parallel(self):
+        backend = make_backend(self.items())
+        backend.config.parallel_accounts = True
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1"), ("start_item", "b1")], drain(backend))
+        self.assertEqual({"alice": "a1", "bob": "b1"}, backend._starting_lanes)
+
+    def test_single_stream_when_parallel_is_off(self):
+        backend = make_backend(self.items())
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1")], drain(backend))
+
+    def test_finished_account_lane_is_refilled_while_other_watches(self):
+        backend = make_backend(self.items())
+        backend.config.parallel_accounts = True
+        backend.workers["b1"] = SimpleNamespace(elapsed_seconds=0)
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1")], drain(backend))
+        self.assertTrue(backend.queue_running)
+
+    def test_queue_does_not_finish_while_a_worker_runs(self):
+        items = self.items()
+        for item in items[:2]:
+            item["finished"] = True
+        backend = make_backend(items)
+        backend.config.parallel_accounts = True
+        backend.workers["b1"] = SimpleNamespace(elapsed_seconds=0)
+
+        backend._run_queue_from(0)
+
+        self.assertTrue(backend.queue_running)
+        self.assertEqual([], backend.notifications)
+
+
+class ClaimDetectionTests(unittest.TestCase):
+    def test_detects_finished_unclaimed_reward(self):
+        backend = make_backend([])
+        self.assertTrue(backend._has_claimable_reward({"rewards": [{"progress": 1.0, "claimed": False}]}))
+        self.assertTrue(backend._has_claimable_reward({"progress_units": 60, "rewards": [{"required_units": 30}]}))
+        self.assertFalse(backend._has_claimable_reward({"rewards": [{"progress": 1.0, "claimed": True}]}))
+        self.assertFalse(backend._has_claimable_reward({"progress_units": 10, "rewards": [{"required_units": 30, "progress": 0.3}]}))
+
+    def test_queue_finished_sends_notification(self):
+        backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
+        backend._run_queue_from(0)
+        self.assertEqual("Queue finished", backend.notifications[0]["title"])
+
+    def test_notifications_can_be_turned_off(self):
+        backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
+        backend.config.notifications = False
+        backend._run_queue_from(0)
+        self.assertEqual([], backend.notifications)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class RewardCaseTests(unittest.TestCase):
+    CHALLENGES = [
+        {"id": "d", "name": "Daily Reward", "status": "in_progress", "recurrence": "daily",
+         "condition": {"progress": 2, "threshold": 60, "type": "watch_time_minutes"}},
+        {"id": "s", "name": "Sunset Reward Case", "status": "claimed", "recurrence": "daily",
+         "condition": {"progress": 180, "threshold": 180}},
+        {"id": "w", "name": "Weekly Reward", "status": "in_progress", "recurrence": "weekly",
+         "condition": {"progress": 2, "threshold": 600}},
+    ]
+
+    def make(self):
+        backend = make_backend([{"id": "i1", "url": "https://kick.com/x", "account_id": "a1"}])
+        backend.config.accounts = [{"id": "a1", "name": "Main"}, {"id": "a2", "name": "Alt"}]
+        backend._cookies_valid = lambda account_id: True
+        return backend
+
+    def test_parse_and_titles(self):
+        from core.api import parse_reward_challenges, reward_challenge_title, reward_challenge_remaining
+        parsed = parse_reward_challenges({"data": self.CHALLENGES + [{"no": "id"}]})
+        self.assertEqual(["d", "s", "w"], [c["id"] for c in parsed])
+        self.assertEqual("Daily Reward", reward_challenge_title(parsed[0]))
+        self.assertEqual("Weekly reward", reward_challenge_title({"id": "x", "recurrence": "weekly"}))
+        self.assertEqual(58, reward_challenge_remaining(parsed[0]))
+
+    def test_interval_follows_closest_case(self):
+        self.assertEqual(59 * 60, WinUIBackend._reward_check_interval(self.CHALLENGES))
+        nearly = [{"status": "in_progress", "condition": {"progress": 59, "threshold": 60}}]
+        self.assertEqual(service_module.REWARD_MIN_INTERVAL_SECONDS, WinUIBackend._reward_check_interval(nearly))
+        self.assertEqual(service_module.REWARD_MAX_INTERVAL_SECONDS, WinUIBackend._reward_check_interval([]))
+
+    def test_first_check_for_every_account_then_only_watching(self):
+        backend = self.make()
+        now = time.monotonic()
+        self.assertEqual(["a1", "a2"], backend._reward_accounts_due(now))
+
+        backend._reward_checked = {"a1", "a2"}
+        backend._reward_next_check = {"a1": now - 1, "a2": now - 1}
+        self.assertEqual([], backend._reward_accounts_due(now))
+
+        backend.workers = {"i1": object()}
+        self.assertEqual(["a1"], backend._reward_accounts_due(now))
+        backend._reward_next_check["a1"] = now + 60
+        self.assertEqual([], backend._reward_accounts_due(now))
+
+    def test_disabled_setting_and_startup_delay(self):
+        backend = self.make()
+        backend.config.auto_claim_rewards = False
+        self.assertEqual([], backend._reward_accounts_due(time.monotonic()))
+        backend.config.auto_claim_rewards = True
+        backend._started_at = time.monotonic()
+        self.assertEqual([], backend._reward_accounts_due(time.monotonic()))
+
+    def test_claimed_cases_are_logged_and_notified(self):
+        backend = self.make()
+        backend._reward_running.add("a1")
+        result = {"ok": True, "claimed": ["Daily Reward"], "challenges": self.CHALLENGES}
+        with patch.object(service_module, "claim_reward_cases", return_value=result) as claim:
+            backend._check_reward_cases("a1")
+        claim.assert_called_once_with(account_id="a1")
+        self.assertIn("a1", backend._reward_checked)
+        self.assertNotIn("a1", backend._reward_running)
+        self.assertTrue(any("Daily Reward" in line for line in backend.logs))
+        self.assertEqual("Reward case claimed", backend.notifications[0]["title"])
+        self.assertGreater(backend._reward_next_check["a1"], time.monotonic() + 50 * 60)
+
+    def test_failed_check_retries_later(self):
+        backend = self.make()
+        with patch.object(service_module, "claim_reward_cases", return_value={"ok": False, "error": "403"}):
+            backend._check_reward_cases("a1")
+        self.assertEqual([], backend.notifications)
+        self.assertGreater(backend._reward_next_check["a1"], time.monotonic())

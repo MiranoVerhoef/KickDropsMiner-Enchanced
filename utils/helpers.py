@@ -77,7 +77,10 @@ def _migrate_portable_data(resource_dir, data_dir, folders=("cookies", "chrome_d
         if not os.path.isdir(src):
             continue
         try:
-            has_existing = os.path.isdir(dst) and any(os.scandir(dst))
+            has_existing = False
+            if os.path.isdir(dst):
+                with os.scandir(dst) as entries:
+                    has_existing = any(entries)
         except Exception:
             has_existing = False
         if has_existing:

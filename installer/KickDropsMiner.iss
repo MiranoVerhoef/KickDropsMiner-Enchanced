@@ -1,6 +1,6 @@
 #define MyAppName "Kick Drop Miner"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "2.3.0"
 #endif
 #define MyAppPublisher "MiranoVerhoef"
 #define MyAppExeName "KickDropsMiner.WinUI.exe"
@@ -51,6 +51,8 @@ Type: filesandordirs; Name: "{app}\ui"
 Type: filesandordirs; Name: "{app}\backend"
 Type: files; Name: "{app}\winui_bridge.py"
 Type: files; Name: "{app}\main.py"
+Type: files; Name: "{app}\run.bat"
+Type: filesandordirs; Name: "{app}\locales"
 
 [Icons]
 Name: "{group}\Kick Drop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"

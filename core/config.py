@@ -21,6 +21,10 @@ class Config:
         self.theme_mode = "dark"  # auto | light | dark
         self.language = "en"  # default language code
         self.auto_start = False  # Auto-start queue on launch
+        self.parallel_accounts = True  # one stream per account at the same time
+        self.notifications = True  # Windows notifications for claims and login problems
+        self.close_to_tray = True  # closing the window keeps the app running in the tray
+        self.auto_claim_rewards = True  # claim Kick's daily/weekly/event reward cases
         self.debug = False  # Debug messages disabled by default
         self.accounts = []
         self.default_account_id = None
@@ -85,6 +89,10 @@ class Config:
                 self.theme_mode = "dark" if self.dark_mode else "light"
             self.language = data.get("language", "en")
             self.auto_start = data.get("auto_start", False)
+            self.parallel_accounts = bool(data.get("parallel_accounts", True))
+            self.notifications = bool(data.get("notifications", True))
+            self.close_to_tray = bool(data.get("close_to_tray", True))
+            self.auto_claim_rewards = bool(data.get("auto_claim_rewards", True))
             self.debug = data.get("debug", False)
             self.accounts = data.get("accounts", [])
             self.default_account_id = data.get("default_account_id")
@@ -129,6 +137,10 @@ class Config:
             "theme_mode": self.theme_mode,
             "language": self.language,
             "auto_start": self.auto_start,
+            "parallel_accounts": self.parallel_accounts,
+            "notifications": self.notifications,
+            "close_to_tray": self.close_to_tray,
+            "auto_claim_rewards": self.auto_claim_rewards,
             "debug": self.debug,
             "accounts": self.accounts,
             "default_account_id": self.default_account_id,

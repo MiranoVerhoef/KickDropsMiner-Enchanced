@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from selenium.webdriver.common.by import By
@@ -744,3 +745,118 @@ def fetch_drops_campaigns_and_progress(account_id=None):
                 pass
         return {"campaigns": [], "progress": [], "driver": None}
 
+
+
+# --- Reward cases (Kick "gamification" challenges: daily, weekly and event cases) ---
+
+GAMIFICATION_CHALLENGES_URL = "https://web.kick.com/api/v1/gamification/challenges"
+
+_API_FETCH_SCRIPT = """
+const url = arguments[0], method = arguments[1], token = arguments[2];
+const headers = {'Accept': 'application/json'};
+if (token) { headers['Authorization'] = 'Bearer ' + token; }
+return fetch(url, {method: method, headers: headers, credentials: 'include'})
+  .then(r => r.text().then(t => JSON.stringify({status: r.status, body: t})))
+  .catch(e => JSON.stringify({status: 0, body: '', error: String(e)}));
+"""
+
+
+def _session_token(driver):
+    try:
+        for cookie in driver.get_cookies():
+            if cookie.get("name") == "session_token":
+                return urllib.parse.unquote(cookie.get("value") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def _api_fetch(driver, url, method="GET", token=""):
+    """Run fetch() inside the kick.com page so Cloudflare and cookies apply. Returns (status, json or None)."""
+    raw = driver.execute_script(_API_FETCH_SCRIPT, url, method, token)
+    result = json.loads(raw or "{}")
+    status = int(result.get("status") or 0)
+    body = result.get("body") or ""
+    try:
+        return status, json.loads(body) if body else None
+    except ValueError:
+        return status, None
+
+
+def parse_reward_challenges(payload):
+    """Normalise the challenges response into a list of dicts."""
+    data = payload.get("data") if isinstance(payload, dict) else payload
+    if isinstance(data, dict):
+        data = data.get("challenges") or data.get("data") or []
+    return [challenge for challenge in (data or []) if isinstance(challenge, dict) and challenge.get("id")]
+
+
+def reward_challenge_title(challenge):
+    for key in ("title", "name"):
+        value = challenge.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    recurrence = str(challenge.get("recurrence") or "").replace("_", " ").strip()
+    return f"{recurrence.title()} reward" if recurrence else "Reward case"
+
+
+def reward_challenge_remaining(challenge):
+    """Watch progress still needed before the case can be claimed (Kick counts minutes), or None."""
+    condition = challenge.get("condition") or {}
+    try:
+        return max(0.0, float(condition.get("threshold") or 0) - float(condition.get("progress") or 0))
+    except (TypeError, ValueError):
+        return None
+
+
+def claim_reward_cases(account_id=None):
+    """Claim every claimable reward case for an account.
+
+    Uses a throwaway Chrome profile with the account's cookies. Returns
+    {"ok": bool, "claimed": [titles], "challenges": [...], "error": str}.
+    """
+    driver = None
+    result = {"ok": False, "claimed": [], "challenges": [], "error": ""}
+    try:
+        # Headless Chrome is refused by Kick's API; an off-screen window works.
+        driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
+        try:
+            driver.set_window_position(-2000, -2000)
+        except Exception:
+            pass
+        driver.get("https://kick.com")
+        time.sleep(1)
+        _load_cookies_to_driver(driver, account_id)
+        token = _session_token(driver)
+        if not token:
+            result["error"] = "not signed in"
+            return result
+
+        status, payload = _api_fetch(driver, GAMIFICATION_CHALLENGES_URL, "GET", token)
+        if status != 200:
+            result["error"] = f"challenges request returned {status}"
+            return result
+
+        challenges = parse_reward_challenges(payload)
+        for challenge in challenges:
+            if challenge.get("status") != "claimable":
+                continue
+            claim_url = f"{GAMIFICATION_CHALLENGES_URL}/{urllib.parse.quote(str(challenge['id']), safe='')}/claim"
+            claim_status, _ = _api_fetch(driver, claim_url, "POST", token)
+            if 200 <= claim_status < 300:
+                challenge["status"] = "claimed"
+                result["claimed"].append(reward_challenge_title(challenge))
+            else:
+                debug_print(f"DEBUG: Claiming reward case {challenge.get('id')} returned {claim_status}")
+        result["challenges"] = challenges
+        result["ok"] = True
+        return result
+    except Exception as exc:
+        result["error"] = str(exc)
+        return result
+    finally:
+        if driver is not None:
+            try:
+                driver.quit()
+            except Exception:
+                pass
