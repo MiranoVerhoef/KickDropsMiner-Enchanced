@@ -31,6 +31,8 @@ public sealed class AppState : INotifyPropertyChanged
     private bool _notifications = true;
     private bool _closeToTray = true;
     private bool _autoClaimRewards = true;
+    private bool _farmRewardCases = true;
+    private string _farmChannel = "";
 
     public bool QueueRunning
     {
@@ -59,6 +61,8 @@ public sealed class AppState : INotifyPropertyChanged
     public bool Notifications { get => _notifications; private set => SetField(ref _notifications, value); }
     public bool CloseToTray { get => _closeToTray; private set => SetField(ref _closeToTray, value); }
     public bool AutoClaimRewards { get => _autoClaimRewards; private set => SetField(ref _autoClaimRewards, value); }
+    public bool FarmRewardCases { get => _farmRewardCases; private set => SetField(ref _farmRewardCases, value); }
+    public string FarmChannel { get => _farmChannel; private set => SetField(ref _farmChannel, value); }
     private readonly DispatcherQueue? _dispatcherQueue;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -141,6 +145,8 @@ public sealed class AppState : INotifyPropertyChanged
             Notifications = ReadBool(settings, "notifications", true);
             CloseToTray = ReadBool(settings, "close_to_tray", true);
             AutoClaimRewards = ReadBool(settings, "auto_claim_rewards", true);
+            FarmRewardCases = ReadBool(settings, "farm_reward_cases", true);
+            FarmChannel = ReadString(settings, "farm_channel");
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
@@ -284,6 +290,8 @@ public sealed class AppState : INotifyPropertyChanged
             Notifications = ReadBool(root, "notifications", true);
             CloseToTray = ReadBool(root, "close_to_tray", true);
             AutoClaimRewards = ReadBool(root, "auto_claim_rewards", true);
+            FarmRewardCases = ReadBool(root, "farm_reward_cases", true);
+            FarmChannel = ReadString(root, "farm_channel");
 
             if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
             {

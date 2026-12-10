@@ -14,7 +14,9 @@ class FakeConfig(SimpleNamespace):
     def __init__(self, items):
         super().__init__(items=items, accounts=[], default_account_id=None, saves=0,
                          parallel_accounts=False, notifications=True, auto_start=False,
-                         auto_claim_rewards=True)
+                         auto_claim_rewards=True, farm_reward_cases=True, farm_channel="",
+                         chromedriver_path="", extension_path="", hide_player=False, mute=True,
+                         mini_player=False, force_160p=True, stream_quality="160")
 
     def save(self):
         self.saves += 1
@@ -42,6 +44,14 @@ def make_backend(items):
     backend._reward_checked = set()
     backend._reward_running = set()
     backend._started_at = time.monotonic() - 3600
+    backend._reward_pending = {}
+    backend._reward_closest = {}
+    backend.farm_workers = {}
+    backend._farm_urls = {}
+    backend._farm_starting = set()
+    backend._farm_paused = set()
+    backend._farm_retry_at = {}
+    backend._farm_avoid = {}
     backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False
@@ -334,13 +344,16 @@ class RewardCaseTests(unittest.TestCase):
         self.assertEqual(service_module.REWARD_MIN_INTERVAL_SECONDS, WinUIBackend._reward_check_interval(nearly))
         self.assertEqual(service_module.REWARD_MAX_INTERVAL_SECONDS, WinUIBackend._reward_check_interval([]))
 
-    def test_first_check_for_every_account_then_only_watching(self):
+    def test_first_check_for_every_account_then_on_schedule(self):
         backend = self.make()
         now = time.monotonic()
         self.assertEqual(["a1", "a2"], backend._reward_accounts_due(now))
 
         backend._reward_checked = {"a1", "a2"}
         backend._reward_next_check = {"a1": now - 1, "a2": now - 1}
+        # A running queue farms reward cases, so every account is checked on schedule.
+        self.assertEqual(["a1", "a2"], backend._reward_accounts_due(now))
+        backend.queue_running = False
         self.assertEqual([], backend._reward_accounts_due(now))
 
         backend.workers = {"i1": object()}
@@ -375,3 +388,114 @@ class RewardCaseTests(unittest.TestCase):
             backend._check_reward_cases("a1")
         self.assertEqual([], backend.notifications)
         self.assertGreater(backend._reward_next_check["a1"], time.monotonic())
+
+
+class FakeFarmWorker:
+    def __init__(self, url, minutes, **kwargs):
+        self.url = url
+        self.kwargs = kwargs
+        self.started = False
+        self.stopped = False
+        self.ended_because_offline = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+class RewardFarmTests(unittest.TestCase):
+    def make(self, parallel=True):
+        backend = make_backend([])
+        backend.config.parallel_accounts = parallel
+        backend.config.accounts = [{"id": "a1", "name": "Main"}, {"id": "a2", "name": "Alt"}]
+        backend._cookies_valid = lambda account_id: True
+        backend._reward_pending = {"a1": True, "a2": True}
+        return backend
+
+    def start(self, backend, account_id, url="https://kick.com/top"):
+        backend._farm_starting.add(account_id)
+        with patch.object(service_module, "StreamWorker", FakeFarmWorker),                 patch.object(backend, "_pick_farm_url", return_value=url):
+            backend._start_farm(account_id)
+        return backend.farm_workers.get(account_id)
+
+    def test_each_idle_account_with_open_cases_farms(self):
+        backend = self.make()
+        self.assertEqual(["a1", "a2"], backend._farm_candidates())
+        backend._reward_pending["a2"] = False
+        self.assertEqual(["a1"], backend._farm_candidates())
+        backend.queue_running = False
+        self.assertEqual([], backend._farm_candidates())
+
+    def test_without_parallel_accounts_one_stream_at_a_time(self):
+        backend = self.make(parallel=False)
+        self.assertEqual(["a1"], backend._farm_candidates())
+        self.start(backend, "a1")
+        self.assertEqual([], backend._farm_candidates())
+
+    def test_farm_uses_its_own_profile_and_shows_a_row(self):
+        backend = self.make()
+        backend._reward_closest["a1"] = {"name": "Daily Reward", "progress": 2, "threshold": 60, "checked_at": time.monotonic()}
+        worker = self.start(backend, "a1")
+        self.assertTrue(worker.started)
+        self.assertTrue(worker.kwargs["profile_dir"].endswith("a1-cases"))
+        self.assertNotIn("a1", backend._farm_starting)
+        rows = backend._farm_rows()
+        self.assertEqual("farm:a1", rows[0]["id"])
+        self.assertEqual(3600, rows[0]["target_seconds"])
+        self.assertIn("Daily Reward", rows[0]["drop"])
+
+    def test_a_drop_takes_over_the_account(self):
+        backend = self.make()
+        first = self.start(backend, "a1")
+        second = self.start(backend, "a2")
+        backend._yield_farm_lane({"account_id": "a1"})
+        time.sleep(0.05)
+        self.assertTrue(first.stopped)
+        self.assertFalse(second.stopped)
+        self.assertEqual(["a2"], list(backend.farm_workers))
+
+    def test_busy_drop_lane_blocks_farming(self):
+        backend = self.make()
+        backend._starting_lanes = {"a1": "drop"}
+        self.assertEqual(["a2"], backend._farm_candidates())
+
+    def test_offline_stream_is_avoided_next_time(self):
+        backend = self.make()
+        worker = self.start(backend, "a1", "https://kick.com/gone")
+        worker.ended_because_offline = True
+        backend._on_farm_finish("a1", worker)
+        self.assertNotIn("a1", backend.farm_workers)
+        self.assertIn("https://kick.com/gone", backend._farm_avoid["a1"])
+
+    def test_removing_the_row_pauses_farming_until_restart(self):
+        backend = self.make()
+        backend.state = lambda: {}
+        self.start(backend, "a1")
+        backend.remove({"item_id": "farm:a1"})
+        self.assertEqual(["a2"], backend._farm_candidates())
+
+    def test_empty_queue_keeps_running_for_cases(self):
+        backend = self.make()
+        backend._run_queue_from(0)
+        self.assertTrue(backend.queue_running)
+        backend.config.farm_reward_cases = False
+        backend._run_queue_from(0)
+        self.assertFalse(backend.queue_running)
+
+    def test_check_marks_accounts_done(self):
+        backend = self.make()
+        claimed = [{"id": "d", "name": "Daily Reward", "status": "claimed", "condition": {"progress": 60, "threshold": 60}}]
+        with patch.object(service_module, "claim_reward_cases", return_value={"ok": True, "claimed": [], "challenges": claimed}):
+            backend._check_reward_cases("a1")
+        self.assertIs(False, backend._reward_pending["a1"])
+        self.assertFalse(backend._farm_wanted("a1"))
+        self.assertTrue(backend._farm_wanted("a2"))
+
+    def test_channel_names_are_normalised(self):
+        from core.api import normalize_channel_url
+        self.assertEqual("https://kick.com/xqc", normalize_channel_url("xqc"))
+        self.assertEqual("https://kick.com/xqc", normalize_channel_url("kick.com/xqc"))
+        self.assertEqual("https://kick.com/xqc", normalize_channel_url("https://kick.com/xqc/videos"))
+        self.assertEqual("", normalize_channel_url("  "))

@@ -25,6 +25,8 @@ class Config:
         self.notifications = True  # Windows notifications for claims and login problems
         self.close_to_tray = True  # closing the window keeps the app running in the tray
         self.auto_claim_rewards = True  # claim Kick's daily/weekly/event reward cases
+        self.farm_reward_cases = True  # watch a stream for reward cases when there is no drop to watch
+        self.farm_channel = ""  # favourite channel for reward cases; empty = top live stream
         self.debug = False  # Debug messages disabled by default
         self.accounts = []
         self.default_account_id = None
@@ -93,6 +95,8 @@ class Config:
             self.notifications = bool(data.get("notifications", True))
             self.close_to_tray = bool(data.get("close_to_tray", True))
             self.auto_claim_rewards = bool(data.get("auto_claim_rewards", True))
+            self.farm_reward_cases = bool(data.get("farm_reward_cases", True))
+            self.farm_channel = str(data.get("farm_channel") or "")
             self.debug = data.get("debug", False)
             self.accounts = data.get("accounts", [])
             self.default_account_id = data.get("default_account_id")
@@ -141,6 +145,8 @@ class Config:
             "notifications": self.notifications,
             "close_to_tray": self.close_to_tray,
             "auto_claim_rewards": self.auto_claim_rewards,
+            "farm_reward_cases": self.farm_reward_cases,
+            "farm_channel": self.farm_channel,
             "debug": self.debug,
             "accounts": self.accounts,
             "default_account_id": self.default_account_id,

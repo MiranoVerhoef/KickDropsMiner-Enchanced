@@ -860,3 +860,36 @@ def claim_reward_cases(account_id=None):
                 driver.quit()
             except Exception:
                 pass
+
+
+def fetch_top_live_channels(limit=12):
+    """URLs of the most-watched live Kick channels (non-mature first). Plain HTTP, no Chrome."""
+    api_url = f"https://web.kick.com/api/v1/livestreams?limit={int(limit)}&sort=viewer_count_desc"
+    try:
+        req = urllib.request.Request(api_url, headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception as exc:
+        debug_print(f"DEBUG: Could not list live channels: {exc}")
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, dict):
+        data = data.get("livestreams") or []
+    safe, mature = [], []
+    for stream in data or []:
+        if not isinstance(stream, dict):
+            continue
+        slug = (stream.get("channel") or {}).get("slug") or stream.get("slug")
+        if not slug:
+            continue
+        (mature if stream.get("is_mature") else safe).append(f"https://kick.com/{slug}")
+    return safe + mature
+
+
+def normalize_channel_url(value):
+    """'name', 'kick.com/name' or a full URL -> 'https://kick.com/name' ('' when empty)."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    slug = _kick_username_from_url(value if "://" in value else f"https://{value}" if "kick.com" in value else f"https://kick.com/{value.lstrip('@/')}")
+    return f"https://kick.com/{slug}" if slug else ""

@@ -51,6 +51,11 @@
                     <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
                     <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
                         ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
+                    <ToggleSwitch x:Name="FarmRewardCasesSwitch" Header="Watch for reward cases when idle" Toggled="Setting_Toggled"
+                        ToolTipService.ToolTip="When an account has no drop to watch, it watches a stream until all its reward cases are claimed. Drops always come first." />
+                    <TextBox x:Name="FarmChannelBox" Header="Channel for reward cases" PlaceholderText="Top live stream" MinWidth="170"
+                        LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown"
+                        ToolTipService.ToolTip="Watched while it is live; otherwise the most-watched live stream. Leave empty to always use the top stream." />
                     <Button MinWidth="170" Click="ManualCheckDrops_Click" Content="Manual check drops" />
                     <Button MinWidth="170" Click="DeleteFinishedDrops_Click" Content="Delete finished drops" />
                     <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
