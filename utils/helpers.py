@@ -26,7 +26,15 @@ def _resolve_app_dir():
 
 
 def _resolve_data_dir(resource_dir):
-    """Writable directory used for config, cookies and persistent Chrome data."""
+    """Writable directory used for config, cookies and persistent Chrome data.
+
+    The WinUI app sets KDM_DATA_DIR (normally %LOCALAPPDATA%/KickDropsMiner) so user
+    data survives reinstalls and never lives inside the install folder.
+    """
+    override = os.environ.get("KDM_DATA_DIR")
+    if override:
+        os.makedirs(override, exist_ok=True)
+        return override
     data_dir = resource_dir
     if getattr(sys, "frozen", False):
         # Store alongside the executable for a fully portable setup
@@ -41,23 +49,29 @@ def _resolve_data_dir(resource_dir):
     return data_dir
 
 
-def _migrate_portable_data(resource_dir, data_dir):
-    """Copies existing config/cookies from the exe folder on first run of a bundled build."""
-    if resource_dir == data_dir:
+def _migrate_portable_data(resource_dir, data_dir, folders=("cookies", "chrome_data"), files=("config.json",)):
+    """Copies existing config/cookies from an older data folder on first run.
+
+    Data is copied, never moved, so an older version keeps working.
+    """
+    if not resource_dir or not os.path.isdir(resource_dir):
+        return
+    if os.path.normcase(os.path.abspath(resource_dir)) == os.path.normcase(os.path.abspath(data_dir)):
         return
 
-    # Copy config.json once so prior portable installs keep their data
-    src_config = os.path.join(resource_dir, "config.json")
-    dst_config = os.path.join(data_dir, "config.json")
-    if os.path.exists(src_config) and not os.path.exists(dst_config):
-        try:
-            os.makedirs(os.path.dirname(dst_config), exist_ok=True)
-            shutil.copy2(src_config, dst_config)
-        except Exception:
-            pass
+    # Copy files once so prior installs keep their data
+    for name in files:
+        src = os.path.join(resource_dir, name)
+        dst = os.path.join(data_dir, name)
+        if os.path.exists(src) and not os.path.exists(dst):
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+            except Exception:
+                pass
 
-    # Copy cookies/ and chrome_data/ if the new profile dirs are empty
-    for folder in ("cookies", "chrome_data"):
+    # Copy folders only if the new ones are empty
+    for folder in folders:
         src = os.path.join(resource_dir, folder)
         dst = os.path.join(data_dir, folder)
         if not os.path.isdir(src):
@@ -77,13 +91,36 @@ def _migrate_portable_data(resource_dir, data_dir):
 # Initialize paths
 APP_DIR = _resolve_app_dir()
 DATA_DIR = _resolve_data_dir(APP_DIR)
-_migrate_portable_data(APP_DIR, DATA_DIR)
+if os.environ.get("KDM_DATA_DIR"):
+    # Chrome profiles are not copied: each account now gets its own profile
+    # and cookies are loaded from the cookie files.
+    _migrate_portable_data(
+        os.environ.get("KDM_LEGACY_DATA_DIR"),
+        DATA_DIR,
+        folders=("cookies",),
+        files=("config.json", "winui_drops_cache.json"),
+    )
+else:
+    _migrate_portable_data(APP_DIR, DATA_DIR)
 COOKIES_DIR = os.path.join(DATA_DIR, "cookies")
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 CHROME_DATA_DIR = os.path.join(DATA_DIR, "chrome_data")
+CHROME_TEMP_DIR = os.path.join(CHROME_DATA_DIR, "tmp")
+CHROME_ACCOUNTS_DIR = os.path.join(CHROME_DATA_DIR, "accounts")
 
 os.makedirs(COOKIES_DIR, exist_ok=True)
 os.makedirs(CHROME_DATA_DIR, exist_ok=True)
+
+
+def _safe_path_part(value):
+    return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in str(value)) or "default"
+
+
+def chrome_profile_for_account(account_id):
+    """Persistent Chrome profile folder for one Kick account."""
+    path = os.path.join(CHROME_ACCOUNTS_DIR, _safe_path_part(account_id or "default"))
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def domain_from_url(url):

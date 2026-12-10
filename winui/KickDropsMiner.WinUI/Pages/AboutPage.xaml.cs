@@ -11,6 +11,8 @@ namespace KickDropsMiner_WinUI.Pages;
 public sealed partial class AboutPage : Page
 {
     private readonly ObservableCollection<CampaignItem> _campaigns = [];
+    private readonly ObservableCollection<CampaignItem> _expiredCampaigns = [];
+    private readonly ObservableCollection<string> _series = [];
     private readonly DispatcherQueue _dispatcherQueue;
 
     public AboutPage()
@@ -18,6 +20,8 @@ public sealed partial class AboutPage : Page
         InitializeComponent();
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         CampaignList.ItemsSource = _campaigns;
+        ExpiredCampaignList.ItemsSource = _expiredCampaigns;
+        SeriesPicker.ItemsSource = _series;
         AccountPicker.ItemsSource = AppServices.State.Accounts;
         if (AppServices.State.Accounts.Count > 0)
         {
@@ -31,7 +35,9 @@ public sealed partial class AboutPage : Page
     private async void Refresh_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         await LoadCachedDropsAsync();
-        StatusText.Text = _campaigns.Count > 0 ? $"Showing {_campaigns.Count} cached drop(s). Updating..." : "Loading Kick drops...";
+        StatusText.Text = _campaigns.Count + _expiredCampaigns.Count > 0
+            ? $"Showing {_campaigns.Count} active and {_expiredCampaigns.Count} expired cached drop(s). Updating..."
+            : "Loading Kick drops...";
         LoadProgress.IsActive = true;
         LoadProgress.Visibility = Visibility.Visible;
         LoadBar.Value = 0;
@@ -59,16 +65,19 @@ public sealed partial class AboutPage : Page
             return;
         }
 
-        if (_campaigns.Count == 0)
+        var currentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var campaign in campaigns.EnumerateArray())
         {
-            foreach (var campaign in campaigns.EnumerateArray())
+            var id = ReadString(campaign, "id");
+            if (!string.IsNullOrWhiteSpace(id))
             {
-                AddOrUpdateCampaign(campaign);
-                await Task.Delay(35);
+                currentIds.Add(id);
             }
+            AddOrUpdateCampaign(campaign);
         }
+        MoveMissingActiveCampaignsToExpired(currentIds);
 
-        StatusText.Text = $"{_campaigns.Count} campaign(s) found.";
+        UpdateCampaignCounts();
     }
 
     private async Task LoadCachedDropsAsync()
@@ -82,6 +91,7 @@ public sealed partial class AboutPage : Page
         }
 
         _campaigns.Clear();
+        _expiredCampaigns.Clear();
         foreach (var campaign in campaigns.EnumerateArray())
         {
             AddOrUpdateCampaign(campaign);
@@ -115,7 +125,7 @@ public sealed partial class AboutPage : Page
             else if (type == "drops_end")
             {
                 LoadBar.Value = 100;
-                StatusText.Text = $"{_campaigns.Count} campaign(s) found.";
+                UpdateCampaignCounts();
             }
             else if (type == "drops_error")
             {
@@ -127,20 +137,66 @@ public sealed partial class AboutPage : Page
     private void AddOrUpdateCampaign(JsonElement campaign)
     {
         var item = ToCampaignItem(campaign);
-        var existing = _campaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
-        if (existing is not null)
+        var active = _campaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
+        var expired = _expiredCampaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
+        if (active is not null)
         {
-            var index = _campaigns.IndexOf(existing);
-            _campaigns[index] = item;
+            _campaigns.Remove(active);
+        }
+        if (expired is not null)
+        {
+            _expiredCampaigns.Remove(expired);
+        }
+
+        if (item.IsExpired)
+        {
+            _expiredCampaigns.Add(item);
         }
         else
         {
             _campaigns.Add(item);
         }
+        RefreshSeries();
+        UpdateCampaignCounts();
+    }
+
+    private void CampaignList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        AddSelectedButton.IsEnabled = CampaignList.SelectedItems.OfType<CampaignItem>().Any(c => c.CanAdd);
+        AddSeriesButton.IsEnabled = SeriesPicker.SelectedItem is string || CampaignList.SelectedItems.Count > 0;
+    }
+
+    private void SeriesPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        AddSeriesButton.IsEnabled = SeriesPicker.SelectedItem is string || CampaignList.SelectedItems.Count > 0;
+    }
+
+    private void RefreshSeries()
+    {
+        var selected = SeriesPicker.SelectedItem as string;
+        var games = _campaigns
+            .Select(c => c.Game)
+            .Where(game => !string.IsNullOrWhiteSpace(game))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(game => game)
+            .ToArray();
+
+        _series.Clear();
+        foreach (var game in games)
+        {
+            _series.Add(game);
+        }
+
+        if (!string.IsNullOrWhiteSpace(selected) && _series.Contains(selected))
+        {
+            SeriesPicker.SelectedItem = selected;
+        }
     }
 
     private static CampaignItem ToCampaignItem(JsonElement campaign)
     {
+        var endsAt = ReadString(campaign, "ends_at");
+        var expired = ReadBool(campaign, "is_expired", false) || HasEnded(endsAt);
         return new CampaignItem
         {
             Id = ReadString(campaign, "id"),
@@ -149,11 +205,13 @@ public sealed partial class AboutPage : Page
             Creator = ReadString(campaign, "channels"),
             Drop = NormalizeDrop(ReadString(campaign, "rewards"), ReadString(campaign, "name")),
             Time = NormalizeTime(ReadString(campaign, "time"), ReadInt(campaign, "minutes")),
-            Status = ReadString(campaign, "status"),
+            Status = expired ? "expired" : (ReadBool(campaign, "has_started", true) ? ReadString(campaign, "status") : "upcoming"),
             Rewards = ReadString(campaign, "rewards"),
             Channels = ReadString(campaign, "channels"),
             GameImage = ReadString(campaign, "game_image"),
             RewardImage = ReadString(campaign, "reward_image"),
+            EndsAt = endsAt,
+            IsExpired = expired,
             RawJson = campaign.TryGetProperty("raw", out var raw) ? raw.GetRawText() : "{}"
         };
     }
@@ -184,19 +242,100 @@ public sealed partial class AboutPage : Page
         {
             return;
         }
+        if (campaign.IsExpired)
+        {
+            StatusText.Text = "This drop campaign has ended and cannot be added.";
+            return;
+        }
+
+        await AddCampaignsAsync(new[] { campaign }, campaign.Name);
+    }
+
+    private async void AddSelected_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        var selected = CampaignList.SelectedItems.OfType<CampaignItem>().Where(c => c.CanAdd).ToArray();
+        if (selected.Length == 0)
+        {
+            StatusText.Text = "Select one or more drops first.";
+            return;
+        }
+
+        await AddCampaignsAsync(selected, $"{selected.Length} selected drop(s)");
+    }
+
+    private async void AddSeries_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        var game = SeriesPicker.SelectedItem as string;
+        if (string.IsNullOrWhiteSpace(game))
+        {
+            game = CampaignList.SelectedItems.OfType<CampaignItem>().FirstOrDefault()?.Game;
+        }
+
+        if (string.IsNullOrWhiteSpace(game))
+        {
+            StatusText.Text = "Select a series/game or select a drop first.";
+            return;
+        }
+
+        var series = _campaigns
+            .Where(c => string.Equals(c.Game, game, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        await AddCampaignsAsync(series, game);
+    }
+
+    private async Task AddCampaignsAsync(IReadOnlyCollection<CampaignItem> campaigns, string label)
+    {
+        campaigns = campaigns.Where(c => c.CanAdd).ToArray();
+        if (campaigns.Count == 0)
+        {
+            StatusText.Text = "No drops found to add.";
+            return;
+        }
 
         var account = AccountPicker.SelectedItem as AccountItem;
-        using var raw = JsonDocument.Parse(campaign.RawJson);
-        var result = await AppServices.Bridge.SendCommandAsync("add_campaign", new
+        var documents = new List<JsonDocument>();
+        try
         {
-            campaign = raw.RootElement,
-            account_id = account?.Id
-        });
+            var campaignPayload = new List<JsonElement>();
+            foreach (var campaign in campaigns)
+            {
+                var document = JsonDocument.Parse(campaign.RawJson);
+                documents.Add(document);
+                campaignPayload.Add(document.RootElement.Clone());
+            }
 
-        if (result.HasValue)
-        {
+            var result = await AppServices.Bridge.SendCommandAsync("add_campaigns", new
+            {
+                campaigns = campaignPayload,
+                account_id = account?.Id
+            });
+
+            if (!result.HasValue)
+            {
+                StatusText.Text = "Could not add drops.";
+                return;
+            }
+
+            if (result.Value.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False)
+            {
+                StatusText.Text = ReadString(result.Value, "error");
+                return;
+            }
+
             AppServices.State.ApplyBackendState(result.Value);
-            StatusText.Text = $"Added {campaign.Name}.";
+            var added = ReadInt(result.Value, "added");
+            var skipped = ReadInt(result.Value, "skipped");
+            StatusText.Text = skipped > 0
+                ? $"Added {added} drop(s) from {label}; skipped {skipped}."
+                : $"Added {added} drop(s) from {label}.";
+        }
+        finally
+        {
+            foreach (var document in documents)
+            {
+                document.Dispose();
+            }
         }
     }
 
@@ -210,5 +349,39 @@ public sealed partial class AboutPage : Page
     private static int ReadInt(JsonElement element, string property)
     {
         return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : 0;
+    }
+
+    private static bool ReadBool(JsonElement element, string property, bool defaultValue)
+    {
+        if (!element.TryGetProperty(property, out var value))
+        {
+            return defaultValue;
+        }
+
+        return value.ValueKind == JsonValueKind.True;
+    }
+
+    private void MoveMissingActiveCampaignsToExpired(IReadOnlySet<string> currentIds)
+    {
+        foreach (var campaign in _campaigns.Where(c => !string.IsNullOrWhiteSpace(c.Id) && !currentIds.Contains(c.Id)).ToArray())
+        {
+            _campaigns.Remove(campaign);
+            campaign.IsExpired = true;
+            campaign.Status = "expired";
+            _expiredCampaigns.Add(campaign);
+        }
+        RefreshSeries();
+    }
+
+    private void UpdateCampaignCounts()
+    {
+        ExpiredHeaderText.Text = $"Expired drops ({_expiredCampaigns.Count})";
+        ExpiredExpander.Visibility = _expiredCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StatusText.Text = $"{_campaigns.Count} active campaign(s); {_expiredCampaigns.Count} expired.";
+    }
+
+    private static bool HasEnded(string endsAt)
+    {
+        return DateTimeOffset.TryParse(endsAt, out var end) && end.ToUniversalTime() <= DateTimeOffset.UtcNow;
     }
 }

@@ -4,9 +4,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 import undetected_chromedriver as uc
 from selenium.webdriver.common.by import By
-from utils.helpers import cookie_file_for_account, cookie_file_for_domain, CHROME_DATA_DIR
+from utils.helpers import cookie_file_for_account, cookie_file_for_domain, CHROME_DATA_DIR, CHROME_TEMP_DIR
 
 
 class CookieManager:
@@ -153,6 +155,21 @@ def _chrome_executable_candidates():
             yield path
 
 
+def _app_root():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _bundled_chromedriver():
+    candidates = (
+        os.path.join(_app_root(), "chromedriver-win64", "chromedriver.exe"),
+        os.path.join(_app_root(), "chromedriver.exe"),
+    )
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def _parse_major_version(version_text):
     match = re.search(r"(\d+)\.", version_text or "")
     if not match:
@@ -222,22 +239,26 @@ def _detect_chrome():
     return None, executable
 
 
-def make_chrome_driver(
-    headless=True,
-    visible_width=1280,
-    visible_height=800,
-    driver_path=None,
-    extension_path=None,
-):
-    """Create and configure a Chrome driver instance"""
-    opts = uc.ChromeOptions()  # Use undetected-chromedriver options
-
-    # Headless configuration (adapted for uc)
-    if headless:
+def cleanup_temp_profiles(max_age_seconds=6 * 60 * 60):
+    """Remove throwaway Chrome profiles left behind by a crash."""
+    if not os.path.isdir(CHROME_TEMP_DIR):
+        return
+    now = time.time()
+    for entry in os.scandir(CHROME_TEMP_DIR):
         try:
-            opts.add_argument("--headless=new")
+            if entry.is_dir() and now - entry.stat().st_mtime > max_age_seconds:
+                shutil.rmtree(entry.path, ignore_errors=True)
         except Exception:
-            opts.add_argument("--headless")
+            pass
+
+
+def _build_chrome_options(headless, visible_width, visible_height, user_data_dir, extension_path):
+    # undetected-chromedriver refuses to reuse a ChromeOptions object, so every
+    # start attempt needs a fresh one.
+    opts = uc.ChromeOptions()
+
+    if headless:
+        opts.add_argument("--headless=new")
         opts.add_argument("--disable-gpu")
     else:
         opts.add_argument(f"--window-size={visible_width},{visible_height}")
@@ -245,16 +266,15 @@ def make_chrome_driver(
     opts.add_argument("--no-sandbox")
     opts.add_argument("--disable-dev-shm-usage")
     opts.add_argument("--disable-blink-features=AutomationControlled")
-    # Remove redundant experimental options to avoid parsing error
-    # (undetected-chromedriver already handles this natively)
+    opts.add_argument("--disable-background-timer-throttling")
+    opts.add_argument("--disable-backgrounding-occluded-windows")
+    opts.add_argument("--disable-renderer-backgrounding")
+    opts.add_argument("--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling")
+    opts.add_argument("--autoplay-policy=no-user-gesture-required")
     opts.add_argument("--log-level=3")
     opts.add_argument("--silent")
-
-    user_data_dir = CHROME_DATA_DIR
-    os.makedirs(user_data_dir, exist_ok=True)
     opts.add_argument(f"--user-data-dir={user_data_dir}")
 
-    # Extension loading (compatible with uc)
     if extension_path:
         try:
             if extension_path.lower().endswith(".crx"):
@@ -263,18 +283,87 @@ def make_chrome_driver(
                 opts.add_argument(f"--load-extension={extension_path}")
         except Exception:
             pass
+    return opts
+
+
+def make_chrome_driver(
+    headless=True,
+    visible_width=1280,
+    visible_height=800,
+    driver_path=None,
+    extension_path=None,
+    profile_dir=None,
+    temporary_profile=False,
+):
+    """Create and configure a Chrome driver instance.
+
+    profile_dir: persistent Chrome profile folder (one per account).
+    temporary_profile: use a throwaway profile that is deleted on quit(). Use it for
+    short tasks (drop list, progress sync, claiming, login) so they never collide with
+    a running watcher: Chrome cannot open one profile twice.
+    Without either, the legacy shared chrome_data folder is used.
+    """
+    temp_dir = None
+    if temporary_profile:
+        os.makedirs(CHROME_TEMP_DIR, exist_ok=True)
+        temp_dir = tempfile.mkdtemp(prefix="kdm-", dir=CHROME_TEMP_DIR)
+        user_data_dir = temp_dir
+    else:
+        user_data_dir = profile_dir or CHROME_DATA_DIR
+    os.makedirs(user_data_dir, exist_ok=True)
 
     chrome_major, chrome_executable = _detect_chrome()
-    driver_kwargs = {
-        "options": opts,
-        "version_main": chrome_major,
-    }
+    local_driver_path = driver_path if driver_path and os.path.isfile(driver_path) else _bundled_chromedriver()
+
+    attempts = []
+    first = {}
+    if chrome_major:
+        first["version_main"] = chrome_major
     if chrome_executable:
-        driver_kwargs["browser_executable_path"] = chrome_executable
-    if driver_path and os.path.isfile(driver_path):
-        driver_kwargs["driver_executable_path"] = driver_path
+        first["browser_executable_path"] = chrome_executable
+    if local_driver_path:
+        first["driver_executable_path"] = local_driver_path
+    attempts.append(first)
 
-    driver = uc.Chrome(**driver_kwargs)
+    second = {k: v for k, v in first.items() if k != "version_main"}
+    if second != first:
+        attempts.append(second)
+    if {} not in attempts:
+        attempts.append({})
 
-    return driver
+    errors = []
+    for kwargs in attempts:
+        opts = _build_chrome_options(headless, visible_width, visible_height, user_data_dir, extension_path)
+        try:
+            driver = uc.Chrome(options=opts, **kwargs)
+        except Exception as exc:
+            errors.append(str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__)
+            continue
+        if temp_dir:
+            _remove_profile_on_quit(driver, temp_dir)
+        return driver
 
+    if temp_dir:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+    details = " | ".join(error for error in errors if error)
+    raise RuntimeError(f"Could not start Chrome. Tried detected Chrome, bundled chromedriver, and default undetected-chromedriver startup. {details}")
+
+
+def _remove_profile_on_quit(driver, profile_dir):
+    original_quit = driver.quit
+    state = {"done": False}
+
+    def quit_and_cleanup(*args, **kwargs):
+        try:
+            return original_quit(*args, **kwargs)
+        finally:
+            if not state["done"]:
+                state["done"] = True
+                # Chrome can hold files for a moment after it exits.
+                for _ in range(10):
+                    shutil.rmtree(profile_dir, ignore_errors=True)
+                    if not os.path.exists(profile_dir):
+                        break
+                    time.sleep(0.3)
+
+    driver.quit = quit_and_cleanup

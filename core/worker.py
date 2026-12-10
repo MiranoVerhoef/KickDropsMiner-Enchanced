@@ -5,6 +5,7 @@ import time
 import random
 import re
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.action_chains import ActionChains
 
 from utils.helpers import domain_from_url, debug_print, _kick_username_from_url
 from .browser import make_chrome_driver, CookieManager, accept_kick_cookies
@@ -26,12 +27,15 @@ class StreamWorker(threading.Thread):
         mute=True,
         mini_player=False,
         force_160p=False,
+        stream_quality="160",
         offline_fresh_checks_to_switch=2,
         required_category_id=None,
         cumulative_time_callback=None,
         account_id=None,
+        profile_dir=None,
     ):
         super().__init__(daemon=True)
+        self.profile_dir = profile_dir
         self.url = url
         self.minutes_target = minutes_target
         self.on_update = on_update
@@ -45,6 +49,7 @@ class StreamWorker(threading.Thread):
         self.mute = mute
         self.mini_player = mini_player
         self.force_160p = force_160p
+        self.stream_quality = str(stream_quality or ("160" if force_160p else "160"))
         self.completed = False
         self.ended_because_offline = False
         self.ended_because_wrong_category = False
@@ -55,12 +60,15 @@ class StreamWorker(threading.Thread):
         self.offline_fresh_checks_to_switch = max(0, int(offline_fresh_checks_to_switch or 0))
         # Anti rate-limit: cache "is live" checks
         self._last_live_check = 0.0
-        self._last_live_value = True
+        self._last_live_value = None
         self._live_check_interval = 10  # seconds (reduced for faster detection)
         self._last_live_source = "unknown"  # api | dom | unknown
         # Category check interval (check every 30 seconds)
         self._last_category_check = 0.0
         self._category_check_interval = 30  # seconds
+        self._last_quality_apply = 0.0
+        self._quality_apply_until = 0.0
+        self._elapsed_fraction = 0.0
 
     def run(self):
         """Main worker loop"""
@@ -79,30 +87,44 @@ class StreamWorker(threading.Thread):
                 headless=use_headless,
                 driver_path=self.driver_path,
                 extension_path=self.extension_path,
+                profile_dir=self.profile_dir,
             )
 
             if not use_headless:
-                try:
-                    if self.mini_player:
-                        self.driver.set_window_size(360, 360)
-                        self.driver.set_window_position(20, 20)
-                    else:
-                        # Always bring the main Chrome window back on-screen so it can be moved
-                        self.driver.set_window_position(60, 60)
-                except Exception:
-                    pass
+                self._position_driver()
 
             base = f"https://{domain}" if domain else "about:blank"
             if domain:
                 self.driver.get(base)
                 CookieManager.load_cookies(self.driver, domain, self.account_id)
                 
-                # Set stream quality in session storage BEFORE navigating to stream URL
-                if self.force_160p:
+                # Set stream quality in session storage BEFORE navigating to stream URL.
+                if self.stream_quality in {"160", "320", "480", "720", "1080"}:
                     try:
-                        self.driver.execute_script("sessionStorage.setItem('stream_quality', '160');")
+                        self.driver.execute_script(
+                            "sessionStorage.setItem('stream_quality', arguments[0]);"
+                            "localStorage.setItem('stream_quality', arguments[0]);",
+                            self.stream_quality,
+                        )
                     except Exception as e:
                         print(f"Error setting stream_quality: {e}")
+
+                if not self._driver_has_window():
+                    debug_print("DEBUG: Chrome window closed during stream quality setup; restarting driver once")
+                    try:
+                        self.driver.quit()
+                    except Exception:
+                        pass
+                    self.driver = make_chrome_driver(
+                        headless=use_headless,
+                        driver_path=self.driver_path,
+                        extension_path=self.extension_path,
+                        profile_dir=self.profile_dir,
+                    )
+                    if not use_headless:
+                        self._position_driver()
+                    self.driver.get(base)
+                    CookieManager.load_cookies(self.driver, domain, self.account_id)
             
             self.driver.get(self.url)
             
@@ -113,29 +135,41 @@ class StreamWorker(threading.Thread):
             except Exception:
                 pass
 
+            self._quality_apply_until = time.time() + 75
+            self.apply_stream_quality(force=True)
+
             try:
                 self.ensure_player_state()
             except Exception:
                 pass
 
             last_report = 0
+            last_tick = time.monotonic()
             while not self.stop_event.is_set():
+                now_tick = time.monotonic()
+                tick_seconds = max(0.0, now_tick - last_tick)
+                last_tick = now_tick
                 prev_live_check = self._last_live_check
                 live = self.is_stream_live()
                 fresh_check = self._last_live_check != prev_live_check
+                player_active = None
                 try:
-                    self.ensure_player_state()
+                    player_active = self.ensure_player_state()
+                except Exception:
+                    pass
+                try:
+                    self.apply_stream_quality()
                 except Exception:
                     pass
 
                 if fresh_check:
-                    if live:
+                    if live is True:
                         self._offline_fresh_checks = 0
-                    else:
+                    elif live is False:
                         self._offline_fresh_checks += 1
 
                 if (
-                    not live
+                    live is False
                     and self.offline_fresh_checks_to_switch
                     and self._offline_fresh_checks >= self.offline_fresh_checks_to_switch
                 ):
@@ -153,8 +187,7 @@ class StreamWorker(threading.Thread):
                             self.ended_because_wrong_category = True
                             break
                 
-                if live:
-                    self.elapsed_seconds += 1
+                self._record_playback_interval(tick_seconds, live, player_active)
                 if time.time() - last_report >= 1:
                     last_report = time.time()
                     if self.on_update:
@@ -187,6 +220,118 @@ class StreamWorker(threading.Thread):
                     self.on_finish(self.elapsed_seconds, self.completed)
             except Exception:
                 pass
+
+    def _record_playback_interval(self, seconds, live, player_active):
+        if live is not True or player_active is not True:
+            return
+        self._elapsed_fraction += max(0.0, float(seconds or 0))
+        whole_seconds = int(self._elapsed_fraction)
+        if whole_seconds:
+            self.elapsed_seconds += whole_seconds
+            self._elapsed_fraction -= whole_seconds
+
+    def _position_driver(self):
+        try:
+            if self.mini_player:
+                self.driver.set_window_size(360, 360)
+                self.driver.set_window_position(20, 20)
+            else:
+                # Always bring the main Chrome window back on-screen so it can be moved.
+                self.driver.set_window_position(60, 60)
+        except Exception:
+            pass
+
+    def _driver_has_window(self):
+        try:
+            return bool(self.driver and self.driver.window_handles)
+        except Exception:
+            return False
+
+    def apply_stream_quality(self, force=False):
+        """Persist and apply the requested Kick player quality when the player exposes controls."""
+        if not self.driver or self.stream_quality not in {"160", "320", "480", "720", "1080"}:
+            return
+
+        now = time.time()
+        if not force and (now > self._quality_apply_until or now - self._last_quality_apply < 10):
+            return
+        self._last_quality_apply = now
+
+        quality = str(self.stream_quality)
+        label = f"{quality}p"
+        try:
+            self.driver.execute_script(
+                """
+                const value = arguments[0];
+                const label = `${value}p`;
+                const keys = [
+                  'stream_quality', 'video_quality', 'player_quality', 'quality',
+                  'preferred_quality', 'playback_quality', 'resolution',
+                  'kick_stream_quality', 'kick_video_quality', 'kick_player_quality',
+                  'kick:stream_quality', 'kick:video_quality', 'kick:player:quality',
+                  'kick:player:qualityLabel'
+                ];
+                for (const store of [window.localStorage, window.sessionStorage]) {
+                  for (const key of keys) {
+                    try {
+                      store.setItem(key, value);
+                      store.setItem(`${key}_label`, label);
+                    } catch (e) {}
+                  }
+                }
+                try { window.dispatchEvent(new StorageEvent('storage', { key: 'stream_quality', newValue: value })); } catch (e) {}
+                """,
+                quality,
+            )
+        except Exception:
+            pass
+
+        # Visible-player fallback: open the settings/quality menu and click "320p", "480p", etc.
+        try:
+            ActionChains(self.driver).move_by_offset(1, 1).perform()
+        except Exception:
+            pass
+
+        menu_opened = False
+        settings_xpaths = (
+            "//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'quality')]",
+            "//button[contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'settings')]",
+            "//*[@role='button' and contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'quality')]",
+            "//*[@role='button' and contains(translate(@aria-label, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'settings')]",
+            "//*[self::button or @role='button'][.//*[name()='svg']][last()]",
+        )
+        for xpath in settings_xpaths:
+            try:
+                buttons = self.driver.find_elements(By.XPATH, xpath)
+                for button in reversed(buttons[-6:]):
+                    if hasattr(button, "is_displayed") and not button.is_displayed():
+                        continue
+                    self.driver.execute_script("arguments[0].click();", button)
+                    menu_opened = True
+                    time.sleep(0.35)
+                    break
+            except Exception:
+                continue
+            if menu_opened:
+                break
+
+        quality_xpaths = (
+            f"//*[self::button or @role='button' or self::div or self::span][normalize-space()='{label}']",
+            f"//*[self::button or @role='button' or self::div or self::span][contains(normalize-space(), '{label}')]",
+        )
+        for xpath in quality_xpaths:
+            try:
+                options = self.driver.find_elements(By.XPATH, xpath)
+                for option in options:
+                    if hasattr(option, "is_displayed") and not option.is_displayed():
+                        continue
+                    self.driver.execute_script("arguments[0].scrollIntoView({block:'center'});", option)
+                    time.sleep(0.1)
+                    self.driver.execute_script("arguments[0].click();", option)
+                    debug_print(f"DEBUG: Applied stream quality {label}")
+                    return
+            except Exception:
+                continue
 
     def stop(self):
         """Stop the worker"""
@@ -310,28 +455,31 @@ class StreamWorker(threading.Thread):
             self._last_live_source = "unknown"
             return self._last_live_value
         except Exception:
-            self._last_live_value = False
+            self._last_live_value = None
             self._last_live_source = "unknown"
             return False
         finally:
             # Add slight jitter to desync multiple workers
             jitter = random.uniform(-3, 3)
-            base_interval = 8 if self._last_live_value else 5  # More frequent when offline
+            base_interval = 8 if self._last_live_value is True else 5
             self._live_check_interval = max(4, base_interval + jitter)
             self._last_live_check = now
 
     def ensure_player_state(self):
-        """Ensure video player is in the correct state (muted, hidden, etc.)"""
+        """Apply player settings and report whether video playback is advancing."""
         try:
             hide = "true" if self.hide_player else "false"
             muted = "true" if self.mute else "false"
             volume = "0" if self.mute else "1"
             mini = "true" if (not self.hide_player and self.mini_player) else "false"
             js = f"""
-            (function(){{
+            return (function(){{
               var v = document.querySelector('video');
               if (v) {{
                 try {{ v.muted = {muted}; v.volume = {volume}; }} catch(e) {{}}
+                if (v.paused) {{
+                  try {{ v.play().catch(function(){{}}); }} catch(e) {{}}
+                }}
                 if ({hide}) {{
                   v.style.opacity='0';
                   v.style.width='1px';
@@ -358,10 +506,12 @@ class StreamWorker(threading.Thread):
                   v.style.right='';
                   v.style.pointerEvents='';
                 }}
+                return !v.paused && v.readyState >= 2;
               }}
+              return null;
             }})();
             """
-            self.driver.execute_script(js)
+            return self.driver.execute_script(js)
         except Exception:
-            pass
+            return None
 

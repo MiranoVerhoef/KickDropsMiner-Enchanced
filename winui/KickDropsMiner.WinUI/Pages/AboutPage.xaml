@@ -29,7 +29,7 @@
                     <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Time}" />
-                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" Tag="{Binding}" />
+                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" />
             </Grid>
         </DataTemplate>
     </Page.Resources>
@@ -47,21 +47,32 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock FontSize="32" FontWeight="SemiBold" Text="Browse Drops" />
                 <TextBlock x:Name="StatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Refresh to load active Kick drops." />
             </StackPanel>
             <ProgressRing x:Name="LoadProgress" Grid.Column="1" Width="28" Height="28" IsActive="False" Visibility="Collapsed" />
-            <Button Grid.Column="2" MinWidth="120" Click="Refresh_Click" Content="Load Drops" Style="{StaticResource AccentButtonStyle}" />
+            <Button x:Name="AddSelectedButton" Grid.Column="2" MinWidth="120" Click="AddSelected_Click" Content="Add Selected" IsEnabled="False" />
+            <Button x:Name="AddSeriesButton" Grid.Column="3" MinWidth="120" Click="AddSeries_Click" Content="Add Series" IsEnabled="False" />
+            <Button Grid.Column="4" MinWidth="120" Click="Refresh_Click" Content="Load Drops" Style="{StaticResource AccentButtonStyle}" />
         </Grid>
 
-        <ComboBox
-            x:Name="AccountPicker"
-            Grid.Row="1"
-            DisplayMemberPath="Name"
-            Header="Account"
-            MinWidth="240" />
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="16">
+            <ComboBox
+                x:Name="AccountPicker"
+                DisplayMemberPath="Name"
+                Header="Account"
+                MinWidth="240" />
+            <ComboBox
+                x:Name="SeriesPicker"
+                Header="Series / game"
+                MinWidth="240"
+                SelectionChanged="SeriesPicker_SelectionChanged"
+                PlaceholderText="Select a series" />
+        </StackPanel>
 
         <ProgressBar
             x:Name="LoadBar"
@@ -91,11 +102,39 @@
                 <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Time" />
                 <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Action" />
             </Grid>
-            <ListView
-                x:Name="CampaignList"
+            <ScrollViewer
                 Grid.Row="1"
-                ItemTemplate="{StaticResource CampaignTemplate}"
-                SelectionMode="None" />
+                HorizontalContentAlignment="Stretch"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+                <StackPanel HorizontalAlignment="Stretch">
+                    <ListView
+                        x:Name="CampaignList"
+                        HorizontalContentAlignment="Stretch"
+                        ItemTemplate="{StaticResource CampaignTemplate}"
+                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                        SelectionChanged="CampaignList_SelectionChanged"
+                        SelectionMode="Multiple" />
+                    <Expander
+                        x:Name="ExpiredExpander"
+                        Margin="0,8,0,0"
+                        Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        IsExpanded="False"
+                        Visibility="Collapsed">
+                        <Expander.Header>
+                            <TextBlock x:Name="ExpiredHeaderText" FontWeight="SemiBold" Text="Expired drops (0)" />
+                        </Expander.Header>
+                        <ListView
+                            x:Name="ExpiredCampaignList"
+                            HorizontalContentAlignment="Stretch"
+                            ItemTemplate="{StaticResource CampaignTemplate}"
+                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                            SelectionMode="None" />
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Page>

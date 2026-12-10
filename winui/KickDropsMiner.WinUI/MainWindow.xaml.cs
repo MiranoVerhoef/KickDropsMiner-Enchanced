@@ -18,7 +18,11 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
-        AppWindow.SetIcon("Assets/AppIcon.ico");
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(iconPath))
+        {
+            AppWindow.SetIcon(iconPath);
+        }
         if (Content is FrameworkElement root)
         {
             root.RequestedTheme = AppServices.State.ThemeMode switch
@@ -29,6 +33,8 @@ public sealed partial class MainWindow : Window
             };
         }
         NavFrame.Navigate(typeof(HomePage));
+        // Save watch progress and close every Chrome window before the app exits.
+        Closed += (_, _) => AppServices.Bridge.Shutdown();
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
@@ -58,7 +64,7 @@ public sealed partial class MainWindow : Window
                     NavFrame.Navigate(typeof(AboutPage));
                     break;
                 case "logging":
-                    NavFrame.Navigate(typeof(LoggingPage));
+                    NavFrame.Content = new LoggingPage();
                     break;
                 case "accounts":
                     NavFrame.Navigate(typeof(AccountsPage));

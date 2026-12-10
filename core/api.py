@@ -1,14 +1,15 @@
 """Kick API functions for fetching campaigns, progress, and streamer data"""
 import json
 import os
+import threading
 import time
-from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 from datetime import datetime
 from selenium.webdriver.common.by import By
 
 from utils.helpers import cookie_file_for_account, cookie_file_for_domain, debug_print, _kick_username_from_url
-from .browser import make_chrome_driver, CookieManager
+from .browser import make_chrome_driver, CookieManager, accept_kick_cookies
 
 
 def kick_is_live_by_api(url: str) -> bool:
@@ -19,23 +20,58 @@ def kick_is_live_by_api(url: str) -> bool:
     return True if status is None else status
 
 
-def kick_live_status_by_api(url: str):
-    """Returns True/False when known, otherwise None (network error / not Kick / invalid URL)."""
-    try:
-        p = urlparse(url)
-        if "kick.com" not in p.netloc:
-            return None
-        username = p.path.strip("/").split("/")[0]
-        if not username:
-            return None
-        api_url = f"https://kick.com/api/v2/channels/{username}"
-        req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.load(resp)
-        livestream = data.get("livestream")
-        return bool(livestream and livestream.get("is_live"))
-    except Exception:
+_LIVE_CACHE = {}
+_LIVE_CACHE_LOCK = threading.Lock()
+_LIVE_CACHE_SECONDS = 20
+_LIVE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://kick.com/",
+}
+
+
+def kick_live_status_by_api(url: str, use_cache=True):
+    """Returns True/False when known, otherwise None (network error, blocked, not Kick, invalid URL).
+
+    Results are cached for a few seconds so queue decisions do not hammer Kick.
+    """
+    username = _kick_username_from_url(url)
+    if not username:
         return None
+    key = username.lower()
+    now = time.monotonic()
+    if use_cache:
+        with _LIVE_CACHE_LOCK:
+            cached = _LIVE_CACHE.get(key)
+        if cached and now - cached[0] < _LIVE_CACHE_SECONDS:
+            return cached[1]
+    status = None
+    try:
+        api_url = f"https://kick.com/api/v2/channels/{username}"
+        req = urllib.request.Request(api_url, headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.load(resp)
+        livestream = data.get("livestream") if isinstance(data, dict) else None
+        status = bool(livestream and livestream.get("is_live"))
+    except Exception:
+        status = None
+    with _LIVE_CACHE_LOCK:
+        _LIVE_CACHE[key] = (now, status)
+    return status
+
+
+def kick_live_statuses(urls, max_workers=8):
+    """Check many channels at once. Returns {url: True | False | None} in input order."""
+    unique = [u for i, u in enumerate(urls) if u and u not in urls[:i]]
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
+        results = list(pool.map(kick_live_status_by_api, unique))
+    return dict(zip(unique, results))
 
 
 def is_campaign_expired(campaign):
@@ -93,7 +129,7 @@ def fetch_live_streamers_by_category(category_id, limit=24, driver=None):
     should_close_driver = False
     if driver is None:
         try:
-            driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300)
+            driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
             try:
                 driver.set_window_position(-2000, -2000)
             except:
@@ -251,7 +287,7 @@ def fetch_drop_campaigns():
 
         # ONLY for fetching campaigns: uses a small off-screen window
         driver = make_chrome_driver(
-            headless=False, visible_width=400, visible_height=300
+            headless=False, visible_width=400, visible_height=300, temporary_profile=True
         )
 
         # Position the window off-screen to make it invisible
@@ -357,7 +393,7 @@ def fetch_drop_campaigns():
         return {"campaigns": [], "driver": None}
 
 
-def fetch_drops_progress(driver=None, account_id=None):
+def fetch_drops_progress(driver=None, account_id=None, headless=False):
     """Fetches current drop progress from the Kick API.
     Uses undetected_chromedriver and requires authentication via session_token cookie.
     If driver is provided, reuses it instead of creating a new one.
@@ -374,20 +410,21 @@ def fetch_drops_progress(driver=None, account_id=None):
             
             # Use the same approach as fetch_drop_campaigns
             driver = make_chrome_driver(
-                headless=False, visible_width=400, visible_height=300
+                headless=headless, visible_width=400, visible_height=300, temporary_profile=True
             )
             
             # Position window off-screen
-            try:
-                driver.set_window_position(-2000, -2000)
-            except:
-                pass
+            if not headless:
+                try:
+                    driver.set_window_position(-2000, -2000)
+                except:
+                    pass
             
             # Visit kick.com and load cookies
             print("Establishing session on kick.com...")
             driver.get("https://kick.com")
             time.sleep(1)
-            _load_cookies_to_driver(driver)
+            _load_cookies_to_driver(driver, account_id)
         else:
             print("Fetching progress from API (reusing existing session)...")
         
@@ -461,7 +498,7 @@ def fetch_drops_progress(driver=None, account_id=None):
         return {"progress": [], "driver": None}
 
 
-def claim_available_drops(driver=None, account_id=None):
+def claim_available_drops(driver=None, account_id=None, headless=True):
     """Click available claim buttons on the Kick drops inventory page."""
     use_existing_driver = driver is not None
     clicked = 0
@@ -470,43 +507,86 @@ def claim_available_drops(driver=None, account_id=None):
 
     try:
         if not use_existing_driver:
-            driver = make_chrome_driver(headless=False, visible_width=500, visible_height=500)
-            try:
-                driver.set_window_position(-2000, -2000)
-            except Exception:
-                pass
+            driver = make_chrome_driver(headless=headless, visible_width=500, visible_height=500, temporary_profile=True)
+            if not headless:
+                try:
+                    driver.set_window_position(-2000, -2000)
+                except Exception:
+                    pass
             driver.get("https://kick.com")
             time.sleep(1)
             _load_cookies_to_driver(driver, account_id)
+            driver.get("https://kick.com")
+            time.sleep(1)
+            accept_kick_cookies(driver)
 
         driver.get("https://kick.com/drops/inventory")
-        time.sleep(4)
+        time.sleep(5)
+        accept_kick_cookies(driver)
 
-        for _ in range(8):
-            buttons = driver.find_elements(
-                By.XPATH,
-                "//button[contains(translate(normalize-space(.), "
-                "'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'CLAIM')]",
-            )
+        claim_xpaths = (
+            "//button[contains(translate(normalize-space(.), "
+            "'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'CLAIM')]",
+            "//*[@role='button' and contains(translate(normalize-space(.), "
+            "'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'CLAIM')]",
+            "//a[contains(translate(normalize-space(.), "
+            "'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'CLAIM')]",
+        )
+
+        for attempt in range(12):
+            if attempt:
+                try:
+                    driver.execute_script("window.scrollBy(0, Math.max(300, window.innerHeight * 0.8));")
+                except Exception:
+                    pass
+                time.sleep(0.8)
+
+            buttons = []
+            for xpath in claim_xpaths:
+                try:
+                    buttons.extend(driver.find_elements(By.XPATH, xpath))
+                except Exception:
+                    pass
+            if not buttons:
+                try:
+                    buttons = driver.execute_script(
+                        """
+                        return Array.from(document.querySelectorAll('button,[role="button"],a'))
+                          .filter(e => /claim/i.test((e.innerText || e.textContent || e.getAttribute('aria-label') || '').trim()));
+                        """
+                    ) or []
+                except Exception:
+                    buttons = []
+
             clicked_this_round = False
             for button in buttons:
                 try:
                     text = (button.text or "").strip().upper()
+                    if not text:
+                        text = str(driver.execute_script(
+                            "return arguments[0].innerText || arguments[0].textContent || arguments[0].getAttribute('aria-label') || '';",
+                            button,
+                        ) or "").strip().upper()
                     if not text or "CLAIMED" in text or "CLAIM" not in text:
                         continue
-                    if not button.is_enabled():
+                    if hasattr(button, "is_enabled") and not button.is_enabled():
                         continue
                     driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", button)
                     time.sleep(0.4)
-                    button.click()
+                    try:
+                        button.click()
+                    except Exception:
+                        driver.execute_script("arguments[0].click();", button)
                     clicked += 1
                     clicked_this_round = True
-                    time.sleep(2)
+                    time.sleep(2.5)
                     break
                 except Exception:
                     continue
             if not clicked_this_round:
-                break
+                if attempt >= 2:
+                    break
+                time.sleep(1)
 
         return {"claimed": clicked, "driver": driver if not use_existing_driver else None}
     except Exception as e:
@@ -521,7 +601,7 @@ def claim_available_drops(driver=None, account_id=None):
         return {"claimed": clicked, "driver": None}
 
 
-def fetch_drops_campaigns_and_progress():
+def fetch_drops_campaigns_and_progress(account_id=None):
     """Fetches both campaigns and progress data using a single Chrome driver instance"""
     driver = None
     try:
@@ -532,7 +612,7 @@ def fetch_drops_campaigns_and_progress():
         
         # Create one driver for both requests
         driver = make_chrome_driver(
-            headless=False, visible_width=400, visible_height=300
+            headless=False, visible_width=400, visible_height=300, temporary_profile=True
         )
         
         # Position window off-screen
@@ -545,7 +625,7 @@ def fetch_drops_campaigns_and_progress():
         print("Establishing session on kick.com...")
         driver.get("https://kick.com")
         time.sleep(1)
-        _load_cookies_to_driver(driver)
+        _load_cookies_to_driver(driver, account_id)
         
         # Get session_token cookie for Authorization header
         session_token = None

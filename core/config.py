@@ -1,6 +1,7 @@
 """Configuration management for KickDropsMiner"""
 import json
 import os
+import uuid
 from utils.helpers import CONFIG_FILE
 
 
@@ -15,9 +16,10 @@ class Config:
         self.hide_player = False
         self.mini_player = False
         self.force_160p = False
+        self.stream_quality = "160"
         self.dark_mode = True  # Dark by default
         self.theme_mode = "dark"  # auto | light | dark
-        self.language = "fr"  # default language code
+        self.language = "en"  # default language code
         self.auto_start = False  # Auto-start queue on launch
         self.debug = False  # Debug messages disabled by default
         self.accounts = []
@@ -27,12 +29,16 @@ class Config:
 
     def load(self):
         """Load configuration from file"""
+        needs_save = False
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             self.items = data.get("items", [])
             # Migrate old items format to new format with campaign info
             for item in self.items:
+                if not item.get("id"):
+                    item["id"] = uuid.uuid4().hex
+                    needs_save = True
                 if "campaign_id" not in item:
                     item["campaign_id"] = None
                 if "campaign_channels" not in item:
@@ -70,17 +76,22 @@ class Config:
             self.hide_player = data.get("hide_player", False)
             self.mini_player = data.get("mini_player", False)
             self.force_160p = data.get("force_160p", False)
+            self.stream_quality = str(data.get("stream_quality") or ("160" if self.force_160p else "160"))
+            if self.stream_quality not in {"160", "320", "480", "720", "1080"}:
+                self.stream_quality = "160"
             self.dark_mode = data.get("dark_mode", True)
             self.theme_mode = data.get("theme_mode") or ("dark" if self.dark_mode else "light")
             if self.theme_mode not in {"auto", "light", "dark"}:
                 self.theme_mode = "dark" if self.dark_mode else "light"
-            self.language = data.get("language", "fr")
+            self.language = data.get("language", "en")
             self.auto_start = data.get("auto_start", False)
             self.debug = data.get("debug", False)
             self.accounts = data.get("accounts", [])
             self.default_account_id = data.get("default_account_id")
             self.account_selection_mode = data.get("account_selection_mode", "default")
             self._migrate_accounts()
+            if needs_save:
+                self.save()
         else:
             self.items = []
             self._migrate_accounts()
@@ -113,6 +124,7 @@ class Config:
             "hide_player": self.hide_player,
             "mini_player": self.mini_player,
             "force_160p": self.force_160p,
+            "stream_quality": self.stream_quality,
             "dark_mode": self.dark_mode,
             "theme_mode": self.theme_mode,
             "language": self.language,
@@ -122,8 +134,15 @@ class Config:
             "default_account_id": self.default_account_id,
             "account_selection_mode": self.account_selection_mode,
         }
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+        config_dir = os.path.dirname(CONFIG_FILE)
+        if config_dir:
+            os.makedirs(config_dir, exist_ok=True)
+        temp_file = f"{CONFIG_FILE}.tmp"
+        with open(temp_file, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_file, CONFIG_FILE)
 
     def add(
         self,
@@ -141,9 +160,12 @@ class Config:
         account_id=None,
         is_manual_link=False,
         drop_name=None,
+        campaign_starts_at=None,
+        campaign_ends_at=None,
     ):
         """Add item with optional campaign grouping"""
         item = {
+            "id": uuid.uuid4().hex,
             "url": url,
             "minutes": minutes,
             "campaign_id": campaign_id,
@@ -159,6 +181,8 @@ class Config:
             "account_id": account_id or self.default_account_id,
             "is_manual_link": is_manual_link,
             "drop_name": drop_name,
+            "campaign_starts_at": campaign_starts_at,
+            "campaign_ends_at": campaign_ends_at,
             "watched_seconds": 0,
             "tried_channels": [],
         }
