@@ -6,8 +6,13 @@ namespace KickDropsMiner_WinUI.Services;
 /// </summary>
 public static class SingleInstance
 {
-    private const string MutexName = @"Local\KickDropsMiner.SingleInstance";
-    private const string ShowEventName = @"Local\KickDropsMiner.Show";
+    // One app per data folder: a copy with its own KDM_DATA_DIR may run next to the installed app.
+    private static readonly string Suffix = AppPaths.UsesDefaultDataDir
+        ? ""
+        : "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(AppPaths.DataDir.ToLowerInvariant())))[..12];
+    private static readonly string MutexName = @"Local\KickDropsMiner.SingleInstance" + Suffix;
+    private static readonly string ShowEventName = @"Local\KickDropsMiner.Show" + Suffix;
     private static Mutex? _mutex;
     private static EventWaitHandle? _showEvent;
 

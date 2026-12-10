@@ -13,7 +13,41 @@ public sealed partial class HomePage : Page
     {
         InitializeComponent();
         DataContext = State;
+        Loaded += (_, _) => ApplyCardTheme();
+        ActualThemeChanged += (_, _) => ApplyCardTheme();
         _ = State.RefreshFromBridgeAsync();
+    }
+
+    private void ApplyCardTheme()
+    {
+        DropItem.DarkTheme = ActualTheme == Microsoft.UI.Xaml.ElementTheme.Dark;
+        foreach (var drop in State.Drops)
+        {
+            drop.RefreshTheme();
+        }
+    }
+
+    /// <summary>Gently pulses the coloured dot on a "Now watching" card.</summary>
+    private void PulseDot_Loaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Microsoft.UI.Xaml.Shapes.Ellipse dot)
+        {
+            return;
+        }
+
+        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = 1.0,
+            To = 0.3,
+            Duration = new Microsoft.UI.Xaml.Duration(TimeSpan.FromMilliseconds(900)),
+            AutoReverse = true,
+            RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, dot);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
+        var storyboard = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        storyboard.Children.Add(animation);
+        storyboard.Begin();
     }
 
     private async void AddLink_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
