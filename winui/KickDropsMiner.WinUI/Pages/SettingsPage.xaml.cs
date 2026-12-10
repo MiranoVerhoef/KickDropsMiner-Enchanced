@@ -27,6 +27,8 @@ public sealed partial class SettingsPage : Page
         SetStreamQualitySelection(State.StreamQuality);
         AutoStartSwitch.IsOn = State.AutoStart;
         AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
+        FarmRewardCasesSwitch.IsOn = State.FarmRewardCases;
+        FarmChannelBox.Text = ChannelName(State.FarmChannel);
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
         BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
@@ -47,6 +49,37 @@ public sealed partial class SettingsPage : Page
         }
 
         await SaveSettingsAsync();
+    }
+
+    private async void FarmChannel_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_loading || ChannelName(State.FarmChannel) == FarmChannelBox.Text.Trim())
+        {
+            return;
+        }
+
+        await SaveSettingsAsync();
+    }
+
+    private void FarmChannel_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            // Moving focus away saves the channel.
+            CheckUpdatesButton.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private static string ChannelName(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return "";
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? uri.AbsolutePath.Trim('/').Split('/').FirstOrDefault() ?? url
+            : url;
     }
 
     private void StartWithWindows_Toggled(object sender, RoutedEventArgs e)
@@ -255,11 +288,14 @@ public sealed partial class SettingsPage : Page
             parallel_accounts = ParallelAccountsSwitch.IsOn,
             notifications = NotificationsSwitch.IsOn,
             close_to_tray = CloseToTraySwitch.IsOn,
-            auto_claim_rewards = AutoClaimRewardsSwitch.IsOn
+            auto_claim_rewards = AutoClaimRewardsSwitch.IsOn,
+            farm_reward_cases = FarmRewardCasesSwitch.IsOn,
+            farm_channel = FarmChannelBox.Text.Trim()
         });
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);
+            FarmChannelBox.Text = ChannelName(State.FarmChannel);
             BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
         }
     }

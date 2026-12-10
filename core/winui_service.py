@@ -22,7 +22,14 @@ from core import (
     fetch_drops_progress,
 )
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
-from core.api import kick_live_status_by_api, claim_reward_cases, reward_challenge_remaining
+from core.api import (
+    kick_live_status_by_api,
+    claim_reward_cases,
+    reward_challenge_remaining,
+    reward_challenge_title,
+    fetch_top_live_channels,
+    normalize_channel_url,
+)
 from utils.helpers import (
     DATA_DIR,
     chrome_profile_for_account,
@@ -74,6 +81,14 @@ class WinUIBackend:
         self._reward_checked = set()  # accounts checked at least once since start
         self._reward_running = set()
         self._started_at = time.monotonic()
+        self._reward_pending = {}  # account id -> True (cases left), False (all claimed); missing = unknown
+        self._reward_closest = {}  # account id -> closest open case {name, progress, threshold, checked_at}
+        self.farm_workers = {}  # account id -> StreamWorker watching for reward cases
+        self._farm_urls = {}
+        self._farm_starting = set()
+        self._farm_paused = set()  # removed by the user until the queue restarts
+        self._farm_retry_at = {}
+        self._farm_avoid = {}  # account id -> {url: monotonic until}
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -83,6 +98,7 @@ class WinUIBackend:
         threading.Thread(target=self._startup_progress_sync, daemon=True).start()
         threading.Thread(target=self._auto_start_queue, daemon=True).start()
         threading.Thread(target=self._reward_case_loop, daemon=True).start()
+        threading.Thread(target=self._farm_loop, daemon=True).start()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -134,7 +150,7 @@ class WinUIBackend:
                     self._serialize_item(idx, item)
                     for idx, item in enumerate(self.config.items)
                     if not item.get("claimed")
-                ],
+                ] + self._farm_rows(),
                 "settings": {
                     "mute": self.config.mute,
                     "hide_player": self.config.hide_player,
@@ -146,6 +162,8 @@ class WinUIBackend:
                     "notifications": self.config.notifications,
                     "close_to_tray": self.config.close_to_tray,
                     "auto_claim_rewards": self.config.auto_claim_rewards,
+                    "farm_reward_cases": self.config.farm_reward_cases,
+                    "farm_channel": self.config.farm_channel,
                     "dark_mode": self.config.dark_mode,
                     "theme_mode": self.config.theme_mode,
                     "language": self.config.language,
@@ -316,6 +334,13 @@ class WinUIBackend:
 
     def remove(self, payload):
         item_id = payload.get("item_id")
+        if isinstance(item_id, str) and item_id.startswith("farm:"):
+            account_id = item_id[len("farm:"):]
+            with self._lock:
+                self._farm_paused.add(account_id)
+                self._stop_farm_workers({account_id}, "removed; starts again with the next queue start")
+                self._emit_state()
+                return {"ok": True, **self.state()}
         idx = self._resolve_item_index(item_id) if item_id else int(payload.get("index", -1))
         with self._lock:
             if idx is None or idx < 0 or idx >= len(self.config.items):
@@ -333,9 +358,10 @@ class WinUIBackend:
 
     def start_queue(self, _payload=None):
         with self._lock:
-            if self.queue_running or self.workers:
+            if self.queue_running or self.workers or self.farm_workers:
                 return self.stop_queue()
             self.queue_running = True
+            self._farm_paused.clear()
             self.queue_current_idx = None
             self.queue_current_item_id = None
             self._status = "Running"
@@ -358,12 +384,27 @@ class WinUIBackend:
                 except Exception:
                     pass
                 self.workers.pop(item_id, None)
+            self._stop_farm_workers(wait=True)
             self._status = "Ready"
             self._log("Queue stopped", "Queue", "")
             return {"ok": True, **self.state()}
 
     def skip_creator(self, payload=None):
         payload = payload or {}
+        farm_id = payload.get("item_id")
+        with self._lock:
+            if not farm_id and not self.workers and self.farm_workers:
+                farm_id = f"farm:{next(iter(self.farm_workers))}"
+        if isinstance(farm_id, str) and farm_id.startswith("farm:"):
+            account_id = farm_id[len("farm:"):]
+            with self._lock:
+                url = self._farm_urls.get(account_id)
+                if url:
+                    self._farm_avoid.setdefault(account_id, {})[url] = time.monotonic() + 30 * 60
+                    self._log(f"Skipped {self._streamer_name_from_url(url)} for reward cases", "Reward cases", self._streamer_name_from_url(url))
+                self._stop_farm_workers({account_id})
+                self._emit_state()
+                return {"ok": True, **self.state()}
         with self._lock:
             idx = self._find_item_index(payload.get("item_id")) if payload.get("item_id") in self.workers else None
             if idx is None:
@@ -506,12 +547,14 @@ class WinUIBackend:
     def update_settings(self, payload):
         with self._lock:
             for key in ("mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards"):
+                        "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
                 if key in payload:
                     setattr(self.config, key, payload[key])
+            if "farm_channel" in payload:
+                self.config.farm_channel = normalize_channel_url(payload.get("farm_channel"))
             if "stream_quality" in payload:
                 quality = str(payload.get("stream_quality") or "160")
                 self.config.stream_quality = quality if quality in {"160", "320", "480", "720", "1080"} else "160"
@@ -675,6 +718,9 @@ class WinUIBackend:
                 self._status = f"Waiting for drop start: {self._format_datetime(next_start)}"
                 self._log(f"No started drops available; waiting until {self._format_datetime(next_start)}", "Queue", "")
                 self._schedule_start_wait(next_start)
+            elif self._farm_enabled() and any(self._cookies_valid(a.get("id")) for a in self.config.accounts):
+                # No drops to watch: keep running so reward cases get filled and claimed.
+                self._status = self._farm_waiting_status()
             else:
                 self.queue_running = False
                 self._status = "Ready"
@@ -791,6 +837,7 @@ class WinUIBackend:
                 self._log_item(item, f"Resuming manual watch at {self._format_duration(saved_seconds)} watched")
 
             account_id = item.get("account_id") or self.config.default_account_id
+            self._yield_farm_lane(item)
             worker = StreamWorker(
                 item["url"],
                 remaining_minutes,
@@ -1215,6 +1262,7 @@ class WinUIBackend:
                 if not self.config.auto_start or self.queue_running or self._shutting_down:
                     return
                 pending = any(not item.get("finished") and not item.get("claimed") for item in self.config.items)
+                pending = pending or (self._farm_enabled() and bool(self.config.accounts))
             if pending:
                 self._log("Auto-start: starting the queue", "Queue", "")
                 self.start_queue()
@@ -1237,6 +1285,7 @@ class WinUIBackend:
                 if idx is not None:
                     item = self.config.items[idx]
                     accounts.add(item.get("account_id") or self.config.default_account_id)
+            accounts.update(self.farm_workers)
         accounts.discard(None)
         return accounts
 
@@ -1258,7 +1307,7 @@ class WinUIBackend:
             if account_id in self._reward_running:
                 continue
             first = account_id not in self._reward_checked
-            if not first and account_id not in watching:
+            if not first and account_id not in watching and not self.queue_running:
                 continue
             if not first and now < self._reward_next_check.get(account_id, 0):
                 continue
@@ -1290,8 +1339,29 @@ class WinUIBackend:
                 debug_print(f"DEBUG: Reward case check failed for {account_id}: {result.get('error')}")
                 self._reward_next_check[account_id] = now + REWARD_MIN_INTERVAL_SECONDS * 2
                 return
-            self._reward_next_check[account_id] = now + self._reward_check_interval(result.get("challenges") or [])
+            challenges = result.get("challenges") or []
+            self._reward_next_check[account_id] = now + self._reward_check_interval(challenges)
             account_name = self._account_name(account_id)
+            open_cases = [c for c in challenges if c.get("status") == "in_progress"]
+            with self._lock:
+                was = self._reward_pending.get(account_id)
+                self._reward_pending[account_id] = bool(open_cases)
+                closest = min(open_cases, key=lambda c: reward_challenge_remaining(c) or 0) if open_cases else None
+                if closest:
+                    condition = closest.get("condition") or {}
+                    self._reward_closest[account_id] = {
+                        "name": reward_challenge_title(closest),
+                        "progress": condition.get("progress") or 0,
+                        "threshold": condition.get("threshold") or 0,
+                        "checked_at": now,
+                    }
+                else:
+                    self._reward_closest.pop(account_id, None)
+            summary = ", ".join(
+                f"{reward_challenge_title(c)} {int(reward_challenge_remaining(c) or 0)} min left" for c in open_cases
+            ) or "all claimed"
+            if open_cases or was is not False:
+                self._log(f"Reward cases for {account_name}: {summary}", "Reward cases", "")
             for title in result.get("claimed") or []:
                 self._log(f"Claimed reward case: {title} ({account_name})", "Reward cases", "")
                 self._notify("Reward case claimed", f"{title} ({account_name})")
@@ -1314,6 +1384,225 @@ class WinUIBackend:
                     self._check_reward_cases(account_id)
             except Exception as exc:
                 debug_print(f"DEBUG: Reward case loop error: {exc}")
+
+    # --- Reward case farming: watch a stream when an account has no drop to watch ---
+
+    def _farm_enabled(self):
+        return bool(getattr(self.config, "auto_claim_rewards", True) and getattr(self.config, "farm_reward_cases", True))
+
+    def _account_lane(self, account_id):
+        return account_id if getattr(self.config, "parallel_accounts", False) else "_all"
+
+    def _farm_wanted(self, account_id):
+        """True when this account still has reward cases to fill and farming may run."""
+        return (
+            self.queue_running
+            and self._farm_enabled()
+            and account_id not in self._farm_paused
+            and self._reward_pending.get(account_id) is True
+        )
+
+    def _farm_waiting_status(self):
+        if any(self._reward_pending.get(a.get("id")) is None for a in self.config.accounts):
+            return "Checking reward cases"
+        return "All reward cases claimed; checking again later"
+
+    def _stop_farm_workers(self, account_ids=None, reason=None, wait=False):
+        """Detach farm workers (caller holds the lock) and stop them (in the background unless wait)."""
+        stopped = []
+        for account_id in list(self.farm_workers):
+            if account_ids is not None and account_id not in account_ids:
+                continue
+            worker = self.farm_workers.pop(account_id)
+            self._farm_urls.pop(account_id, None)
+            stopped.append(worker)
+            if reason:
+                self._log(f"Stopped reward case stream for {self._account_name(account_id)}: {reason}", "Reward cases", "")
+        if stopped and wait:
+            for worker in stopped:
+                try:
+                    worker.stop()
+                except Exception:
+                    pass
+        elif stopped:
+            threading.Thread(target=lambda: [w.stop() for w in stopped], daemon=True).start()
+        return stopped
+
+    def _yield_farm_lane(self, item):
+        """A drop is about to start: free its lane from reward case streams."""
+        if not self.farm_workers:
+            return
+        if getattr(self.config, "parallel_accounts", False):
+            account_id = item.get("account_id") or self.config.default_account_id
+            self._stop_farm_workers({account_id}, "a drop takes over")
+        else:
+            self._stop_farm_workers(None, "a drop takes over")
+
+    def _farm_candidates(self):
+        """Accounts that should start a reward case stream now (caller holds the lock)."""
+        busy = self._busy_lanes()
+        parallel = getattr(self.config, "parallel_accounts", False)
+        if not parallel and (busy or self.farm_workers or self._farm_starting):
+            return []
+        now = time.monotonic()
+        candidates = []
+        for account in self.config.accounts:
+            account_id = account.get("id")
+            if not account_id or account_id in self.farm_workers or account_id in self._farm_starting:
+                continue
+            if not self._farm_wanted(account_id) or self._account_lane(account_id) in busy:
+                continue
+            if self._farm_retry_at.get(account_id, 0) > now or not self._cookies_valid(account_id):
+                continue
+            candidates.append(account_id)
+            if not parallel:
+                break
+        return candidates
+
+    def _pick_farm_url(self, account_id):
+        """The favourite channel while it is live, otherwise the most-watched live stream."""
+        avoid = {url for url, until in self._farm_avoid.get(account_id, {}).items() if until > time.monotonic()}
+        favourite = normalize_channel_url(getattr(self.config, "farm_channel", ""))
+        if favourite and favourite not in avoid and kick_live_status_by_api(favourite) is True:
+            return favourite
+        with self._lock:
+            in_use = set(self._farm_urls.values())
+        for url in fetch_top_live_channels():
+            if url not in avoid and url not in in_use:
+                return url
+        return None
+
+    def _start_farm(self, account_id):
+        try:
+            url = self._pick_farm_url(account_id)
+            with self._lock:
+                if not url:
+                    self._farm_retry_at[account_id] = time.monotonic() + OFFLINE_RETRY_SECONDS
+                    self._log(f"No live stream found to fill reward cases for {self._account_name(account_id)}", "Reward cases", "")
+                    return
+                if account_id in self.farm_workers or not self._farm_wanted(account_id):
+                    return
+                if self._account_lane(account_id) in self._busy_lanes():
+                    return
+                holder = {}
+                worker = StreamWorker(
+                    url,
+                    0,
+                    on_update=lambda seconds, live, acc=account_id: self._on_farm_update(acc, holder.get("w"), live),
+                    on_finish=lambda elapsed, completed, acc=account_id: self._on_farm_finish(acc, holder.get("w")),
+                    stop_event=threading.Event(),
+                    driver_path=self.config.chromedriver_path,
+                    extension_path=self.config.extension_path,
+                    hide_player=bool(self.config.hide_player),
+                    mute=bool(self.config.mute),
+                    mini_player=bool(self.config.mini_player),
+                    force_160p=bool(self.config.force_160p),
+                    stream_quality=self.config.stream_quality,
+                    account_id=account_id,
+                    # Own profile, so a drop can start for this account while this Chrome closes.
+                    profile_dir=chrome_profile_for_account(f"{account_id}-cases"),
+                )
+                holder["w"] = worker
+                self.farm_workers[account_id] = worker
+                self._farm_urls[account_id] = url
+                self._status = f"Filling reward cases on {self._streamer_name_from_url(url)}"
+                self._log(
+                    f"Watching {self._streamer_name_from_url(url)} for reward cases ({self._account_name(account_id)})",
+                    "Reward cases",
+                    self._streamer_name_from_url(url),
+                )
+                self._emit_state()
+                worker.start()
+        except Exception as exc:
+            debug_print(f"DEBUG: Could not start reward case stream: {exc}")
+        finally:
+            with self._lock:
+                self._farm_starting.discard(account_id)
+
+    def _on_farm_update(self, account_id, worker, live):
+        with self._lock:
+            if worker is None or self.farm_workers.get(account_id) is not worker:
+                return
+            if not self.workers:
+                url = self._farm_urls.get(account_id, "")
+                state = "LIVE" if live else "Paused"
+                count = len(self.farm_workers)
+                self._status = (
+                    f"Filling reward cases on {self._streamer_name_from_url(url)} ({state})"
+                    if count == 1 else f"Filling reward cases on {count} streams"
+                )
+            self.emit({"type": "progress", "state": self.state()})
+
+    def _on_farm_finish(self, account_id, worker):
+        with self._lock:
+            if worker is None or self.farm_workers.get(account_id) is not worker:
+                return  # stopped on purpose
+            url = self._farm_urls.pop(account_id, "")
+            self.farm_workers.pop(account_id, None)
+            if url:
+                self._farm_avoid.setdefault(account_id, {})[url] = time.monotonic() + 10 * 60
+                reason = "went offline" if getattr(worker, "ended_because_offline", False) else "stopped"
+                self._log(f"{self._streamer_name_from_url(url)} {reason}; picking another stream for reward cases", "Reward cases", self._streamer_name_from_url(url))
+            self._emit_state()
+
+    def _farm_loop(self):
+        while self._running and not self._shutting_down:
+            time.sleep(10)
+            if self._shutting_down:
+                return
+            try:
+                with self._lock:
+                    unwanted = {account_id for account_id in self.farm_workers if not self._farm_wanted(account_id)}
+                    if unwanted:
+                        for account_id in unwanted:
+                            done = self._reward_pending.get(account_id) is False
+                            self._stop_farm_workers({account_id}, "all reward cases claimed" if done else None)
+                        self._emit_state()
+                    candidates = self._farm_candidates()
+                    for account_id in candidates:
+                        self._farm_starting.add(account_id)
+                    idle = (self.queue_running and not candidates and not self.workers and not self.farm_workers
+                            and not self._starting_lanes and not self._farm_starting)
+                    if idle and self._farm_enabled() and (
+                            self._status.startswith("Filling reward cases")
+                            or self._status in ("Running", "Checking reward cases", "All reward cases claimed; checking again later")):
+                        status = self._farm_waiting_status()
+                        if status != self._status:
+                            self._status = status
+                            self._emit_state()
+                for account_id in candidates:
+                    self._start_farm(account_id)
+            except Exception as exc:
+                debug_print(f"DEBUG: Reward case farm loop error: {exc}")
+
+    def _farm_rows(self):
+        """Pseudo queue rows for reward case streams (caller holds the lock)."""
+        rows = []
+        base = len(self.config.items)
+        now = time.monotonic()
+        for offset, (account_id, worker) in enumerate(self.farm_workers.items()):
+            url = self._farm_urls.get(account_id, "")
+            closest = self._reward_closest.get(account_id) or {}
+            threshold = int(closest.get("threshold") or 0) * 60
+            watched = int(closest.get("progress") or 0) * 60 + int(max(0, now - closest.get("checked_at", now)))
+            if threshold:
+                watched = min(watched, threshold)
+            name = closest.get("name") or "Reward cases"
+            rows.append({
+                "index": base + offset,
+                "id": f"farm:{account_id}",
+                "drop": f"Reward cases | {name} | {self._account_name(account_id)}",
+                "creator": self._streamer_name_from_url(url),
+                "url": url,
+                "account_id": account_id,
+                "account": self._account_name(account_id),
+                "target_seconds": threshold,
+                "watched_seconds": watched,
+                "progress": "",
+                "status": "Watching",
+                "is_manual_link": False,
+            })
+        return rows
 
     def _notify_login_needed(self, account_id):
         now = time.monotonic()

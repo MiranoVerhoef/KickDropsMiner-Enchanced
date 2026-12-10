@@ -14,6 +14,7 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **Multi-account support** - add/remove Kick accounts, save cookies per account, detect account names from Kick sessions, and choose the account when adding drops or links.
 - **Better logging** - runtime history records queue starts/stops, creator switches, saved progress, resumed progress, and drop completion, with filters for drop and creator.
 - **Browser cleanup and Kick handling** - stopping the queue force-closes Chrome sessions, and Kick cookie prompts are accepted automatically when possible.
+- **v2.3.1 reward case farming** - with no drops to watch, each account watches your chosen channel (or the top live stream) until its daily, event and weekly reward cases are claimed. Drops always come first.
 - **v2.3.0 background mining** - every account watches its own stream at the same time, drops and Kick's daily, weekly and event reward cases are claimed automatically with a Windows notification, the app keeps running in the system tray, can start with Windows, and tells you when an update is ready. The old Tkinter UI is gone; the WinUI app is the only front end.
 - **v2.2.0 stability** - no Python install needed any more, progress is saved every minute and on close, Chrome always closes with the app, each account gets its own Chrome profile, Stop/Skip never wait behind slow tasks, and the queue moves on when a drop has no live creator.
 - **v2.1.3 consistent expired-drop width** - keeps the expired section at full table width while both collapsed and expanded.
@@ -31,6 +32,7 @@ Kick Drop Miner automates watching Kick.com streams so drop timers keep moving w
 
 - **Drop-first queue** - browse the current Kick drop campaigns, add a drop or a manual link, and the app picks a live creator, switches when one goes offline and moves on when a drop is done.
 - **Parallel accounts** - with several Kick accounts, each one watches its own stream at the same time in its own Chrome profile.
+- **Reward case farming** - with nothing else to watch, the queue keeps an account on a live stream until Kick's reward cases are full, then claims them. Pick a favourite channel in Settings or let it use the top live stream.
 - **Automatic claiming** - finished drop rewards and Kick's reward cases (daily, weekly and event cases) are claimed in the background and a Windows notification tells you.
 - **Runs in the background** - closing the window keeps the app in the system tray. Right-click the tray icon to open it, start or stop the queue, check for updates or exit.
 - **Start with Windows** - optionally start minimized to the tray when you sign in.
@@ -74,7 +76,7 @@ dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -
 A debug build of the WinUI app finds `winui_bridge.py` in the repository and runs it with your Python. To build the release installer with the bundled backend:
 
 ```powershell
-./scripts/build-release.ps1 -Version 2.3.0
+./scripts/build-release.ps1 -Version 2.3.1
 ```
 
 Tagging `vX.Y.Z` on GitHub builds the installer in CI and publishes the release with `docs/release-notes/vX.Y.Z.md`.
