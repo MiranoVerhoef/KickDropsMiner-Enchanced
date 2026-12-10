@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -33,8 +34,94 @@ public sealed partial class MainWindow : Window
             };
         }
         NavFrame.Navigate(typeof(HomePage));
+        AppWindow.Closing += AppWindow_Closing;
         // Save watch progress and close every Chrome window before the app exits.
-        Closed += (_, _) => AppServices.Bridge.Shutdown();
+        Closed += (_, _) =>
+        {
+            (Application.Current as App)?.DisposeTray();
+            AppServices.Bridge.Shutdown();
+        };
+        StartUpdateTimer();
+    }
+
+    private UpdateInfo? _pendingUpdate;
+    private DispatcherQueueTimer? _updateTimer;
+
+    private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (App.IsExiting || !AppServices.State.CloseToTray)
+        {
+            return;
+        }
+
+        // Keep watching in the background; the tray icon brings the window back.
+        args.Cancel = true;
+        sender.Hide();
+        (Application.Current as App)?.OnHiddenToTray();
+    }
+
+    private void StartUpdateTimer()
+    {
+        _updateTimer = DispatcherQueue.CreateTimer();
+        _updateTimer.Interval = TimeSpan.FromHours(12);
+        _updateTimer.Tick += (_, _) => _ = CheckForUpdatesAsync(userRequested: false);
+        _updateTimer.Start();
+    }
+
+    /// <summary>Looks for a newer release and shows the update banner when there is one.</summary>
+    public async Task<UpdateInfo?> CheckForUpdatesAsync(bool userRequested)
+    {
+        var update = await UpdateService.CheckAsync();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (update is null)
+            {
+                if (userRequested && _pendingUpdate is null)
+                {
+                    UpdateBar.IsOpen = false;
+                }
+                return;
+            }
+
+            var isNew = _pendingUpdate?.Version != update.Version;
+            _pendingUpdate = update;
+            UpdateBar.Message = $"Version {update.Version.ToString(3)} is ready (you have {UpdateService.CurrentVersion.ToString(3)}). Progress and accounts are kept.";
+            UpdateInstallButton.Content = update.SetupUrl is null ? "Open release page" : "Install update";
+            UpdateInstallButton.IsEnabled = true;
+            UpdateBar.IsOpen = true;
+            if (isNew && !userRequested)
+            {
+                Notifier.Show("Update available", $"Kick Drop Miner {update.Version.ToString(3)} is ready to install.");
+            }
+        });
+        return update;
+    }
+
+    private async void UpdateInstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate is null)
+        {
+            return;
+        }
+
+        if (_pendingUpdate.SetupUrl is null)
+        {
+            UpdateService.OpenPage(_pendingUpdate.PageUrl);
+            return;
+        }
+
+        UpdateInstallButton.IsEnabled = false;
+        UpdateBar.Message = "Downloading the installer...";
+        if (await UpdateService.DownloadAndRunAsync(_pendingUpdate))
+        {
+            // The installer replaces the app files, so quit cleanly first.
+            (Application.Current as App)?.ExitApplication();
+        }
+        else
+        {
+            UpdateBar.Message = "The download failed. The release page was opened instead.";
+            UpdateInstallButton.IsEnabled = true;
+        }
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)

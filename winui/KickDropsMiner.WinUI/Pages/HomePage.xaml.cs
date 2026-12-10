@@ -136,7 +136,10 @@ public sealed partial class HomePage : Page
 
     private async void SkipCreator_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        var result = await AppServices.Bridge.SendCommandAsync("skip_creator");
+        // With parallel accounts several streams run at once: skip the selected one.
+        var result = DropList.SelectedItem is DropItem selected && !string.IsNullOrEmpty(selected.Id)
+            ? await AppServices.Bridge.SendCommandAsync("skip_creator", new { item_id = selected.Id })
+            : await AppServices.Bridge.SendCommandAsync("skip_creator");
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);

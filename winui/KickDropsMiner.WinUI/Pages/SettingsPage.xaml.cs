@@ -29,6 +29,11 @@ public sealed partial class SettingsPage : Page
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
         BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
+        ParallelAccountsSwitch.IsOn = State.ParallelAccounts;
+        NotificationsSwitch.IsOn = State.Notifications;
+        CloseToTraySwitch.IsOn = State.CloseToTray;
+        StartWithWindowsSwitch.IsOn = StartupRegistration.IsEnabled;
+        UpdateStatusText.Text = $"Version {UpdateService.CurrentVersion.ToString(3)}";
         ApplyTheme(State.ThemeMode);
         _loading = false;
     }
@@ -41,6 +46,32 @@ public sealed partial class SettingsPage : Page
         }
 
         await SaveSettingsAsync();
+    }
+
+    private void StartWithWindows_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        if (!StartupRegistration.SetEnabled(StartWithWindowsSwitch.IsOn))
+        {
+            _loading = true;
+            StartWithWindowsSwitch.IsOn = StartupRegistration.IsEnabled;
+            _loading = false;
+        }
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateStatusText.Text = "Checking for updates...";
+        var update = App.MainWindow is null ? null : await App.MainWindow.CheckForUpdatesAsync(userRequested: true);
+        UpdateStatusText.Text = update is null
+            ? $"Version {UpdateService.CurrentVersion.ToString(3)} is the latest."
+            : $"Version {update.Version.ToString(3)} is available. See the banner at the top.";
+        CheckUpdatesButton.IsEnabled = true;
     }
 
     private async void ThemeMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -219,7 +250,10 @@ public sealed partial class SettingsPage : Page
             theme_mode = SelectedThemeMode(),
             language = SelectedLanguage(),
             chromedriver_path = chromedriverPath ?? State.ChromedriverPath,
-            extension_path = extensionPath ?? State.ExtensionPath
+            extension_path = extensionPath ?? State.ExtensionPath,
+            parallel_accounts = ParallelAccountsSwitch.IsOn,
+            notifications = NotificationsSwitch.IsOn,
+            close_to_tray = CloseToTraySwitch.IsOn
         });
         if (result.HasValue)
         {

@@ -12,7 +12,8 @@ from core.winui_service import WinUIBackend
 
 class FakeConfig(SimpleNamespace):
     def __init__(self, items):
-        super().__init__(items=items, accounts=[], default_account_id=None, saves=0)
+        super().__init__(items=items, accounts=[], default_account_id=None, saves=0,
+                         parallel_accounts=False, notifications=True, auto_start=False)
 
     def save(self):
         self.saves += 1
@@ -32,6 +33,11 @@ def make_backend(items):
     backend._last_progress_sync = {}
     backend._offline_until = {}
     backend._cookie_status_cache = {}
+    backend._starting_lanes = {}
+    backend._claiming = set()
+    backend._last_claim_attempt = {}
+    backend._last_login_notice = {}
+    backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False
     backend._status = "Ready"
@@ -42,7 +48,7 @@ def make_backend(items):
     backend.logs = []
     backend._log = lambda message, *args, **kwargs: backend.logs.append(message)
     backend._emit_state = lambda: None
-    backend.emit = lambda event: None
+    backend.emit = lambda event: backend.notifications.append(event) if event.get("type") == "notify" else None
     return backend
 
 
@@ -219,6 +225,74 @@ class LegacyDataMigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as new:
             _migrate_portable_data(None, new)
             _migrate_portable_data("Z:/does/not/exist", new)
+
+
+class ParallelAccountTests(unittest.TestCase):
+    def items(self):
+        return [
+            {"id": "a1", "url": "https://kick.com/a1", "account_id": "alice"},
+            {"id": "a2", "url": "https://kick.com/a2", "account_id": "alice"},
+            {"id": "b1", "url": "https://kick.com/b1", "account_id": "bob"},
+        ]
+
+    def test_one_stream_per_account_when_parallel(self):
+        backend = make_backend(self.items())
+        backend.config.parallel_accounts = True
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1"), ("start_item", "b1")], drain(backend))
+        self.assertEqual({"alice": "a1", "bob": "b1"}, backend._starting_lanes)
+
+    def test_single_stream_when_parallel_is_off(self):
+        backend = make_backend(self.items())
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1")], drain(backend))
+
+    def test_finished_account_lane_is_refilled_while_other_watches(self):
+        backend = make_backend(self.items())
+        backend.config.parallel_accounts = True
+        backend.workers["b1"] = SimpleNamespace(elapsed_seconds=0)
+
+        backend._run_queue_from(0)
+
+        self.assertEqual([("start_item", "a1")], drain(backend))
+        self.assertTrue(backend.queue_running)
+
+    def test_queue_does_not_finish_while_a_worker_runs(self):
+        items = self.items()
+        for item in items[:2]:
+            item["finished"] = True
+        backend = make_backend(items)
+        backend.config.parallel_accounts = True
+        backend.workers["b1"] = SimpleNamespace(elapsed_seconds=0)
+
+        backend._run_queue_from(0)
+
+        self.assertTrue(backend.queue_running)
+        self.assertEqual([], backend.notifications)
+
+
+class ClaimDetectionTests(unittest.TestCase):
+    def test_detects_finished_unclaimed_reward(self):
+        backend = make_backend([])
+        self.assertTrue(backend._has_claimable_reward({"rewards": [{"progress": 1.0, "claimed": False}]}))
+        self.assertTrue(backend._has_claimable_reward({"progress_units": 60, "rewards": [{"required_units": 30}]}))
+        self.assertFalse(backend._has_claimable_reward({"rewards": [{"progress": 1.0, "claimed": True}]}))
+        self.assertFalse(backend._has_claimable_reward({"progress_units": 10, "rewards": [{"required_units": 30, "progress": 0.3}]}))
+
+    def test_queue_finished_sends_notification(self):
+        backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
+        backend._run_queue_from(0)
+        self.assertEqual("Queue finished", backend.notifications[0]["title"])
+
+    def test_notifications_can_be_turned_off(self):
+        backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
+        backend.config.notifications = False
+        backend._run_queue_from(0)
+        self.assertEqual([], backend.notifications)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ from utils.helpers import (
 
 DROPS_CACHE_FILE = os.path.join(DATA_DIR, "winui_drops_cache.json")
 CHECKPOINT_SECONDS = 60  # how often watched time is written to config.json
+PROGRESS_SYNC_SECONDS = 300  # how often Kick's own progress is read while watching
+CLAIM_RETRY_SECONDS = 600
 OFFLINE_RETRY_SECONDS = 120  # skip a drop with no live creator for this long
 
 
@@ -61,6 +63,10 @@ class WinUIBackend:
         self._last_checkpoint = {}
         self._offline_until = {}
         self._cookie_status_cache = {}
+        self._starting_lanes = {}  # lane -> item id being started
+        self._claiming = set()
+        self._last_claim_attempt = {}
+        self._last_login_notice = {}
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -68,6 +74,7 @@ class WinUIBackend:
         threading.Thread(target=self._action_loop, daemon=True).start()
         threading.Thread(target=self._offline_retry_loop, daemon=True).start()
         threading.Thread(target=self._startup_progress_sync, daemon=True).start()
+        threading.Thread(target=self._auto_start_queue, daemon=True).start()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -127,6 +134,9 @@ class WinUIBackend:
                     "force_160p": self.config.force_160p,
                     "stream_quality": self.config.stream_quality,
                     "auto_start": self.config.auto_start,
+                    "parallel_accounts": self.config.parallel_accounts,
+                    "notifications": self.config.notifications,
+                    "close_to_tray": self.config.close_to_tray,
                     "dark_mode": self.config.dark_mode,
                     "theme_mode": self.config.theme_mode,
                     "language": self.config.language,
@@ -343,9 +353,12 @@ class WinUIBackend:
             self._log("Queue stopped", "Queue", "")
             return {"ok": True, **self.state()}
 
-    def skip_creator(self, _payload=None):
+    def skip_creator(self, payload=None):
+        payload = payload or {}
         with self._lock:
-            idx = self._find_item_index(self.queue_current_item_id)
+            idx = self._find_item_index(payload.get("item_id")) if payload.get("item_id") in self.workers else None
+            if idx is None:
+                idx = self._find_item_index(self.queue_current_item_id)
             if idx is None and self.workers:
                 idx = self._find_item_index(next(iter(self.workers.keys())))
             if idx is None or idx < 0 or idx >= len(self.config.items):
@@ -483,7 +496,8 @@ class WinUIBackend:
 
     def update_settings(self, payload):
         with self._lock:
-            for key in ("mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode"):
+            for key in ("mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
+                        "parallel_accounts", "notifications", "close_to_tray"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
@@ -577,24 +591,30 @@ class WinUIBackend:
         self._run_queue_from(0 if idx is None else idx + 1)
 
     def _run_queue_from(self, start_idx):
-        """Start the next runnable drop, wrapping around the queue.
+        """Start the next runnable drop for every free lane, wrapping around the queue.
 
-        Drops whose creators were all offline recently are skipped for a while; the
-        queue keeps running (instead of stopping) while such drops remain.
+        A lane is one Kick account when parallel accounts are on, otherwise the whole
+        app: each lane watches at most one stream. Drops whose creators were all
+        offline recently are skipped for a while; the queue keeps running while such
+        drops remain.
         """
         with self._lock:
-            if self.workers or not self.queue_running:
+            if not self.queue_running:
                 return
             count = len(self.config.items)
             start_idx = max(0, min(int(start_idx or 0), count))
             order = list(range(start_idx, count)) + list(range(0, start_idx))
             now = time.monotonic()
+            busy = self._busy_lanes()
             waiting_for_start = False
             waiting_for_live = False
             next_start = None
+            started = []
             for idx in order:
                 item = self.config.items[idx]
                 if item.get("finished") or item.get("claimed"):
+                    continue
+                if item.get("id") in self.workers:
                     continue
                 if self._drop_has_ended(item):
                     item["expired"] = True
@@ -609,12 +629,32 @@ class WinUIBackend:
                 if self._offline_until.get(item.get("id"), 0) > now:
                     waiting_for_live = True
                     continue
+                lane = self._lane(item)
+                if lane in busy:
+                    continue
+                busy.add(lane)
+                self._starting_lanes[lane] = item.get("id")
+                started.append((idx, item))
+
+            if started:
+                idx, item = started[0]
                 self.queue_current_idx = idx
                 self.queue_current_item_id = item.get("id")
-                self._status = f"Starting {self._streamer_name_from_url(item.get('url', ''))}"
+                names = ", ".join(self._streamer_name_from_url(i.get("url", "")) for _, i in started)
+                self._status = f"Starting {names}"
                 self._emit_state()
-                self._actions.put(("start_item", item.get("id")))
+                for _, item in started:
+                    self._actions.put(("start_item", item.get("id")))
+                if waiting_for_start:
+                    self._schedule_start_wait(next_start)
                 return
+
+            if self.workers or self._starting_lanes:
+                # Other lanes are still watching; nothing else to start right now.
+                if waiting_for_start:
+                    self._schedule_start_wait(next_start)
+                return
+
             self.queue_current_idx = None
             self.queue_current_item_id = None
             if waiting_for_live:
@@ -631,16 +671,49 @@ class WinUIBackend:
                 self._status = "Ready"
                 self._prune_claimed_items()
                 self._log("Queue finished", "Queue", "")
+                self._notify("Queue finished", "All drops in the queue are done.")
             self._emit_state()
 
+    def _lane(self, item):
+        if not getattr(self.config, "parallel_accounts", False):
+            return "_all"
+        return item.get("account_id") or self.config.default_account_id or "_none"
+
+    def _busy_lanes(self):
+        lanes = set(self._starting_lanes)
+        for worker_item_id in self.workers:
+            idx = self._find_item_index(worker_item_id)
+            lanes.add(self._lane(self.config.items[idx]) if idx is not None else "_all")
+        return lanes
+
+    def _lane_has_worker(self, lane, ignore_item_id=None):
+        for worker_item_id in self.workers:
+            if worker_item_id == ignore_item_id:
+                continue
+            idx = self._find_item_index(worker_item_id)
+            if idx is None or self._lane(self.config.items[idx]) == lane:
+                return True
+        return False
+
     def _start_item(self, item_id):
+        try:
+            self._start_item_inner(item_id)
+        finally:
+            with self._lock:
+                for lane, starting_id in list(self._starting_lanes.items()):
+                    if starting_id == item_id:
+                        del self._starting_lanes[lane]
+
+    def _start_item_inner(self, item_id):
         with self._lock:
-            if not self.queue_running or self.workers:
+            if not self.queue_running or item_id in self.workers:
                 return
             idx = self._find_item_index(item_id)
             if idx is None:
                 return
             item = self.config.items[idx]
+            if self._lane_has_worker(self._lane(item)):
+                return
             if item.get("finished") or item.get("claimed"):
                 self._actions.put(("run_after", item_id))
                 return
@@ -649,8 +722,9 @@ class WinUIBackend:
         if not self._drop_has_started(item):
             self._log_item(item, f"Drop has not started yet; starts {self._format_datetime(item.get('campaign_starts_at'))}")
             with self._lock:
-                self.queue_current_idx = None
-                self.queue_current_item_id = None
+                if self.queue_current_item_id == item_id:
+                    self.queue_current_idx = None
+                    self.queue_current_item_id = None
             self._actions.put(("run_after", item_id))
             return
 
@@ -673,20 +747,23 @@ class WinUIBackend:
             return
         with self._lock:
             if not self._ensure_cookies(item, domain):
-                self.queue_current_idx = None
-                self.queue_current_item_id = None
+                if self.queue_current_item_id == item_id:
+                    self.queue_current_idx = None
+                    self.queue_current_item_id = None
                 self._offline_until[item_id] = time.monotonic() + OFFLINE_RETRY_SECONDS
                 self._actions.put(("run_after", item_id))
                 return
 
         with self._lock:
-            if not self.queue_running or self.workers:
+            if not self.queue_running or item_id in self.workers:
                 return
             # The item may have been removed while we were checking.
             idx = self._find_item_index(item_id)
             if idx is None:
                 return
             item = self.config.items[idx]
+            if self._lane_has_worker(self._lane(item)):
+                return
             saved_seconds = self._saved_seconds(item)
             target_seconds = int(item.get("minutes", 0) or 0) * 60
             remaining_minutes = item.get("minutes", 0) or 0
@@ -741,8 +818,9 @@ class WinUIBackend:
                 item = self.config.items[idx]
                 self._log_item(item, f"No live streamer for {self._drop_title_for_item(item)}; trying other drops and retrying later")
             self._offline_until[item_id] = time.monotonic() + OFFLINE_RETRY_SECONDS
-            self.queue_current_idx = None
-            self.queue_current_item_id = None
+            if self.queue_current_item_id == item_id:
+                self.queue_current_idx = None
+                self.queue_current_item_id = None
         self._actions.put(("run_after", item_id))
 
     def _recover_item(self, item_id):
@@ -764,7 +842,15 @@ class WinUIBackend:
             worker = self.workers.get(item_id)
             progress = self._progress_text_for_seconds(item, self._unsaved_elapsed(worker))
             status = "LIVE" if live else "Paused"
-            self._status = f"{self._streamer_name_from_url(item.get('url', ''))}: {progress} ({status})"
+            if len(self.workers) > 1:
+                names = []
+                for other_id in self.workers:
+                    other_idx = self._find_item_index(other_id)
+                    if other_idx is not None:
+                        names.append(self._streamer_name_from_url(self.config.items[other_idx].get("url", "")))
+                self._status = f"Watching {len(self.workers)} streams: {', '.join(names)}"
+            else:
+                self._status = f"{self._streamer_name_from_url(item.get('url', ''))}: {progress} ({status})"
             # Checkpoint so a crash or a closed window loses at most a minute.
             now = time.monotonic()
             if worker and now - self._last_checkpoint.get(item_id, now) >= CHECKPOINT_SECONDS:
@@ -831,9 +917,10 @@ class WinUIBackend:
                 self.config.save()
 
             self._emit_state()
-            if self.queue_running and self.queue_current_item_id == item_id:
+            if self.queue_current_item_id == item_id:
                 self.queue_current_idx = None
                 self.queue_current_item_id = None
+            if self.queue_running:
                 self._actions.put(("run_after", item_id))
 
     def _ensure_cookies(self, item, domain):
@@ -847,6 +934,7 @@ class WinUIBackend:
             return True
         self._log_item(item, f"No valid cookies for {self._account_name(account_id)}; login required")
         self._status = "Login required"
+        self._notify_login_needed(account_id)
         self._emit_state()
         return False
 
@@ -1035,6 +1123,7 @@ class WinUIBackend:
                     item["finished"] = True
                     detail = f"{clicked_claims} claim button(s) clicked" if clicked_claims else "Kick reports claimed"
                     self._log_item(item, f"Drop {self._drop_title_for_item(item)} claimed ({detail})")
+                    self._notify("Drop claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(item.get('account_id'))})")
                     if not self.queue_running and not self.workers:
                         self.config.remove(idx)
                     else:
@@ -1060,20 +1149,33 @@ class WinUIBackend:
                 return
             try:
                 with self._lock:
-                    if not self.queue_running or self.workers:
+                    if not self.queue_running:
                         continue
-                    items = [dict(item) for item in self.config.items]
+                    busy = self._busy_lanes()
+                    items = [
+                        dict(item) for item in self.config.items
+                        if item.get("id") not in self.workers and self._lane(item) not in busy
+                    ]
+                    idle = not self.workers and not self._starting_lanes
+                if not items:
+                    continue
+                claimed_lanes = set()
+                started_any = False
                 for item in items:
                     if item.get("finished") or item.get("claimed"):
                         continue
                     if not self._drop_has_started(item) or self._drop_has_ended(item):
                         continue
+                    with self._lock:
+                        lane = self._lane(item)
+                    if lane in claimed_lanes:
+                        continue
                     live_url = self._available_channel_url(item)
                     if not live_url:
                         continue
                     with self._lock:
-                        if self.workers or not self.queue_running:
-                            break
+                        if not self.queue_running or lane in self._busy_lanes():
+                            continue
                         current_idx = self._find_item_index(item.get("id"))
                         if current_idx is None:
                             continue
@@ -1081,10 +1183,12 @@ class WinUIBackend:
                         current_item["url"] = live_url
                         self.config.save()
                         self._offline_until.pop(current_item.get("id"), None)
+                        self._starting_lanes[lane] = current_item.get("id")
+                    claimed_lanes.add(lane)
+                    started_any = True
                     self._log_item(current_item, f"Stream back online, retrying: {self._streamer_name_from_url(live_url)}", live_url)
                     self._actions.put(("start_item", current_item.get("id")))
-                    break
-                else:
+                if not started_any and idle:
                     with self._lock:
                         next_start = self._next_pending_start()
                         if next_start and not self.workers:
@@ -1093,6 +1197,82 @@ class WinUIBackend:
                             self._emit_state()
             except Exception as exc:
                 debug_print(f"DEBUG: Offline retry monitor error: {exc}")
+
+    def _auto_start_queue(self):
+        """Start the queue on launch when 'Auto-start queue' is on."""
+        time.sleep(4)
+        try:
+            with self._lock:
+                if not self.config.auto_start or self.queue_running or self._shutting_down:
+                    return
+                pending = any(not item.get("finished") and not item.get("claimed") for item in self.config.items)
+            if pending:
+                self._log("Auto-start: starting the queue", "Queue", "")
+                self.start_queue()
+        except Exception as exc:
+            debug_print(f"DEBUG: Auto-start failed: {exc}")
+
+    def _notify(self, title, message):
+        """Ask the UI to show a Windows notification (when enabled in Settings)."""
+        if getattr(self.config, "notifications", True):
+            self.emit({"type": "notify", "title": title, "message": message})
+
+    def _notify_login_needed(self, account_id):
+        now = time.monotonic()
+        if now - self._last_login_notice.get(account_id, -10_000) < 3600:
+            return
+        self._last_login_notice[account_id] = now
+        self._notify("Kick login needed", f"Sign in again for {self._account_name(account_id)} on the Accounts page.")
+
+    def _has_claimable_reward(self, progress):
+        """True when Kick reports a finished reward that is not claimed yet."""
+        if not isinstance(progress, dict):
+            return False
+        units = progress.get("progress_units")
+        for reward in progress.get("rewards", []) or []:
+            if not isinstance(reward, dict) or reward.get("claimed"):
+                continue
+            value = reward.get("progress")
+            if isinstance(value, (int, float)) and value >= 1:
+                return True
+            required = reward.get("required_units")
+            if isinstance(units, (int, float)) and isinstance(required, (int, float)) and required > 0 and units >= required:
+                return True
+        return False
+
+    def _start_claim(self, campaign_id, account_id):
+        """Claim finished rewards in the background (throwaway Chrome profile)."""
+        key = (campaign_id, account_id)
+        now = time.monotonic()
+        with self._lock:
+            if key in self._claiming or now - self._last_claim_attempt.get(key, -10_000) < CLAIM_RETRY_SECONDS:
+                return
+            self._claiming.add(key)
+            self._last_claim_attempt[key] = now
+
+        def run():
+            try:
+                result = claim_available_drops(account_id=account_id, headless=True)
+                driver = result.get("driver")
+                if driver:
+                    try:
+                        driver.quit()
+                    except Exception:
+                        pass
+                clicked = int(result.get("claimed", 0) or 0)
+                with self._lock:
+                    idx = self._find_campaign_index(campaign_id)
+                    item = self.config.items[idx] if idx is not None else None
+                if clicked and item is not None:
+                    self._log_item(item, f"Claimed {clicked} reward(s) while watching")
+                    self._notify("Reward claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(account_id)})")
+            except Exception as exc:
+                debug_print(f"DEBUG: Claim while watching failed: {exc}")
+            finally:
+                with self._lock:
+                    self._claiming.discard(key)
+
+        threading.Thread(target=run, daemon=True).start()
 
     def _startup_progress_sync(self):
         time.sleep(1.5)
@@ -1257,7 +1437,7 @@ class WinUIBackend:
         if last is None:
             self._last_progress_sync[item_id] = now
             return False
-        if now - last < 900:
+        if now - last < PROGRESS_SYNC_SECONDS:
             return False
         self._last_progress_sync[item_id] = now
         return True
@@ -1284,6 +1464,8 @@ class WinUIBackend:
             match = next((c for c in progress_data if isinstance(c, dict) and c.get("id") == campaign_id), None)
             if not match:
                 return
+            if self._has_claimable_reward(match):
+                self._start_claim(campaign_id, account_id)
 
             with self._lock:
                 idx = self._find_item_index(item_id)
@@ -1570,7 +1752,7 @@ class WinUIBackend:
 
         def wake_queue():
             with self._lock:
-                if not self.queue_running or self.workers:
+                if not self.queue_running:
                     return
             self._actions.put(("run_from", 0))
 

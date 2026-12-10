@@ -14,6 +14,7 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **Multi-account support** - add/remove Kick accounts, save cookies per account, detect account names from Kick sessions, and choose the account when adding drops or links.
 - **Better logging** - runtime history records queue starts/stops, creator switches, saved progress, resumed progress, and drop completion, with filters for drop and creator.
 - **Browser cleanup and Kick handling** - stopping the queue force-closes Chrome sessions, and Kick cookie prompts are accepted automatically when possible.
+- **v2.3.0 background mining** - every account watches its own stream at the same time, drops are claimed automatically with a Windows notification, the app keeps running in the system tray, can start with Windows, and tells you when an update is ready. The old Tkinter UI is gone; the WinUI app is the only front end.
 - **v2.2.0 stability** - no Python install needed any more, progress is saved every minute and on close, Chrome always closes with the app, each account gets its own Chrome profile, Stop/Skip never wait behind slow tasks, and the queue moves on when a drop has no live creator.
 - **v2.1.3 consistent expired-drop width** - keeps the expired section at full table width while both collapsed and expanded.
 - **v2.1.2 stable expired-drop layout** - keeps the expired section anchored while opening and closing it, with one smooth scrollbar for all campaign rows.
@@ -24,16 +25,18 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **v2.0.0 sync and quality controls** - choose stream resolution from 160p through 1080p, sync Kick drop progress on startup, run a manual drop check from Settings, and refresh Logging without leaving the page.
 - **Tiny official field note** - happy Rust drops hunting; may your timers behave and your rewards land before your coffee gets suspiciously cold.
 
-Kick Drop Miner automates watching Kick.com streams so you can keep drop timers moving without babysitting the site. The desktop app ships with a CustomTkinter UI, Selenium + undetected-chromedriver under the hood, persistent local storage, and smart handling for live/offline transitions.
+Kick Drop Miner automates watching Kick.com streams so drop timers keep moving without babysitting the site. It is a WinUI 3 desktop app for Windows with a bundled Python backend that drives Chrome through Selenium and undetected-chromedriver.
 
 ## Highlights
 
-- **Queue automation** - stack as many live URLs as you want, give each a minute target, and let the queue skip finished entries or re-queue offline ones automatically.
-- **Drop campaign browser** - fetch the current Kick drop campaigns, preview the participating channels, and add any channel (or all of them) to your queue in one click.
-- **Cookie workflow** - open a Chrome window to log in manually or import cookies directly from Chrome/Edge/Firefox via `browser_cookie3`; cookies are saved per domain under `./cookies/`.
-- **Playback controls** - toggle mute, hide the `<video>` element, pop out the always-on-top mini player, or keep the normal Chrome window visible.
-- **Profiles that persist** - `config.json` keeps your items, preferences, and paths, while `chrome_data/` stores a reusable Chrome profile and `cookies/` stores auth state.
-- **Multi-language UI** - French, English, and Turkish translations are built in; the selected language and the light/dark theme are remembered.
+- **Drop-first queue** - browse the current Kick drop campaigns, add a drop or a manual link, and the app picks a live creator, switches when one goes offline and moves on when a drop is done.
+- **Parallel accounts** - with several Kick accounts, each one watches its own stream at the same time in its own Chrome profile.
+- **Automatic claiming** - finished rewards are claimed in the background and a Windows notification tells you.
+- **Runs in the background** - closing the window keeps the app in the system tray. Right-click the tray icon to open it, start or stop the queue, check for updates or exit.
+- **Start with Windows** - optionally start minimized to the tray when you sign in.
+- **Updates** - the app checks GitHub for a new release and installs it from a banner; accounts, progress and settings are kept.
+- **Progress that survives** - watched time is saved every minute and on close, and synced with your Kick progress.
+- **Playback controls** - mute, hide the player, mini player and stream resolution from 160p to 1080p.
 
 ## Screenshot
 
@@ -46,101 +49,41 @@ Kick Drop Miner automates watching Kick.com streams so you can keep drop timers 
 
 ## Install (Windows)
 
-Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest) and run it. Google Chrome must be installed; Python is not needed since v2.2.
+Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest) and run it. Google Chrome must be installed; Python is not needed.
 
-User data (accounts, cookies, queue, settings) lives in `%LOCALAPPDATA%\KickDropsMiner`. On first start, v2.2 copies data from older versions automatically.
+User data (accounts, cookies, queue, settings) lives in `%LOCALAPPDATA%\KickDropsMiner`. Data from versions before 2.2 is copied there automatically on first start.
 
-To build the installer yourself: `./scripts/build-release.ps1 -Version 2.2.0` (needs Python 3.12, the .NET 8 SDK and Inno Setup 6).
+## Using the app
 
-## Requirements (running from source)
+1. **Accounts** - add a Kick account and sign in in the Chrome window that opens. An account shows "Login needed" when its Kick session has expired.
+2. **Browse Drops** - pick a campaign and add it to the queue for an account, or add a manual link with a minute target on the main page.
+3. **Start queue** - the app watches a live creator for each drop. **Skip creator** switches the selected drop to another live creator.
+4. **Settings** - player options, auto-start of the queue, theme, and the App options: parallel accounts, notifications, keep running in tray, start with Windows and update check.
+5. **Logging** - every queue start, creator switch, saved progress and claim, filterable by drop and creator.
 
-- Windows 10/11 (Linux/macOS can work but are not the main target)
-- Python 3.10+ (tested on 3.10)
-- Google Chrome installed
-- Internet connection so `webdriver-manager` can download a matching ChromeDriver
+## Building from source
 
-### Optional extras
+Requirements: Windows 10/11, Python 3.12, the .NET 8 SDK, Google Chrome, and Inno Setup 6 for the installer.
 
-- `browser_cookie3` - enables the automatic cookie import flow
-- `undetected-chromedriver` is already required; keep Chrome updated so the bundled driver version stays compatible
-- A `.crx` extension or unpacked folder if you want to load a specific Chrome extension while mining
+```powershell
+pip install -r requirements.txt
+python -B -m unittest discover -s tests
+dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -p:Platform=x64
+```
 
-## Quick start
+A debug build of the WinUI app finds `winui_bridge.py` in the repository and runs it with your Python. To build the release installer with the bundled backend:
 
-1. Create and activate a virtual environment (recommended)
-   ```powershell
-   py -3.10 -m venv .venv
-   .\.venv\Scripts\activate
-   ```
-2. Install dependencies
-   ```powershell
-   pip install customtkinter pillow selenium webdriver-manager undetected-chromedriver
-   pip install setuptools # required for users with python version 3.10+ due to distutils being deprecated.
-   pip install browser_cookie3  # optional but handy
-   ```
-3. Launch
-   ```powershell
-   python main.py
-   ```
-   On Windows you can also double-click `run.bat`.
+```powershell
+./scripts/build-release.ps1 -Version 2.3.0
+```
 
-## Signing in & cookies
-
-- Click **Sign in (cookies)** to launch a Chrome window that points to the selected domain (for example `kick.com`). Log in, then press **OK** inside the app to persist the cookies to `cookies/<domain>.json`.
-- If `browser_cookie3` is installed, the app can pull cookies straight from Chrome/Edge/Firefox without opening a window. This avoids extra 2FA prompts or 429 errors and is the fastest way to refresh auth.
-- Cookies are stored per domain and are automatically applied before a worker navigates to a stream or before the drop campaign scraper hits `kick.com`.
-
-## Adding streams
-
-1. Press **Add link**, paste a Kick live URL (`https://kick.com/<channel>`), and enter the desired minutes (use `0` for infinite watch time).
-2. The entry appears in the table with its target, current elapsed time, and state badge.
-3. Use **Remove** to delete an entry. Removing an entry also stops its worker if it was running.
-4. Finished entries are kept in `config.json`; you can reset them by removing the `finished` flag or by adding the URL again with a new target.
-
-## Running the queue
-
-- **Start queue** begins processing top-to-bottom. Offline channels are tagged `Retry` and revisited later to avoid wasting time.
-- The timer only increments while the channel is truly live. If Kick reports the stream as offline mid-watch, the worker pauses and automatically resumes once it comes back online.
-- Status tags show `LIVE`, `PAUSED`, `FINISHED`, or `STOP`. You can stop any selected entry with **Stop selected**.
-
-## Drop campaign helper
-
-- Click **Drops campaigns** to fetch active campaigns from `https://web.kick.com/api/v1/drops/campaigns`. The app spins up a tiny hidden Chrome session so it can pass Cloudflare and reuse your stored cookies.
-- Browse each campaign, review the rewards, and view the participating channels (with avatars if Kick provides them).
-- Use **Add this channel** to push a single entry into your queue or **Add all channels** to target every eligible channel of that campaign. The helper reuses the minutes selector so you can decide how long you want to farm.
-- Because the fetch happens inside Chrome, the helper inherits any authenticated state you stored for `kick.com`, so you stay rate-limit friendly.
-
-## Playback & visibility
-
-- **Mute** enforces muted audio (re-applied periodically so Kick cannot unmute the tab).
-- **Hide player** removes the `<video>` element while keeping playback going. With hide enabled, Chrome runs in a headless-like invisible window for the worker.
-- **Mini player** spawns a small always-on-top overlay plus a reduced Chrome window. Hide player takes precedence over the mini player, so leave Hide off if you want the overlay.
-- If you load an extension (`Chrome extension...` button), Chrome has to stay visible because Google disallows extensions in headless mode. The app detects this and adjusts visibility rules automatically.
-
-## Data & persistence
-
-- `config.json`
-  - `items`: queue entries `{ url, minutes, finished, elapsed }`
-  - `chromedriver_path`: optional manual override
-  - `extension_path`: `.crx` file or unpacked extension directory
-  - `mute`, `hide_player`, `mini_player`, `dark_mode`, `language`
-- `cookies/`: JSON exports per domain (for example `cookies/kick.com.json`)
-- `chrome_data/`: dedicated Chrome user data directory reused by Selenium
-- `chromedriver-win64/`: downloaded drivers kept for offline reuse
+Tagging `vX.Y.Z` on GitHub builds the installer in CI and publishes the release with `docs/release-notes/vX.Y.Z.md`.
 
 ## Troubleshooting
 
-- **Chrome fails to launch** - make sure Chrome is installed and up to date. If you use a portable build or want a pinned driver, select it via **Chromedriver...**.
-- **Timer does not move** - confirm that you are signed in and that the channel is really live. The timer intentionally pauses whenever Kick marks the channel offline.
-- **429 / Too many requests** - favor the browser cookie import flow so you hit fewer login pages. If you must log in manually, wait 10-20 minutes between attempts and keep `chrome_data/` so Kick sees the same profile.
-- **Mini player too small** - disable Mini player or Hide player to restore the normal Chrome window.
-- **Need to re-watch a finished link** - edit `config.json` and remove the `finished` flag, or add the URL again.
-
-## Tips & housekeeping
-
-- Queue entries, preferences, and translations persist between launches, so you can close the app mid-run and resume later.
-- The language selector and dark/light theme toggles are inside the UI footer; they sync to `config.json` instantly.
-- Use the drops helper regularly to keep up with new campaigns and quickly repopulate your queue.
-- When done, close the app and delete the folder to remove `config.json`, `cookies/`, and `chrome_data/`.
+- **Chrome fails to launch** - make sure Chrome is installed and up to date. To pin a driver, pick one under Settings, Browser, **Chromedriver...**.
+- **Timer does not move** - check the account is signed in and the creator is really live. The timer pauses while Kick reports the channel offline.
+- **Too many requests** - wait 10-20 minutes between manual logins; each account keeps its own Chrome profile so Kick sees the same browser.
+- **The app is still running after closing** - that is the tray option. Exit from the tray icon, or turn off "Keep running in tray" in Settings.
 
 ### Credits to the original Creator: [HyperBeats](https://github.com/HyperBeats)

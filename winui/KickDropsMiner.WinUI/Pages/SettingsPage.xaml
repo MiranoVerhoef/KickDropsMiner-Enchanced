@@ -7,8 +7,10 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
+    <ScrollViewer>
     <Grid Padding="28,24" RowSpacing="14">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -17,7 +19,7 @@
 
         <StackPanel>
             <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Player, queue, appearance, and browser options." />
+            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Player, queue, appearance, app and browser options." />
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnSpacing="12">
@@ -85,5 +87,32 @@
             </Grid>
         </Border>
 
+        <Border Grid.Row="3" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
+            <StackPanel Spacing="8">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="App" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch accounts in parallel" Toggled="Setting_Toggled"
+                        ToolTipService.ToolTip="Each account watches its own stream at the same time." />
+                    <ToggleSwitch x:Name="NotificationsSwitch" Grid.Column="1" Header="Notifications" Toggled="Setting_Toggled"
+                        ToolTipService.ToolTip="Show a Windows notification when a drop is claimed, the queue finishes or a login is needed." />
+                    <ToggleSwitch x:Name="CloseToTraySwitch" Grid.Column="2" Header="Keep running in tray" Toggled="Setting_Toggled"
+                        ToolTipService.ToolTip="Closing the window keeps watching in the background." />
+                    <ToggleSwitch x:Name="StartWithWindowsSwitch" Grid.Column="3" Header="Start with Windows" Toggled="StartWithWindows_Toggled"
+                        ToolTipService.ToolTip="Start minimized to the tray when you sign in." />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="CheckUpdatesButton" MinWidth="170" Click="CheckUpdates_Click" Content="Check for updates" />
+                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
     </Grid>
+    </ScrollViewer>
 </Page>

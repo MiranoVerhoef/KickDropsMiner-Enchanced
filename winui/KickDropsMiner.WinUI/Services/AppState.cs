@@ -27,6 +27,9 @@ public sealed class AppState : INotifyPropertyChanged
     private string _language = "en";
     private string _chromedriverPath = "";
     private string _extensionPath = "";
+    private bool _parallelAccounts = true;
+    private bool _notifications = true;
+    private bool _closeToTray = true;
 
     public bool QueueRunning
     {
@@ -51,6 +54,9 @@ public sealed class AppState : INotifyPropertyChanged
     public string Language { get => _language; private set => SetField(ref _language, value); }
     public string ChromedriverPath { get => _chromedriverPath; private set => SetField(ref _chromedriverPath, value); }
     public string ExtensionPath { get => _extensionPath; private set => SetField(ref _extensionPath, value); }
+    public bool ParallelAccounts { get => _parallelAccounts; private set => SetField(ref _parallelAccounts, value); }
+    public bool Notifications { get => _notifications; private set => SetField(ref _notifications, value); }
+    public bool CloseToTray { get => _closeToTray; private set => SetField(ref _closeToTray, value); }
     private readonly DispatcherQueue? _dispatcherQueue;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -80,6 +86,10 @@ public sealed class AppState : INotifyPropertyChanged
                 if (typeValue == "log" && eventElement.TryGetProperty("log", out var log))
                 {
                     AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"));
+                }
+                else if (typeValue == "notify")
+                {
+                    Notifier.Show(ReadString(eventElement, "title"), ReadString(eventElement, "message"));
                 }
                 else if ((typeValue == "state" || typeValue == "progress") && eventElement.TryGetProperty("state", out var state))
                 {
@@ -125,6 +135,9 @@ public sealed class AppState : INotifyPropertyChanged
             Language = ReadString(settings, "language");
             ChromedriverPath = ReadString(settings, "chromedriver_path");
             ExtensionPath = ReadString(settings, "extension_path");
+            ParallelAccounts = ReadBool(settings, "parallel_accounts", true);
+            Notifications = ReadBool(settings, "notifications", true);
+            CloseToTray = ReadBool(settings, "close_to_tray", true);
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
@@ -264,6 +277,9 @@ public sealed class AppState : INotifyPropertyChanged
             Language = ReadString(root, "language");
             ChromedriverPath = ReadString(root, "chromedriver_path");
             ExtensionPath = ReadString(root, "extension_path");
+            ParallelAccounts = ReadBool(root, "parallel_accounts", true);
+            Notifications = ReadBool(root, "notifications", true);
+            CloseToTray = ReadBool(root, "close_to_tray", true);
 
             if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
             {
@@ -448,9 +464,11 @@ public sealed class AppState : INotifyPropertyChanged
         return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : 0;
     }
 
-    private static bool ReadBool(JsonElement element, string property)
+    private static bool ReadBool(JsonElement element, string property, bool fallback = false)
     {
-        return element.TryGetProperty(property, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False && value.GetBoolean();
+        return element.TryGetProperty(property, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : fallback;
     }
 
     private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
