@@ -22,7 +22,7 @@ from core import (
     fetch_drops_progress,
 )
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
-from core.api import kick_live_status_by_api
+from core.api import kick_live_status_by_api, claim_reward_cases, reward_challenge_remaining
 from utils.helpers import (
     DATA_DIR,
     chrome_profile_for_account,
@@ -36,6 +36,9 @@ DROPS_CACHE_FILE = os.path.join(DATA_DIR, "winui_drops_cache.json")
 CHECKPOINT_SECONDS = 60  # how often watched time is written to config.json
 PROGRESS_SYNC_SECONDS = 300  # how often Kick's own progress is read while watching
 CLAIM_RETRY_SECONDS = 600
+REWARD_FIRST_CHECK_SECONDS = 30  # first reward-case check after start
+REWARD_MIN_INTERVAL_SECONDS = 5 * 60
+REWARD_MAX_INTERVAL_SECONDS = 60 * 60
 OFFLINE_RETRY_SECONDS = 120  # skip a drop with no live creator for this long
 
 
@@ -67,6 +70,10 @@ class WinUIBackend:
         self._claiming = set()
         self._last_claim_attempt = {}
         self._last_login_notice = {}
+        self._reward_next_check = {}  # account id -> monotonic time of the next reward-case check
+        self._reward_checked = set()  # accounts checked at least once since start
+        self._reward_running = set()
+        self._started_at = time.monotonic()
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -75,6 +82,7 @@ class WinUIBackend:
         threading.Thread(target=self._offline_retry_loop, daemon=True).start()
         threading.Thread(target=self._startup_progress_sync, daemon=True).start()
         threading.Thread(target=self._auto_start_queue, daemon=True).start()
+        threading.Thread(target=self._reward_case_loop, daemon=True).start()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -137,6 +145,7 @@ class WinUIBackend:
                     "parallel_accounts": self.config.parallel_accounts,
                     "notifications": self.config.notifications,
                     "close_to_tray": self.config.close_to_tray,
+                    "auto_claim_rewards": self.config.auto_claim_rewards,
                     "dark_mode": self.config.dark_mode,
                     "theme_mode": self.config.theme_mode,
                     "language": self.config.language,
@@ -497,7 +506,7 @@ class WinUIBackend:
     def update_settings(self, payload):
         with self._lock:
             for key in ("mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "close_to_tray"):
+                        "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
@@ -1216,6 +1225,95 @@ class WinUIBackend:
         """Ask the UI to show a Windows notification (when enabled in Settings)."""
         if getattr(self.config, "notifications", True):
             self.emit({"type": "notify", "title": title, "message": message})
+
+    # --- Reward cases (daily, weekly and event cases on kick.com) ---
+
+    def _watching_accounts(self):
+        """Accounts that have a running worker (their watch time counts towards reward cases)."""
+        accounts = set()
+        with self._lock:
+            for worker_item_id in self.workers:
+                idx = self._find_item_index(worker_item_id)
+                if idx is not None:
+                    item = self.config.items[idx]
+                    accounts.add(item.get("account_id") or self.config.default_account_id)
+        accounts.discard(None)
+        return accounts
+
+    def _reward_accounts_due(self, now):
+        """Accounts whose reward cases should be checked now.
+
+        Each account is checked once shortly after start, then only while it is
+        watching, timed to when its closest case should be ready.
+        """
+        if not getattr(self.config, "auto_claim_rewards", True):
+            return []
+        if now - self._started_at < REWARD_FIRST_CHECK_SECONDS:
+            return []
+        watching = self._watching_accounts()
+        with self._lock:
+            account_ids = [account.get("id") for account in self.config.accounts if account.get("id")]
+        due = []
+        for account_id in account_ids:
+            if account_id in self._reward_running:
+                continue
+            first = account_id not in self._reward_checked
+            if not first and account_id not in watching:
+                continue
+            if not first and now < self._reward_next_check.get(account_id, 0):
+                continue
+            if not self._cookies_valid(account_id):
+                continue
+            due.append(account_id)
+        return due
+
+    @staticmethod
+    def _reward_check_interval(challenges):
+        """Seconds until the next check: when the closest case should be ready, within 5-60 minutes."""
+        remaining = [
+            reward_challenge_remaining(challenge)
+            for challenge in challenges
+            if challenge.get("status") == "in_progress"
+        ]
+        remaining = [minutes for minutes in remaining if minutes is not None]
+        if not remaining:
+            return REWARD_MAX_INTERVAL_SECONDS
+        seconds = min(remaining) * 60 + 60  # Kick counts whole minutes; give it one more
+        return max(REWARD_MIN_INTERVAL_SECONDS, min(REWARD_MAX_INTERVAL_SECONDS, seconds))
+
+    def _check_reward_cases(self, account_id):
+        try:
+            result = claim_reward_cases(account_id=account_id)
+            now = time.monotonic()
+            self._reward_checked.add(account_id)
+            if not result.get("ok"):
+                debug_print(f"DEBUG: Reward case check failed for {account_id}: {result.get('error')}")
+                self._reward_next_check[account_id] = now + REWARD_MIN_INTERVAL_SECONDS * 2
+                return
+            self._reward_next_check[account_id] = now + self._reward_check_interval(result.get("challenges") or [])
+            account_name = self._account_name(account_id)
+            for title in result.get("claimed") or []:
+                self._log(f"Claimed reward case: {title} ({account_name})", "Reward cases", "")
+                self._notify("Reward case claimed", f"{title} ({account_name})")
+        except Exception as exc:
+            debug_print(f"DEBUG: Reward case check crashed: {exc}")
+        finally:
+            with self._lock:
+                self._reward_running.discard(account_id)
+
+    def _reward_case_loop(self):
+        while self._running and not self._shutting_down:
+            time.sleep(15)
+            if self._shutting_down:
+                return
+            try:
+                for account_id in self._reward_accounts_due(time.monotonic()):
+                    with self._lock:
+                        self._reward_running.add(account_id)
+                    # One account at a time: each check opens a short-lived Chrome window.
+                    self._check_reward_cases(account_id)
+            except Exception as exc:
+                debug_print(f"DEBUG: Reward case loop error: {exc}")
 
     def _notify_login_needed(self, account_id):
         now = time.monotonic()

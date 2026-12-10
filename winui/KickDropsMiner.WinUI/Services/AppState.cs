@@ -30,6 +30,7 @@ public sealed class AppState : INotifyPropertyChanged
     private bool _parallelAccounts = true;
     private bool _notifications = true;
     private bool _closeToTray = true;
+    private bool _autoClaimRewards = true;
 
     public bool QueueRunning
     {
@@ -57,6 +58,7 @@ public sealed class AppState : INotifyPropertyChanged
     public bool ParallelAccounts { get => _parallelAccounts; private set => SetField(ref _parallelAccounts, value); }
     public bool Notifications { get => _notifications; private set => SetField(ref _notifications, value); }
     public bool CloseToTray { get => _closeToTray; private set => SetField(ref _closeToTray, value); }
+    public bool AutoClaimRewards { get => _autoClaimRewards; private set => SetField(ref _autoClaimRewards, value); }
     private readonly DispatcherQueue? _dispatcherQueue;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -138,6 +140,7 @@ public sealed class AppState : INotifyPropertyChanged
             ParallelAccounts = ReadBool(settings, "parallel_accounts", true);
             Notifications = ReadBool(settings, "notifications", true);
             CloseToTray = ReadBool(settings, "close_to_tray", true);
+            AutoClaimRewards = ReadBool(settings, "auto_claim_rewards", true);
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
@@ -280,6 +283,7 @@ public sealed class AppState : INotifyPropertyChanged
             ParallelAccounts = ReadBool(root, "parallel_accounts", true);
             Notifications = ReadBool(root, "notifications", true);
             CloseToTray = ReadBool(root, "close_to_tray", true);
+            AutoClaimRewards = ReadBool(root, "auto_claim_rewards", true);
 
             if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
             {

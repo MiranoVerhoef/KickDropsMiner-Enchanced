@@ -14,7 +14,7 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **Multi-account support** - add/remove Kick accounts, save cookies per account, detect account names from Kick sessions, and choose the account when adding drops or links.
 - **Better logging** - runtime history records queue starts/stops, creator switches, saved progress, resumed progress, and drop completion, with filters for drop and creator.
 - **Browser cleanup and Kick handling** - stopping the queue force-closes Chrome sessions, and Kick cookie prompts are accepted automatically when possible.
-- **v2.3.0 background mining** - every account watches its own stream at the same time, drops are claimed automatically with a Windows notification, the app keeps running in the system tray, can start with Windows, and tells you when an update is ready. The old Tkinter UI is gone; the WinUI app is the only front end.
+- **v2.3.0 background mining** - every account watches its own stream at the same time, drops and Kick's daily, weekly and event reward cases are claimed automatically with a Windows notification, the app keeps running in the system tray, can start with Windows, and tells you when an update is ready. The old Tkinter UI is gone; the WinUI app is the only front end.
 - **v2.2.0 stability** - no Python install needed any more, progress is saved every minute and on close, Chrome always closes with the app, each account gets its own Chrome profile, Stop/Skip never wait behind slow tasks, and the queue moves on when a drop has no live creator.
 - **v2.1.3 consistent expired-drop width** - keeps the expired section at full table width while both collapsed and expanded.
 - **v2.1.2 stable expired-drop layout** - keeps the expired section anchored while opening and closing it, with one smooth scrollbar for all campaign rows.
@@ -31,7 +31,7 @@ Kick Drop Miner automates watching Kick.com streams so drop timers keep moving w
 
 - **Drop-first queue** - browse the current Kick drop campaigns, add a drop or a manual link, and the app picks a live creator, switches when one goes offline and moves on when a drop is done.
 - **Parallel accounts** - with several Kick accounts, each one watches its own stream at the same time in its own Chrome profile.
-- **Automatic claiming** - finished rewards are claimed in the background and a Windows notification tells you.
+- **Automatic claiming** - finished drop rewards and Kick's reward cases (daily, weekly and event cases) are claimed in the background and a Windows notification tells you.
 - **Runs in the background** - closing the window keeps the app in the system tray. Right-click the tray icon to open it, start or stop the queue, check for updates or exit.
 - **Start with Windows** - optionally start minimized to the tray when you sign in.
 - **Updates** - the app checks GitHub for a new release and installs it from a banner; accounts, progress and settings are kept.

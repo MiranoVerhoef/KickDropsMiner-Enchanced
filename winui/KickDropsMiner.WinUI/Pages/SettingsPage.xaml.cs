@@ -26,6 +26,7 @@ public sealed partial class SettingsPage : Page
         MiniPlayerSwitch.IsOn = State.MiniPlayer;
         SetStreamQualitySelection(State.StreamQuality);
         AutoStartSwitch.IsOn = State.AutoStart;
+        AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
         BrowserPathsText.Text = $"Chromedriver: {Empty(State.ChromedriverPath)}   Extension: {Empty(State.ExtensionPath)}";
@@ -253,7 +254,8 @@ public sealed partial class SettingsPage : Page
             extension_path = extensionPath ?? State.ExtensionPath,
             parallel_accounts = ParallelAccountsSwitch.IsOn,
             notifications = NotificationsSwitch.IsOn,
-            close_to_tray = CloseToTraySwitch.IsOn
+            close_to_tray = CloseToTraySwitch.IsOn,
+            auto_claim_rewards = AutoClaimRewardsSwitch.IsOn
         });
         if (result.HasValue)
         {

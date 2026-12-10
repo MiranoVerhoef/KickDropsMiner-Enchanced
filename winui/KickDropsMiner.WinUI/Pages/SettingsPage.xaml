@@ -49,6 +49,8 @@
                 <StackPanel Spacing="8">
                     <TextBlock FontSize="18" FontWeight="SemiBold" Text="Queue" />
                     <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
+                    <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
+                        ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
                     <Button MinWidth="170" Click="ManualCheckDrops_Click" Content="Manual check drops" />
                     <Button MinWidth="170" Click="DeleteFinishedDrops_Click" Content="Delete finished drops" />
                     <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
