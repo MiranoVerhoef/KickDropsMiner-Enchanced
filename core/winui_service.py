@@ -89,6 +89,7 @@ class WinUIBackend:
         self._farm_paused = set()  # removed by the user until the queue restarts
         self._farm_retry_at = {}
         self._farm_avoid = {}  # account id -> {url: monotonic until}
+        self._live_flags = {}  # row id -> last live state reported by its watcher
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -896,6 +897,7 @@ class WinUIBackend:
                 return
             item = self.config.items[idx]
             worker = self.workers.get(item_id)
+            self._live_flags[item_id] = bool(live)
             progress = self._progress_text_for_seconds(item, self._unsaved_elapsed(worker))
             status = "LIVE" if live else "Paused"
             if len(self.workers) > 1:
@@ -1523,6 +1525,7 @@ class WinUIBackend:
         with self._lock:
             if worker is None or self.farm_workers.get(account_id) is not worker:
                 return
+            self._live_flags[f"farm:{account_id}"] = bool(live)
             if not self.workers:
                 url = self._farm_urls.get(account_id, "")
                 state = "LIVE" if live else "Paused"
@@ -1600,6 +1603,8 @@ class WinUIBackend:
                 "watched_seconds": watched,
                 "progress": "",
                 "status": "Watching",
+                "live": bool(self._live_flags.get(f"farm:{account_id}")),
+                "is_reward_case": True,
                 "is_manual_link": False,
             })
         return rows
@@ -1951,6 +1956,7 @@ class WinUIBackend:
             "target_seconds": int(item.get("minutes", 0) or 0) * 60,
             "watched_seconds": self._saved_seconds(item) + elapsed,
             "progress": self._progress_text_for_seconds(item, elapsed),
+            "live": bool(worker) and bool(self._live_flags.get(item.get("id"))),
             "status": "Watching" if worker else ("Expired" if item.get("expired") or self._drop_has_ended(item) else ("Finished" if item.get("finished") else "Queued")),
             "is_manual_link": bool(item.get("is_manual_link")),
         }

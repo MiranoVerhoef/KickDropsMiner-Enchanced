@@ -12,6 +12,15 @@ public sealed class AppState : INotifyPropertyChanged
     public ObservableCollection<DropItem> Drops { get; } = [];
     public ObservableCollection<AccountItem> Accounts { get; } = [];
     public ObservableCollection<LogEntry> Logs { get; } = [];
+
+    /// <summary>Rows being watched right now (drops and reward case streams), for the "Now watching" cards.</summary>
+    public ObservableCollection<DropItem> ActiveStreams { get; } = [];
+    private bool _hasActiveStreams;
+    private bool _showWaiting;
+    public bool HasActiveStreams { get => _hasActiveStreams; private set => SetField(ref _hasActiveStreams, value); }
+
+    /// <summary>The queue runs but nothing is being watched (checking cases, waiting for a live creator).</summary>
+    public bool ShowWaiting { get => _showWaiting; private set => SetField(ref _showWaiting, value); }
     private const int MaxLogEntries = 2000;
 
     private bool _queueRunning;
@@ -119,6 +128,7 @@ public sealed class AppState : INotifyPropertyChanged
         if (root.TryGetProperty("queue_running", out var queueRunning) && queueRunning.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             QueueRunning = queueRunning.GetBoolean();
+            ShowWaiting = QueueRunning && !HasActiveStreams;
         }
 
         if (root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String)
@@ -218,7 +228,39 @@ public sealed class AppState : INotifyPropertyChanged
             drop.WatchedSeconds = ReadInt(data, "watched_seconds");
             drop.Status = ReadString(data, "status");
             drop.IsManualLink = ReadBool(data, "is_manual_link");
+            drop.IsLive = ReadBool(data, "live");
+            drop.IsRewardCase = ReadBool(data, "is_reward_case");
         }
+
+        SyncActiveStreams();
+    }
+
+    private void SyncActiveStreams()
+    {
+        var active = Drops.Where(drop => drop.Status == "Watching").ToList();
+        for (var i = ActiveStreams.Count - 1; i >= 0; i--)
+        {
+            if (!active.Contains(ActiveStreams[i]))
+            {
+                ActiveStreams.RemoveAt(i);
+            }
+        }
+
+        for (var position = 0; position < active.Count; position++)
+        {
+            var current = ActiveStreams.IndexOf(active[position]);
+            if (current < 0)
+            {
+                ActiveStreams.Insert(position, active[position]);
+            }
+            else if (current != position)
+            {
+                ActiveStreams.Move(current, position);
+            }
+        }
+
+        HasActiveStreams = ActiveStreams.Count > 0;
+        ShowWaiting = QueueRunning && !HasActiveStreams;
     }
 
     private void SyncAccounts(JsonElement accounts)
@@ -260,6 +302,7 @@ public sealed class AppState : INotifyPropertyChanged
     public void LoadConfig()
     {
         Drops.Clear();
+        ActiveStreams.Clear();
         Accounts.Clear();
 
         var configPath = AppPaths.ExistingConfigFile();

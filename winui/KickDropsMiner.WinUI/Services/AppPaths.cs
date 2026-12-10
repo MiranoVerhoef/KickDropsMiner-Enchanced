@@ -7,9 +7,20 @@ namespace KickDropsMiner_WinUI.Services;
 /// </summary>
 public static class AppPaths
 {
-    public static string DataDir { get; } = Path.Combine(
+    public static string DefaultDataDir { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "KickDropsMiner");
+
+    /// <summary>The KDM_DATA_DIR environment variable points a development copy at its own data.</summary>
+    public static string DataDir { get; } = Environment.GetEnvironmentVariable("KDM_DATA_DIR") is { Length: > 0 } custom
+        ? Path.GetFullPath(custom)
+        : DefaultDataDir;
+
+    public static bool UsesDefaultDataDir =>
+        string.Equals(
+            Path.GetFullPath(DataDir).TrimEnd(Path.DirectorySeparatorChar),
+            Path.GetFullPath(DefaultDataDir).TrimEnd(Path.DirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Folder holding the Python sources (dev checkout) or the app itself (installed).</summary>
     public static string CodeRoot { get; } = FindCodeRoot() ?? AppContext.BaseDirectory;

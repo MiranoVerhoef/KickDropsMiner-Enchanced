@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Models;
 
@@ -15,6 +18,17 @@ public sealed class DropItem : INotifyPropertyChanged
     private int _watchedSeconds;
     private string _status = "Queued";
     private bool _isManualLink;
+    private bool _isLive;
+    private bool _isRewardCase;
+
+    // Card colours per theme: green for drops, purple for reward cases.
+    // Created on first use, which is on the UI thread (brushes are thread-bound).
+    private static Brush? _dropLight, _dropDark, _caseLight, _caseDark;
+
+    private static Brush Solid(byte r, byte g, byte b) => new SolidColorBrush(ColorHelper.FromArgb(255, r, g, b));
+
+    /// <summary>Set by the main page from its actual theme.</summary>
+    public static bool DarkTheme { get; set; }
 
     public int Index
     {
@@ -48,6 +62,7 @@ public sealed class DropItem : INotifyPropertyChanged
             if (SetField(ref _targetSeconds, value))
             {
                 OnPropertyChanged(nameof(Progress));
+                OnCardChanged();
             }
         }
     }
@@ -60,6 +75,7 @@ public sealed class DropItem : INotifyPropertyChanged
             if (SetField(ref _watchedSeconds, value))
             {
                 OnPropertyChanged(nameof(Progress));
+                OnCardChanged();
             }
         }
     }
@@ -78,6 +94,84 @@ public sealed class DropItem : INotifyPropertyChanged
     {
         get => _isManualLink;
         set => SetField(ref _isManualLink, value);
+    }
+
+    /// <summary>The watcher reports the stream as live (only while Status is Watching).</summary>
+    public bool IsLive
+    {
+        get => _isLive;
+        set
+        {
+            if (SetField(ref _isLive, value))
+            {
+                OnPropertyChanged(nameof(PillText));
+            }
+        }
+    }
+
+    /// <summary>A stream watched to fill Kick's reward cases rather than a drop.</summary>
+    public bool IsRewardCase
+    {
+        get => _isRewardCase;
+        set
+        {
+            if (SetField(ref _isRewardCase, value))
+            {
+                OnPropertyChanged(nameof(PillText));
+                OnPropertyChanged(nameof(AccentBrush));
+            }
+        }
+    }
+
+    // --- "Now watching" card ---
+
+    public bool HasTarget => TargetSeconds > 0;
+
+    public Visibility TargetVisibility => HasTarget ? Visibility.Visible : Visibility.Collapsed;
+
+    public double ProgressPercent => HasTarget ? Math.Clamp(WatchedSeconds * 100.0 / TargetSeconds, 0, 100) : 0;
+
+    public string TimeText
+    {
+        get
+        {
+            if (!HasTarget)
+            {
+                return $"Watching for {FormatClock(WatchedSeconds)}";
+            }
+
+            var remaining = Math.Max(0, TargetSeconds - WatchedSeconds);
+            return $"{FormatClock(WatchedSeconds)} of {FormatClock(TargetSeconds)} · {FormatClock(remaining)} left";
+        }
+    }
+
+    public string PillText => IsRewardCase ? "Reward case" : IsLive ? "LIVE" : "Starting";
+
+    public Brush AccentBrush => IsRewardCase
+        ? DarkTheme ? _caseDark ??= Solid(0xAF, 0xA9, 0xEC) : _caseLight ??= Solid(0x53, 0x4A, 0xB7)
+        : DarkTheme ? _dropDark ??= Solid(0x6C, 0xCB, 0x5F) : _dropLight ??= Solid(0x0F, 0x7B, 0x0F);
+
+    public void RefreshTheme() => OnPropertyChanged(nameof(AccentBrush));
+
+    public static string FormatClock(int seconds)
+    {
+        seconds = Math.Max(0, seconds);
+        var hours = seconds / 3600;
+        var minutes = seconds % 3600 / 60;
+        if (hours > 0)
+        {
+            return minutes > 0 ? $"{hours}h {minutes}m" : $"{hours}h";
+        }
+
+        return minutes > 0 ? $"{minutes}m" : $"{seconds}s";
+    }
+
+    private void OnCardChanged()
+    {
+        OnPropertyChanged(nameof(HasTarget));
+        OnPropertyChanged(nameof(TargetVisibility));
+        OnPropertyChanged(nameof(ProgressPercent));
+        OnPropertyChanged(nameof(TimeText));
     }
 
     public string Progress

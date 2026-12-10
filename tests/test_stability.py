@@ -52,6 +52,7 @@ def make_backend(items):
     backend._farm_paused = set()
     backend._farm_retry_at = {}
     backend._farm_avoid = {}
+    backend._live_flags = {}
     backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False
@@ -445,6 +446,12 @@ class RewardFarmTests(unittest.TestCase):
         self.assertEqual("farm:a1", rows[0]["id"])
         self.assertEqual(3600, rows[0]["target_seconds"])
         self.assertIn("Daily Reward", rows[0]["drop"])
+        self.assertTrue(rows[0]["is_reward_case"])
+        self.assertFalse(rows[0]["live"])
+        backend.emit = lambda event: None
+        backend.state = lambda: {}
+        backend._on_farm_update("a1", worker, True)
+        self.assertTrue(backend._farm_rows()[0]["live"])
 
     def test_a_drop_takes_over_the_account(self):
         backend = self.make()
