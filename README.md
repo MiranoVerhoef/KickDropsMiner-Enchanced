@@ -37,10 +37,10 @@ Kick Drop Miner automates watching Kick.com streams so you can keep drop timers 
 ## Screenshot
 
 <p align="center">
-  <img src="https://i.postimg.cc/zXtswf4K/image.png" alt="Main window" width="600" />
+  <img src="https://github.com/user-attachments/assets/e265b418-d9a1-4e54-ba11-6e1ff3aef34a" alt="Main window" width="600" />
 </p>
 <p align="center">
-  <img src="https://i.postimg.cc/kX4Z5mDr/image.png" alt="Main window" width="600" />
+  <img src="https://github.com/user-attachments/assets/aaafd53e-4c75-4987-8826-c1e2f367e92f" alt="Main window" width="600" />
 </p>
 
 ## Requirements
@@ -133,3 +133,5 @@ Kick Drop Miner automates watching Kick.com streams so you can keep drop timers 
 - The language selector and dark/light theme toggles are inside the UI footer; they sync to `config.json` instantly.
 - Use the drops helper regularly to keep up with new campaigns and quickly repopulate your queue.
 - When done, close the app and delete the folder to remove `config.json`, `cookies/`, and `chrome_data/`.
+
+# Credits to the original Creator: [HyperBeats](https://github.com/HyperBeats)
