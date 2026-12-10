@@ -126,4 +126,4 @@ Kick Drop Miner automates watching Kick.com streams so you can keep drop timers 
 - Use the drops helper regularly to keep up with new campaigns and quickly repopulate your queue.
 - When done, close the app and delete the folder to remove `config.json`, `cookies/`, and `chrome_data/`.
 
-# Credits to the original Creator: [HyperBeats](https://github.com/HyperBeats)
+### Credits to the original Creator: [HyperBeats](https://github.com/HyperBeats)
