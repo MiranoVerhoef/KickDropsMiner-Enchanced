@@ -1,8 +1,9 @@
 """Kick API functions for fetching campaigns, progress, and streamer data"""
 import json
 import os
+import threading
 import time
-from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor
 import urllib.request
 from datetime import datetime
 from selenium.webdriver.common.by import By
@@ -19,23 +20,58 @@ def kick_is_live_by_api(url: str) -> bool:
     return True if status is None else status
 
 
-def kick_live_status_by_api(url: str):
-    """Returns True/False when known, otherwise None (network error / not Kick / invalid URL)."""
-    try:
-        p = urlparse(url)
-        if "kick.com" not in p.netloc:
-            return None
-        username = p.path.strip("/").split("/")[0]
-        if not username:
-            return None
-        api_url = f"https://kick.com/api/v2/channels/{username}"
-        req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.load(resp)
-        livestream = data.get("livestream")
-        return bool(livestream and livestream.get("is_live"))
-    except Exception:
+_LIVE_CACHE = {}
+_LIVE_CACHE_LOCK = threading.Lock()
+_LIVE_CACHE_SECONDS = 20
+_LIVE_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://kick.com/",
+}
+
+
+def kick_live_status_by_api(url: str, use_cache=True):
+    """Returns True/False when known, otherwise None (network error, blocked, not Kick, invalid URL).
+
+    Results are cached for a few seconds so queue decisions do not hammer Kick.
+    """
+    username = _kick_username_from_url(url)
+    if not username:
         return None
+    key = username.lower()
+    now = time.monotonic()
+    if use_cache:
+        with _LIVE_CACHE_LOCK:
+            cached = _LIVE_CACHE.get(key)
+        if cached and now - cached[0] < _LIVE_CACHE_SECONDS:
+            return cached[1]
+    status = None
+    try:
+        api_url = f"https://kick.com/api/v2/channels/{username}"
+        req = urllib.request.Request(api_url, headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.load(resp)
+        livestream = data.get("livestream") if isinstance(data, dict) else None
+        status = bool(livestream and livestream.get("is_live"))
+    except Exception:
+        status = None
+    with _LIVE_CACHE_LOCK:
+        _LIVE_CACHE[key] = (now, status)
+    return status
+
+
+def kick_live_statuses(urls, max_workers=8):
+    """Check many channels at once. Returns {url: True | False | None} in input order."""
+    unique = [u for i, u in enumerate(urls) if u and u not in urls[:i]]
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique))) as pool:
+        results = list(pool.map(kick_live_status_by_api, unique))
+    return dict(zip(unique, results))
 
 
 def is_campaign_expired(campaign):
@@ -93,7 +129,7 @@ def fetch_live_streamers_by_category(category_id, limit=24, driver=None):
     should_close_driver = False
     if driver is None:
         try:
-            driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300)
+            driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
             try:
                 driver.set_window_position(-2000, -2000)
             except:
@@ -251,7 +287,7 @@ def fetch_drop_campaigns():
 
         # ONLY for fetching campaigns: uses a small off-screen window
         driver = make_chrome_driver(
-            headless=False, visible_width=400, visible_height=300
+            headless=False, visible_width=400, visible_height=300, temporary_profile=True
         )
 
         # Position the window off-screen to make it invisible
@@ -374,7 +410,7 @@ def fetch_drops_progress(driver=None, account_id=None, headless=False):
             
             # Use the same approach as fetch_drop_campaigns
             driver = make_chrome_driver(
-                headless=headless, visible_width=400, visible_height=300
+                headless=headless, visible_width=400, visible_height=300, temporary_profile=True
             )
             
             # Position window off-screen
@@ -471,7 +507,7 @@ def claim_available_drops(driver=None, account_id=None, headless=True):
 
     try:
         if not use_existing_driver:
-            driver = make_chrome_driver(headless=headless, visible_width=500, visible_height=500)
+            driver = make_chrome_driver(headless=headless, visible_width=500, visible_height=500, temporary_profile=True)
             if not headless:
                 try:
                     driver.set_window_position(-2000, -2000)
@@ -565,7 +601,7 @@ def claim_available_drops(driver=None, account_id=None, headless=True):
         return {"claimed": clicked, "driver": None}
 
 
-def fetch_drops_campaigns_and_progress():
+def fetch_drops_campaigns_and_progress(account_id=None):
     """Fetches both campaigns and progress data using a single Chrome driver instance"""
     driver = None
     try:
@@ -576,7 +612,7 @@ def fetch_drops_campaigns_and_progress():
         
         # Create one driver for both requests
         driver = make_chrome_driver(
-            headless=False, visible_width=400, visible_height=300
+            headless=False, visible_width=400, visible_height=300, temporary_profile=True
         )
         
         # Position window off-screen
@@ -589,7 +625,7 @@ def fetch_drops_campaigns_and_progress():
         print("Establishing session on kick.com...")
         driver.get("https://kick.com")
         time.sleep(1)
-        _load_cookies_to_driver(driver)
+        _load_cookies_to_driver(driver, account_id)
         
         # Get session_token cookie for Authorization header
         session_token = None

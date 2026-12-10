@@ -1,88 +1,84 @@
-name: Build Windows EXE
+name: Build and release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-windows:
+  test:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
+          cache: pip
 
-      - name: Install dependencies
-        shell: bash
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          else
-            # Fallback based on README dependencies
-            pip install customtkinter pillow selenium webdriver-manager undetected-chromedriver browser_cookie3
-          fi
-          pip install pyinstaller pillow
+          pip install -r requirements.txt
 
-      - name: Generate .ico from PNG
-        shell: python
-        run: |
-          import os
-          from PIL import Image
-          png_path = os.path.join('assets','logo.png')
-          ico_path = os.path.join('assets','app.ico')
-          if not os.path.exists(png_path):
-            raise SystemExit(f"Missing icon PNG at {png_path}")
-          img = Image.open(png_path).convert('RGBA')
-          img.save(ico_path, sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])
-          print('Wrote', ico_path)
+      - name: Python tests
+        env:
+          KDM_DATA_DIR: ${{ runner.temp }}\kdm-test-data
+        run: python -B -m unittest discover -s tests -v
 
-      - name: Build executable
-        shell: bash
-        run: |
-          pyinstaller --noconfirm --noconsole --clean --onefile \
-            --name KickDropsMiner \
-            --icon assets/app.ico \
-            main.py
+      - name: Build WinUI app
+        run: dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -p:Platform=x64
 
-      - name: Package ZIP for release
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install build tools
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { 'manual' }
-          $outDir = 'release'
-          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-          $stage = Join-Path $outDir 'stage'
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Path 'dist/KickDropsMiner.exe' -Destination $stage -Force
-          if (Test-Path 'config.json') {
-            Copy-Item 'config.json' -Destination $stage -Force
-          } else {
-            Set-Content -Path (Join-Path $stage 'config.json') -Value '{}' -Encoding UTF8
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
           }
-          foreach ($d in @('chromedriver-win64','locales','assets')) {
-            if (Test-Path $d) {
-              Copy-Item -Path $d -Destination (Join-Path $stage $d) -Recurse -Force
-            }
-          }
-          $zipPath = Join-Path $outDir ("KickDropsMiner_${version}.zip")
-          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath
-          Write-Host "Created $zipPath"
 
-      - name: Create GitHub Release and upload asset
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Check version matches tag
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $csproj = Get-Content winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -Raw
+          if ($csproj -notmatch "<Version>$([regex]::Escape($version))</Version>") { throw "csproj <Version> does not match tag $version" }
+          if (-not (Test-Path "docs/release-notes/v$version.md")) { throw "Missing docs/release-notes/v$version.md" }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build-release.ps1 -Version $env:VERSION
+
+      - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            release/*.zip
-          generate_release_notes: true
+          name: Kick Drop Miner ${{ github.ref_name }}
+          body_path: docs/release-notes/${{ github.ref_name }}.md
+          files: build/release/KickDropsMiner_v${{ env.VERSION }}_Setup.exe

@@ -32,8 +32,10 @@ class StreamWorker(threading.Thread):
         required_category_id=None,
         cumulative_time_callback=None,
         account_id=None,
+        profile_dir=None,
     ):
         super().__init__(daemon=True)
+        self.profile_dir = profile_dir
         self.url = url
         self.minutes_target = minutes_target
         self.on_update = on_update
@@ -85,6 +87,7 @@ class StreamWorker(threading.Thread):
                 headless=use_headless,
                 driver_path=self.driver_path,
                 extension_path=self.extension_path,
+                profile_dir=self.profile_dir,
             )
 
             if not use_headless:
@@ -116,6 +119,7 @@ class StreamWorker(threading.Thread):
                         headless=use_headless,
                         driver_path=self.driver_path,
                         extension_path=self.extension_path,
+                        profile_dir=self.profile_dir,
                     )
                     if not use_headless:
                         self._position_driver()

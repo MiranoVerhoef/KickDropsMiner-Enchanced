@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
             };
         }
         NavFrame.Navigate(typeof(HomePage));
+        // Save watch progress and close every Chrome window before the app exits.
+        Closed += (_, _) => AppServices.Bridge.Shutdown();
     }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)

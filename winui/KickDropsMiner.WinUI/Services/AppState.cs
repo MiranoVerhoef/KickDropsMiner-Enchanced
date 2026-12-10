@@ -12,6 +12,7 @@ public sealed class AppState : INotifyPropertyChanged
     public ObservableCollection<DropItem> Drops { get; } = [];
     public ObservableCollection<AccountItem> Accounts { get; } = [];
     public ObservableCollection<LogEntry> Logs { get; } = [];
+    private const int MaxLogEntries = 2000;
 
     private bool _queueRunning;
     private bool _mute = true;
@@ -126,40 +127,111 @@ public sealed class AppState : INotifyPropertyChanged
             ExtensionPath = ReadString(settings, "extension_path");
         }
 
-        Accounts.Clear();
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
         {
-            foreach (var account in accounts.EnumerateArray())
+            SyncAccounts(accounts);
+        }
+
+        if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+        {
+            SyncDrops(items);
+        }
+    }
+
+    // Progress arrives every second. Updating rows in place (instead of Clear + Add)
+    // keeps the selection, scroll position and open dialogs intact.
+    private void SyncDrops(JsonElement items)
+    {
+        var incoming = new List<JsonElement>();
+        foreach (var item in items.EnumerateArray())
+        {
+            incoming.Add(item);
+        }
+
+        var wanted = new HashSet<string>(incoming.Select(item => ReadString(item, "id")));
+        for (var i = Drops.Count - 1; i >= 0; i--)
+        {
+            if (string.IsNullOrEmpty(Drops[i].Id) || !wanted.Contains(Drops[i].Id))
             {
-                Accounts.Add(new AccountItem
-                {
-                    Id = ReadString(account, "id"),
-                    Name = ReadString(account, "name"),
-                    CookiesValid = ReadBool(account, "cookies_valid")
-                });
+                Drops.RemoveAt(i);
             }
         }
 
-        Drops.Clear();
-        if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+        for (var position = 0; position < incoming.Count; position++)
         {
-            foreach (var item in items.EnumerateArray())
+            var data = incoming[position];
+            var id = ReadString(data, "id");
+            var existingIndex = -1;
+            for (var i = position; i < Drops.Count; i++)
             {
-                Drops.Add(new DropItem
+                if (Drops[i].Id == id)
                 {
-                    Id = ReadString(item, "id"),
-                    Index = ReadInt(item, "index"),
-                    Drop = ReadString(item, "drop"),
-                    Creator = ReadString(item, "creator"),
-                    Url = ReadString(item, "url"),
-                    AccountId = ReadString(item, "account_id"),
-                    Account = ReadString(item, "account"),
-                    TargetSeconds = ReadInt(item, "target_seconds"),
-                    WatchedSeconds = ReadInt(item, "watched_seconds"),
-                    Status = ReadString(item, "status"),
-                    IsManualLink = ReadBool(item, "is_manual_link")
-                });
+                    existingIndex = i;
+                    break;
+                }
             }
+
+            DropItem drop;
+            if (existingIndex < 0)
+            {
+                drop = new DropItem { Id = id };
+                Drops.Insert(position, drop);
+            }
+            else
+            {
+                if (existingIndex != position)
+                {
+                    Drops.Move(existingIndex, position);
+                }
+                drop = Drops[position];
+            }
+
+            drop.Index = ReadInt(data, "index");
+            drop.Drop = ReadString(data, "drop");
+            drop.Creator = ReadString(data, "creator");
+            drop.Url = ReadString(data, "url");
+            drop.AccountId = ReadString(data, "account_id");
+            drop.Account = ReadString(data, "account");
+            drop.TargetSeconds = ReadInt(data, "target_seconds");
+            drop.WatchedSeconds = ReadInt(data, "watched_seconds");
+            drop.Status = ReadString(data, "status");
+            drop.IsManualLink = ReadBool(data, "is_manual_link");
+        }
+    }
+
+    private void SyncAccounts(JsonElement accounts)
+    {
+        var incoming = accounts.EnumerateArray().ToList();
+        var wanted = new HashSet<string>(incoming.Select(account => ReadString(account, "id")));
+        for (var i = Accounts.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(Accounts[i].Id))
+            {
+                Accounts.RemoveAt(i);
+            }
+        }
+
+        for (var position = 0; position < incoming.Count; position++)
+        {
+            var data = incoming[position];
+            var id = ReadString(data, "id");
+            var existing = Accounts.FirstOrDefault(account => account.Id == id);
+            if (existing is null)
+            {
+                existing = new AccountItem { Id = id };
+                Accounts.Insert(Math.Min(position, Accounts.Count), existing);
+            }
+            else
+            {
+                var current = Accounts.IndexOf(existing);
+                if (current != position && position < Accounts.Count)
+                {
+                    Accounts.Move(current, position);
+                }
+            }
+
+            existing.Name = ReadString(data, "name");
+            existing.CookiesValid = ReadBool(data, "cookies_valid");
         }
     }
 
@@ -168,7 +240,7 @@ public sealed class AppState : INotifyPropertyChanged
         Drops.Clear();
         Accounts.Clear();
 
-        var configPath = FindRepoFile("config.json");
+        var configPath = AppPaths.ExistingConfigFile();
         if (configPath is null)
         {
             AddLog("Application", "", "No config.json found. Add a manual link to start.");
@@ -318,6 +390,10 @@ public sealed class AppState : INotifyPropertyChanged
                 Creator = creator,
                 Message = message
             });
+            while (Logs.Count > MaxLogEntries)
+            {
+                Logs.RemoveAt(0);
+            }
         }
 
         if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
@@ -348,24 +424,6 @@ public sealed class AppState : INotifyPropertyChanged
         }
 
         return Accounts.FirstOrDefault(a => a.Id == id)?.Name ?? id;
-    }
-
-    private static string? FindRepoFile(string fileName)
-    {
-        var directory = AppContext.BaseDirectory;
-        for (var i = 0; i < 8 && directory is not null; i++)
-        {
-            var candidate = Path.Combine(directory, fileName);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-
-            directory = Directory.GetParent(directory)?.FullName;
-        }
-
-        var current = Path.Combine(Environment.CurrentDirectory, fileName);
-        return File.Exists(current) ? current : null;
     }
 
     private static string CreatorFromUrl(string url)

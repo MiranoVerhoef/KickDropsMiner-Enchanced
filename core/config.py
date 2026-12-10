@@ -19,7 +19,7 @@ class Config:
         self.stream_quality = "160"
         self.dark_mode = True  # Dark by default
         self.theme_mode = "dark"  # auto | light | dark
-        self.language = "fr"  # default language code
+        self.language = "en"  # default language code
         self.auto_start = False  # Auto-start queue on launch
         self.debug = False  # Debug messages disabled by default
         self.accounts = []
@@ -83,7 +83,7 @@ class Config:
             self.theme_mode = data.get("theme_mode") or ("dark" if self.dark_mode else "light")
             if self.theme_mode not in {"auto", "light", "dark"}:
                 self.theme_mode = "dark" if self.dark_mode else "light"
-            self.language = data.get("language", "fr")
+            self.language = data.get("language", "en")
             self.auto_start = data.get("auto_start", False)
             self.debug = data.get("debug", False)
             self.accounts = data.get("accounts", [])

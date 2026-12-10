@@ -1,8 +1,12 @@
 #define MyAppName "Kick Drop Miner"
-#define MyAppVersion "2.1.3"
+#ifndef MyAppVersion
+  #define MyAppVersion "2.2.0"
+#endif
 #define MyAppPublisher "MiranoVerhoef"
 #define MyAppExeName "KickDropsMiner.WinUI.exe"
-#define SourceDir "..\build\release\KickDropsMiner_v2.1.3"
+#ifndef SourceDir
+  #define SourceDir "..\build\release\KickDropsMiner_v" + MyAppVersion
+#endif
 
 [Setup]
 AppId={{7D3A4BB1-DAB1-4E3E-BF78-70D87DBF2F5D}
@@ -38,6 +42,15 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\Pages"
+; Since 2.2 the backend is bundled; remove the old Python sources.
+; {app}\utils is kept: versions before 2.2 stored accounts and cookies there,
+; and the app copies them to %LOCALAPPDATA%\KickDropsMiner on first start.
+Type: filesandordirs; Name: "{app}\core"
+Type: filesandordirs; Name: "{app}\python_libs"
+Type: filesandordirs; Name: "{app}\ui"
+Type: filesandordirs; Name: "{app}\backend"
+Type: files; Name: "{app}\winui_bridge.py"
+Type: files; Name: "{app}\main.py"
 
 [Icons]
 Name: "{group}\Kick Drop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"
@@ -60,18 +73,6 @@ begin
     Result := RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Version);
 end;
 
-function InitializeSetup(): Boolean;
-var
-  ResultCode: Integer;
-begin
-  if (not Exec(ExpandConstant('{cmd}'), '/C where python', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
-  begin
-    MsgBox('Python is required for the automation bridge. Install Python and dependencies from requirements.txt before using queue/login automation.', mbInformation, MB_OK);
-  end;
-
-  Result := True;
-end;
-
 procedure InitializeWizard();
 begin
   if FindPreviousVersion(PreviousVersion) then
@@ -80,7 +81,7 @@ begin
     WizardForm.WelcomeLabel1.Caption := 'Update Kick Drop Miner';
     WizardForm.WelcomeLabel2.Caption :=
       'Kick Drop Miner ' + PreviousVersion + ' is already installed.' + #13#10 + #13#10 +
-      'Setup will update it to version {#MyAppVersion}. Your accounts, drops, settings, cookies, and Chrome profile will be retained.';
+      'Setup will update it to version {#MyAppVersion}. Your accounts, drops, settings and cookies will be kept.';
     WizardForm.NextButton.Caption := '&Update';
   end;
 end;

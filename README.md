@@ -14,6 +14,7 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **Multi-account support** - add/remove Kick accounts, save cookies per account, detect account names from Kick sessions, and choose the account when adding drops or links.
 - **Better logging** - runtime history records queue starts/stops, creator switches, saved progress, resumed progress, and drop completion, with filters for drop and creator.
 - **Browser cleanup and Kick handling** - stopping the queue force-closes Chrome sessions, and Kick cookie prompts are accepted automatically when possible.
+- **v2.2.0 stability** - no Python install needed any more, progress is saved every minute and on close, Chrome always closes with the app, each account gets its own Chrome profile, Stop/Skip never wait behind slow tasks, and the queue moves on when a drop has no live creator.
 - **v2.1.3 consistent expired-drop width** - keeps the expired section at full table width while both collapsed and expanded.
 - **v2.1.2 stable expired-drop layout** - keeps the expired section anchored while opening and closing it, with one smooth scrollbar for all campaign rows.
 - **v2.1.1 expiry and updates** - moves ended campaigns into a collapsed, read-only history and makes the installer recognize and update an existing installation while retaining user data.
@@ -43,7 +44,15 @@ Kick Drop Miner automates watching Kick.com streams so you can keep drop timers 
   <img src="https://github.com/user-attachments/assets/aaafd53e-4c75-4987-8826-c1e2f367e92f" alt="Main window" width="600" />
 </p>
 
-## Requirements
+## Install (Windows)
+
+Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest) and run it. Google Chrome must be installed; Python is not needed since v2.2.
+
+User data (accounts, cookies, queue, settings) lives in `%LOCALAPPDATA%\KickDropsMiner`. On first start, v2.2 copies data from older versions automatically.
+
+To build the installer yourself: `./scripts/build-release.ps1 -Version 2.2.0` (needs Python 3.12, the .NET 8 SDK and Inno Setup 6).
+
+## Requirements (running from source)
 
 - Windows 10/11 (Linux/macOS can work but are not the main target)
 - Python 3.10+ (tested on 3.10)
