@@ -641,3 +641,21 @@ class StartQueueTests(unittest.TestCase):
         backend.stop_queue = lambda *_: self.fail("start_queue must not stop the queue")
         backend.state = lambda *_: {"queue_running": backend.queue_running}
         self.assertTrue(backend.start_queue()["queue_running"])
+
+
+class HiddenWindowTests(unittest.TestCase):
+    def test_offscreen_position_is_past_every_monitor(self):
+        from core import hidden_window
+        x, y = hidden_window.offscreen_position(1280, 800)
+        if hidden_window._IS_WINDOWS:
+            import ctypes
+            self.assertLessEqual(x + 1280, ctypes.windll.user32.GetSystemMetrics(76))
+            self.assertLessEqual(y + 800, ctypes.windll.user32.GetSystemMetrics(77))
+        else:
+            self.assertLess(x + 1280, 0)
+
+    def test_hidden_player_never_uses_headless(self):
+        from core.worker import StreamWorker
+        worker = StreamWorker("https://kick.com/x", 0, hide_player=True, mini_player=False)
+        self.assertTrue(worker.hidden_window)
+        self.assertFalse(StreamWorker("https://kick.com/x", 0, hide_player=True, mini_player=True).hidden_window)

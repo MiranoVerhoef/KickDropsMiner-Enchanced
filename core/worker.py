@@ -9,6 +9,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 from utils.helpers import domain_from_url, debug_print, _kick_username_from_url
 from .browser import make_chrome_driver, CookieManager, accept_kick_cookies
+from .hidden_window import hide_window
 
 
 class StreamWorker(threading.Thread):
@@ -74,14 +75,9 @@ class StreamWorker(threading.Thread):
         """Main worker loop"""
         domain = domain_from_url(self.url)
         try:
-            # If loading a .crx, Chrome cannot be headless
-            use_headless = bool(self.hide_player)
-            # If mini_player enabled, force visible to show the small window
-            if self.mini_player:
-                use_headless = False
-            # If hide_player enabled, force headless to hide the entire window (unless mini_player has priority)
-            if self.extension_path and self.extension_path.endswith(".crx"):
-                use_headless = False
+            # Kick never lets headless Chrome past its "please wait" check, so the
+            # hidden player is a real window kept off-screen (see _position_driver).
+            use_headless = False
 
             self.driver = make_chrome_driver(
                 headless=use_headless,
@@ -130,6 +126,9 @@ class StreamWorker(threading.Thread):
             
             # Wait for page to load (give it time for stream to initialize)
             time.sleep(5)
+            if self.hidden_window:
+                # Chrome can show its window again while loading; hide it once more.
+                self._position_driver()
             try:
                 accept_kick_cookies(self.driver)
             except Exception:
@@ -230,9 +229,16 @@ class StreamWorker(threading.Thread):
             self.elapsed_seconds += whole_seconds
             self._elapsed_fraction -= whole_seconds
 
+    @property
+    def hidden_window(self):
+        return bool(self.hide_player) and not self.mini_player
+
     def _position_driver(self):
         try:
-            if self.mini_player:
+            if self.hidden_window:
+                hidden = hide_window(self.driver)
+                debug_print(f"DEBUG: Hidden player window ({hidden} Chrome window(s) removed from the taskbar)")
+            elif self.mini_player:
                 self.driver.set_window_size(360, 360)
                 self.driver.set_window_position(20, 20)
             else:
@@ -468,10 +474,12 @@ class StreamWorker(threading.Thread):
     def ensure_player_state(self):
         """Apply player settings and report whether video playback is advancing."""
         try:
-            hide = "true" if self.hide_player else "false"
+            # The hidden player hides the whole window instead: a 1px invisible video
+            # may be paused by Chrome and stop counting watch time.
+            hide = "false"
             muted = "true" if self.mute else "false"
             volume = "0" if self.mute else "1"
-            mini = "true" if (not self.hide_player and self.mini_player) else "false"
+            mini = "true" if self.mini_player else "false"
             js = f"""
             return (function(){{
               var v = document.querySelector('video');

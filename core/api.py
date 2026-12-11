@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+from core.hidden_window import hide_window
 from concurrent.futures import ThreadPoolExecutor
 import urllib.parse
 import urllib.request
@@ -132,7 +133,7 @@ def fetch_live_streamers_by_category(category_id, limit=24, driver=None):
         try:
             driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
             try:
-                driver.set_window_position(-2000, -2000)
+                hide_window(driver, 400, 300)
             except:
                 pass
             driver.get("https://kick.com")
@@ -293,7 +294,7 @@ def fetch_drop_campaigns():
 
         # Position the window off-screen to make it invisible
         try:
-            driver.set_window_position(-2000, -2000)
+            hide_window(driver, 400, 300)
         except:
             pass
         
@@ -422,7 +423,7 @@ def fetch_drops_progress(driver=None, account_id=None, headless=False):
             # Position window off-screen
             if not headless:
                 try:
-                    driver.set_window_position(-2000, -2000)
+                    hide_window(driver, 400, 300)
                 except:
                     pass
             
@@ -516,7 +517,7 @@ def claim_available_drops(driver=None, account_id=None, headless=True):
             driver = make_chrome_driver(headless=headless, visible_width=500, visible_height=500, temporary_profile=True)
             if not headless:
                 try:
-                    driver.set_window_position(-2000, -2000)
+                    hide_window(driver, 400, 300)
                 except Exception:
                     pass
             driver.get("https://kick.com")
@@ -623,7 +624,7 @@ def fetch_drops_campaigns_and_progress(account_id=None):
         
         # Position window off-screen
         try:
-            driver.set_window_position(-2000, -2000)
+            hide_window(driver, 400, 300)
         except:
             pass
         
@@ -831,7 +832,7 @@ def claim_reward_cases(account_id=None):
         # Headless Chrome is refused by Kick's API; an off-screen window works.
         driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
         try:
-            driver.set_window_position(-2000, -2000)
+            hide_window(driver, 400, 300)
         except Exception:
             pass
         driver.get("https://kick.com")
