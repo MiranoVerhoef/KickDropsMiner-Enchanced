@@ -14,6 +14,7 @@ This fork modernizes Kick Drop Miner around drop-based automation instead of man
 - **Multi-account support** - add/remove Kick accounts, save cookies per account, detect account names from Kick sessions, and choose the account when adding drops or links.
 - **Better logging** - runtime history records queue starts/stops, creator switches, saved progress, resumed progress, and drop completion, with filters for drop and creator.
 - **Browser cleanup and Kick handling** - stopping the queue force-closes Chrome sessions, and Kick cookie prompts are accepted automatically when possible.
+- **v2.4.0 rewards and general drops** - a Rewards page lists what every reward case gave; general drops watch the most-watched stream in their category.
 - **v2.3.2 now watching** - the main menu shows a live card for every stream being watched, with progress and time left.
 - **v2.3.1 reward case farming** - with no drops to watch, each account watches your chosen channel (or the top live stream) until its daily, event and weekly reward cases are claimed. Drops always come first.
 - **v2.3.0 background mining** - every account watches its own stream at the same time, drops and Kick's daily, weekly and event reward cases are claimed automatically with a Windows notification, the app keeps running in the system tray, can start with Windows, and tells you when an update is ready. The old Tkinter UI is gone; the WinUI app is the only front end.
@@ -77,7 +78,7 @@ dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -
 A debug build of the WinUI app finds `winui_bridge.py` in the repository and runs it with your Python. To build the release installer with the bundled backend:
 
 ```powershell
-./scripts/build-release.ps1 -Version 2.3.2
+./scripts/build-release.ps1 -Version 2.4.0
 ```
 
 Tagging `vX.Y.Z` on GitHub builds the installer in CI and publishes the release with `docs/release-notes/vX.Y.Z.md`.

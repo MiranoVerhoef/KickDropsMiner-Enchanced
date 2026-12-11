@@ -53,6 +53,8 @@ def make_backend(items):
     backend._farm_retry_at = {}
     backend._farm_avoid = {}
     backend._live_flags = {}
+    backend._reward_history = []
+    backend._save_reward_history = lambda: None
     backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False
@@ -506,3 +508,99 @@ class RewardFarmTests(unittest.TestCase):
         self.assertEqual("https://kick.com/xqc", normalize_channel_url("kick.com/xqc"))
         self.assertEqual("https://kick.com/xqc", normalize_channel_url("https://kick.com/xqc/videos"))
         self.assertEqual("", normalize_channel_url("  "))
+
+
+class RewardHistoryTests(unittest.TestCase):
+    def make(self):
+        backend = make_backend([])
+        backend.config.accounts = [{"id": "a1", "name": "Main"}]
+        return backend
+
+    def test_prize_from_winner_and_duplicate(self):
+        from core.api import reward_prize
+        won = reward_prize({"id": "d", "name": "Daily Reward", "window": {"starts_at": "2026-12-11T00:00:00Z"},
+                            "winner": {"card_url": "https://cdn/x/GOAT_Legendary_card_ab12.png", "type": "badge"}})
+        self.assertEqual(("GOAT", "legendary", "badge", False), (won["item"], won["rarity"], won["type"], won["duplicate"]))
+        dup = reward_prize({"id": "d", "name": "Daily Reward", "consolation": {"watch_time_minutes": 15}})
+        self.assertTrue(dup["duplicate"])
+        self.assertEqual(15, dup["watch_minutes"])
+        named = reward_prize({"id": "s", "winner": {"name": "PogKick", "rarity": "Epic", "type": "emote", "thumbnail_url": "u"}})
+        self.assertEqual(("PogKick", "epic"), (named["item"], named["rarity"]))
+
+    def test_records_each_case_once_newest_first(self):
+        backend = self.make()
+        events = []
+        backend.emit = events.append
+        prize = {"challenge_id": "d", "case": "Daily Reward", "window_start": "2026-12-10T00:00:00Z",
+                 "item": "Wave", "rarity": "common", "type": "emote", "image": "", "duplicate": False, "watch_minutes": 0}
+        old = backend._record_rewards("a1", [prize], claimed_now=False)
+        self.assertEqual("2026-12-10T00:00:00Z", old[0]["claimed_at"])
+        self.assertEqual([], backend._record_rewards("a1", [prize], claimed_now=True))
+        new = backend._record_rewards("a1", [{**prize, "window_start": "2026-12-11T00:00:00Z", "item": "GOAT"}], claimed_now=True)
+        self.assertEqual(1, len(new))
+        self.assertEqual(["GOAT", "Wave"], [e["item"] for e in backend.reward_history()["history"]])
+        self.assertEqual("Main", new[0]["account"])
+        self.assertEqual("reward_history", events[-1]["type"])
+        self.assertEqual("GOAT (Common emote)", WinUIBackend._prize_text(new[0]))
+
+    def test_claim_logs_and_notifies_the_prize(self):
+        backend = self.make()
+        prize = {"challenge_id": "d", "case": "Daily Reward", "window_start": "w", "item": "GOAT",
+                 "rarity": "legendary", "type": "badge", "image": "", "duplicate": False, "watch_minutes": 0}
+        result = {"ok": True, "claimed": ["Daily Reward"], "rewards": [prize], "opened": [], "challenges": []}
+        with patch.object(service_module, "claim_reward_cases", return_value=result):
+            backend._check_reward_cases("a1")
+        self.assertEqual(1, len(backend._reward_history))
+        self.assertIn("GOAT (Legendary badge)", backend.notifications[-1]["message"])
+
+
+class GeneralDropTests(unittest.TestCase):
+    CAMPAIGN = {"id": "c1", "name": "CS2 Major", "game": "Counter-Strike 2", "channels": [],
+                "category": {"id": 1552, "slug": "counter-strike-2"},
+                "rewards": [{"name": "Skin", "required_units": 30}]}
+
+    def make(self):
+        backend = make_backend([])
+        added = []
+
+        def add(**values):
+            item = {"id": f"i{len(added) + 1}", "tried_channels": [], **values}
+            added.append(item)
+            backend.config.items.append(item)
+        backend.config.add = add
+        return backend
+
+    def test_campaign_without_channels_becomes_general(self):
+        backend = self.make()
+        self.assertTrue(backend._add_or_update_campaign(self.CAMPAIGN, "a1"))
+        item = backend.config.items[0]
+        self.assertTrue(item["is_general_drop"])
+        self.assertEqual(1552, item["required_category_id"])
+        self.assertEqual("", item["url"])
+        self.assertEqual("Top stream", backend._serialize_item(0, item)["creator"])
+        self.assertFalse(backend._add_or_update_campaign({**self.CAMPAIGN, "id": "c2", "category": {}}, "a1"))
+
+    def test_picks_most_watched_and_skips_tried(self):
+        backend = self.make()
+        backend._add_or_update_campaign(self.CAMPAIGN, "a1")
+        backend._log_item = lambda *args, **kwargs: None
+        streams = [{"url": "https://kick.com/gaules", "username": "gaules", "viewers": 5000},
+                   {"url": "https://kick.com/eslcs", "username": "eslcs", "viewers": 3000}]
+        with patch.object(service_module, "fetch_category_live_channels", return_value=streams) as fetch:
+            self.assertEqual("https://kick.com/gaules", backend._refresh_general_channels("i1"))
+            fetch.assert_called_with(1552, limit=12)
+            backend.config.items[0]["tried_channels"] = ["https://kick.com/gaules"]
+            self.assertEqual("https://kick.com/eslcs", backend._refresh_general_channels("i1"))
+            backend.config.items[0]["tried_channels"] = ["https://kick.com/gaules", "https://kick.com/eslcs"]
+            self.assertEqual("https://kick.com/gaules", backend._refresh_general_channels("i1"))
+        with patch.object(service_module, "fetch_category_live_channels", return_value=[]):
+            self.assertIsNone(backend._refresh_general_channels("i1"))
+
+    def test_resolves_category_from_slug(self):
+        backend = self.make()
+        backend._add_or_update_campaign({**self.CAMPAIGN, "category": {}, "game_slug": "counter-strike-2"}, "a1")
+        backend._log_item = lambda *args, **kwargs: None
+        with patch.object(service_module, "resolve_category_id", return_value=1552),              patch.object(service_module, "fetch_category_live_channels", return_value=[]) as fetch:
+            backend._refresh_general_channels("i1")
+        fetch.assert_called_with(1552, limit=12)
+        self.assertEqual(1552, backend.config.items[0]["required_category_id"])

@@ -28,6 +28,8 @@ from core.api import (
     reward_challenge_remaining,
     reward_challenge_title,
     fetch_top_live_channels,
+    fetch_category_live_channels,
+    resolve_category_id,
     normalize_channel_url,
 )
 from utils.helpers import (
@@ -40,6 +42,8 @@ from utils.helpers import (
 )
 
 DROPS_CACHE_FILE = os.path.join(DATA_DIR, "winui_drops_cache.json")
+REWARD_HISTORY_FILE = os.path.join(DATA_DIR, "reward_history.json")
+REWARD_HISTORY_LIMIT = 500
 CHECKPOINT_SECONDS = 60  # how often watched time is written to config.json
 PROGRESS_SYNC_SECONDS = 300  # how often Kick's own progress is read while watching
 CLAIM_RETRY_SECONDS = 600
@@ -90,6 +94,7 @@ class WinUIBackend:
         self._farm_retry_at = {}
         self._farm_avoid = {}  # account id -> {url: monotonic until}
         self._live_flags = {}  # row id -> last live state reported by its watcher
+        self._reward_history = self._load_reward_history()  # opened reward cases, newest first
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -123,6 +128,7 @@ class WinUIBackend:
             "cancel_login": self.cancel_login,
             "update_settings": self.update_settings,
             "sync_progress": self.sync_progress,
+            "reward_history": self.reward_history,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)
@@ -300,7 +306,7 @@ class WinUIBackend:
             if not account_id:
                 return {"ok": False, "error": "Add a Kick account before adding drops"}
             if not self._add_or_update_campaign(campaign, account_id):
-                return {"ok": False, "error": "Campaign has no stream channels"}
+                return {"ok": False, "error": "Campaign has no stream channels or category"}
             self._log(f"Added drop: {campaign.get('name', 'Unknown campaign')}", campaign.get("name", ""), "")
             return {"ok": True, **self.state()}
 
@@ -693,7 +699,7 @@ class WinUIBackend:
                 idx, item = started[0]
                 self.queue_current_idx = idx
                 self.queue_current_item_id = item.get("id")
-                names = ", ".join(self._streamer_name_from_url(i.get("url", "")) for _, i in started)
+                names = ", ".join(self._streamer_name_from_url(i.get("url", "")) or "top stream" for _, i in started)
                 self._status = f"Starting {names}"
                 self._emit_state()
                 for _, item in started:
@@ -774,6 +780,14 @@ class WinUIBackend:
                 self._actions.put(("run_after", item_id))
                 return
             url = item.get("url", "")
+            general = bool(item.get("is_general_drop"))
+
+        if general and self._drop_has_started(item):
+            url = self._refresh_general_channels(item_id)
+            if not url:
+                self._log_item(item, f"No live streams in {item.get('game') or 'the category'} right now")
+                self._mark_waiting_for_live(item_id)
+                return
 
         if not self._drop_has_started(item):
             self._log_item(item, f"Drop has not started yet; starts {self._format_datetime(item.get('campaign_starts_at'))}")
@@ -1044,6 +1058,48 @@ class WinUIBackend:
             self.config.save()
             return False
 
+    def _refresh_general_channels(self, item_ref):
+        """General drop (no channel list): point it at the most-watched live stream in its
+        category, skipping creators already tried. Returns the chosen URL or None.
+
+        Network calls run without the lock.
+        """
+        with self._lock:
+            idx = self._resolve_item_index(item_ref)
+            if idx is None:
+                return None
+            item = self.config.items[idx]
+            item_id = item.get("id")
+            category_id = item.get("required_category_id")
+            slug = item.get("category_slug") or ""
+            tried = list(item.get("tried_channels", []))
+        if not category_id and slug:
+            category_id = resolve_category_id(slug)
+        streams = fetch_category_live_channels(category_id, limit=12) if category_id else []
+        urls = [stream["url"] for stream in streams]
+        if urls and all(url in tried for url in urls):
+            tried = []
+        chosen = next((url for url in urls if url not in tried), None)
+        with self._lock:
+            idx = self._find_item_index(item_id)
+            if idx is None:
+                return None
+            item = self.config.items[idx]
+            if category_id and not item.get("required_category_id"):
+                item["required_category_id"] = category_id
+            item["campaign_channels"] = [{"url": s["url"], "username": s["username"]} for s in streams]
+            item["tried_channels"] = tried
+            if chosen and chosen != item.get("url"):
+                item["url"] = chosen
+                top = streams[urls.index(chosen)]
+                self._log_item(
+                    item,
+                    f"Most watched in {item.get('game') or 'the category'}: {top['username']} ({top['viewers']} viewers)",
+                    chosen,
+                )
+            self.config.save()
+        return chosen
+
     def _live_statuses(self, urls):
         urls = [url for i, url in enumerate(urls) if url and url not in urls[:i]]
         if not urls:
@@ -1052,6 +1108,8 @@ class WinUIBackend:
             return dict(zip(urls, pool.map(kick_live_status_by_api, urls)))
 
     def _available_channel_url(self, item):
+        if item.get("is_general_drop"):
+            return self._refresh_general_channels(item.get("id"))
         urls = []
         current_url = item.get("url")
         if current_url:
@@ -1364,14 +1422,89 @@ class WinUIBackend:
             ) or "all claimed"
             if open_cases or was is not False:
                 self._log(f"Reward cases for {account_name}: {summary}", "Reward cases", "")
-            for title in result.get("claimed") or []:
-                self._log(f"Claimed reward case: {title} ({account_name})", "Reward cases", "")
-                self._notify("Reward case claimed", f"{title} ({account_name})")
+            self._record_rewards(account_id, result.get("opened") or [], claimed_now=False)
+            new_prizes = self._record_rewards(account_id, result.get("rewards") or [], claimed_now=True)
+            for entry in new_prizes:
+                text = f"{entry['case']}: {self._prize_text(entry)}"
+                self._log(f"Claimed reward case {text} ({account_name})", "Reward cases", "")
+                self._notify("Reward case claimed", f"{text} ({account_name})")
+            if not result.get("rewards"):
+                for title in result.get("claimed") or []:
+                    self._log(f"Claimed reward case: {title} ({account_name})", "Reward cases", "")
+                    self._notify("Reward case claimed", f"{title} ({account_name})")
         except Exception as exc:
             debug_print(f"DEBUG: Reward case check crashed: {exc}")
         finally:
             with self._lock:
                 self._reward_running.discard(account_id)
+
+    # ---- reward case history -------------------------------------------------
+
+    def _load_reward_history(self):
+        try:
+            if os.path.exists(REWARD_HISTORY_FILE):
+                with open(REWARD_HISTORY_FILE, "r", encoding="utf-8") as file:
+                    data = json.load(file)
+                if isinstance(data, list):
+                    return [entry for entry in data if isinstance(entry, dict)][:REWARD_HISTORY_LIMIT]
+        except Exception as exc:
+            debug_print(f"DEBUG: Could not read reward history: {exc}")
+        return []
+
+    def _save_reward_history(self):
+        try:
+            os.makedirs(os.path.dirname(REWARD_HISTORY_FILE), exist_ok=True)
+            temp_file = REWARD_HISTORY_FILE + ".tmp"
+            with open(temp_file, "w", encoding="utf-8") as file:
+                json.dump(self._reward_history, file, indent=1)
+            os.replace(temp_file, REWARD_HISTORY_FILE)
+        except Exception as exc:
+            debug_print(f"DEBUG: Could not save reward history: {exc}")
+
+    @staticmethod
+    def _prize_text(entry):
+        if entry.get("duplicate"):
+            minutes = entry.get("watch_minutes") or 0
+            return f"duplicate, +{minutes} min watch time" if minutes else "duplicate"
+        detail = " ".join(part for part in (str(entry.get("rarity") or "").title(), entry.get("type") or "") if part)
+        return f"{entry.get('item')} ({detail})" if detail else str(entry.get("item") or "Unknown item")
+
+    def _record_rewards(self, account_id, prizes, claimed_now):
+        """Add opened cases to the history once each. Returns the new entries."""
+        added = []
+        with self._lock:
+            known = {entry.get("key") for entry in self._reward_history}
+            for prize in prizes:
+                if not isinstance(prize, dict) or not prize.get("challenge_id"):
+                    continue
+                key = f"{account_id}|{prize['challenge_id']}|{prize.get('window_start') or ''}"
+                if key in known:
+                    continue
+                known.add(key)
+                claimed_at = datetime.now(timezone.utc).isoformat() if claimed_now or not prize.get("window_start") else prize["window_start"]
+                added.append({
+                    **prize,
+                    "key": key,
+                    "account_id": account_id or "",
+                    "account": self._account_name(account_id),
+                    "claimed_at": claimed_at,
+                })
+            if not added:
+                return []
+            self._reward_history = sorted(
+                added + self._reward_history, key=lambda entry: entry.get("claimed_at") or "", reverse=True
+            )[:REWARD_HISTORY_LIMIT]
+            self._save_reward_history()
+            history = list(self._reward_history)
+        try:
+            self.emit({"type": "reward_history", "history": history})
+        except Exception:
+            pass
+        return added
+
+    def reward_history(self, _payload=None):
+        with self._lock:
+            return {"ok": True, "history": list(self._reward_history)}
 
     def _reward_case_loop(self):
         while self._running and not self._shutting_down:
@@ -1949,7 +2082,7 @@ class WinUIBackend:
             "index": idx,
             "id": item.get("id", ""),
             "drop": self._drop_title_for_item(item),
-            "creator": self._streamer_name_from_url(url),
+            "creator": self._streamer_name_from_url(url) if url else ("Top stream" if item.get("is_general_drop") else ""),
             "url": url,
             "account_id": item.get("account_id") or "",
             "account": self._account_name(item.get("account_id")),
@@ -1992,7 +2125,7 @@ class WinUIBackend:
             "channels": ", ".join(
                 (channel.get("username") or self._streamer_name_from_url(channel.get("url", "")))
                 for channel in channels[:6]
-            ),
+            ) or "Most watched stream in the category",
             "minutes": self._campaign_minutes(campaign),
             "time": f"{self._campaign_minutes(campaign)} Minutes",
             "raw": campaign,
@@ -2024,13 +2157,21 @@ class WinUIBackend:
         existing_idx = self._find_campaign_index(campaign_id)
         channels = self._campaign_channel_payload(campaign)
         selected_url = channels[0]["url"] if channels else None
-        if not selected_url:
+        category = campaign.get("category") if isinstance(campaign.get("category"), dict) else {}
+        category_slug = category.get("slug") or campaign.get("game_slug") or ""
+        general = not selected_url
+        if general and not (self._campaign_category_id(campaign) or category_slug):
             return False
+        if general and existing_idx is not None:
+            # Keep the stream it is on; the queue picks the top stream when it starts.
+            selected_url = self.config.items[existing_idx].get("url") or ""
         values = {
-            "url": selected_url,
+            "url": selected_url or "",
             "minutes": self._campaign_minutes(campaign),
             "campaign_id": campaign_id,
             "campaign_channels": channels,
+            "is_general_drop": general,
+            "category_slug": category_slug,
             "required_category_id": self._campaign_category_id(campaign),
             "campaign_starts_at": self._campaign_start_value(campaign),
             "campaign_ends_at": self._campaign_end_value(campaign),
@@ -2048,7 +2189,10 @@ class WinUIBackend:
             self.config.items[existing_idx].update(values)
             self.config.save()
             return True
+        extra = {key: values.pop(key) for key in ("is_general_drop", "category_slug")}
         self.config.add(**values)
+        self.config.items[-1].update(extra)
+        self.config.save()
         return True
 
     def _campaign_channel_payload(self, campaign):

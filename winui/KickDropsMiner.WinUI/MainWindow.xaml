@@ -64,6 +64,11 @@
                         <FontIcon Glyph="&#xE8B7;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="Rewards" Tag="rewards">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7B8;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Logging" Tag="logging">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D9;" />
