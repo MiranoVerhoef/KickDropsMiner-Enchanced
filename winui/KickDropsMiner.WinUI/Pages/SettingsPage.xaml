@@ -33,8 +33,22 @@
                 <StackPanel Spacing="8">
                     <TextBlock FontSize="18" FontWeight="SemiBold" Text="Player" />
                     <ToggleSwitch x:Name="MuteSwitch" Header="Mute" Toggled="Setting_Toggled" />
-                    <ToggleSwitch x:Name="HidePlayerSwitch" Header="Hide player" Toggled="Setting_Toggled" />
-                    <ToggleSwitch x:Name="MiniPlayerSwitch" Header="Mini player" Toggled="Setting_Toggled" />
+                    <ToggleSwitch x:Name="HidePlayerSwitch" Toggled="Setting_Toggled">
+                        <ToggleSwitch.Header>
+                            <StackPanel>
+                                <TextBlock Text="Hide player" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Chrome runs off-screen, not in the taskbar" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ToggleSwitch.Header>
+                    </ToggleSwitch>
+                    <ToggleSwitch x:Name="MiniPlayerSwitch" Toggled="Setting_Toggled">
+                        <ToggleSwitch.Header>
+                            <StackPanel>
+                                <TextBlock Text="Mini player" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Small Chrome window in the top-left corner" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ToggleSwitch.Header>
+                    </ToggleSwitch>
                     <ComboBox x:Name="StreamQualityBox" Header="Stream resolution" MinWidth="160" SelectionChanged="StreamQuality_SelectionChanged">
                         <ComboBoxItem Content="160p" Tag="160" />
                         <ComboBoxItem Content="320p" Tag="320" />

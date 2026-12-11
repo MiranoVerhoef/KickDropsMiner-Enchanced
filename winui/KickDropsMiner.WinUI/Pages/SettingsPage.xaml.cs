@@ -48,6 +48,20 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
+        // Hide player and Mini player exclude each other: Mini player used to win silently.
+        if (sender == HidePlayerSwitch && HidePlayerSwitch.IsOn && MiniPlayerSwitch.IsOn)
+        {
+            _loading = true;
+            MiniPlayerSwitch.IsOn = false;
+            _loading = false;
+        }
+        else if (sender == MiniPlayerSwitch && MiniPlayerSwitch.IsOn && HidePlayerSwitch.IsOn)
+        {
+            _loading = true;
+            HidePlayerSwitch.IsOn = false;
+            _loading = false;
+        }
+
         await SaveSettingsAsync();
     }
 
