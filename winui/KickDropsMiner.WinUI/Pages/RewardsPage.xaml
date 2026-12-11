@@ -30,6 +30,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -83,8 +84,38 @@
             </Border>
         </Grid>
 
+        <StackPanel Grid.Row="2" Spacing="8" Visibility="{x:Bind State.HasRewardCases, Mode=OneWay}">
+            <TextBlock FontWeight="SemiBold" Text="In progress" />
+            <ItemsRepeater ItemsSource="{x:Bind State.RewardCases, Mode=OneWay}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout
+                        ItemsStretch="Fill"
+                        MinColumnSpacing="12"
+                        MinItemWidth="260"
+                        MinRowSpacing="12" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource StatCard}">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Style="{StaticResource StatLabel}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                                <ProgressBar
+                                    Margin="0,4,0,0"
+                                    Foreground="{Binding Accent}"
+                                    Maximum="100"
+                                    Value="{Binding ProgressPercent}" />
+                                <TextBlock Style="{StaticResource StatLabel}" Text="{Binding MinutesText}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+            <TextBlock Margin="0,6,0,0" FontWeight="SemiBold" Text="Opened" />
+        </StackPanel>
+
         <Border
-            Grid.Row="2"
+            Grid.Row="3"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"

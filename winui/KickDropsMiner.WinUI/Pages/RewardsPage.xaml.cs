@@ -17,6 +17,7 @@ public sealed partial class RewardsPage : Page
         Loaded += (_, _) => ApplyTheme();
         ActualThemeChanged += (_, _) => ApplyTheme();
         _ = State.LoadRewardHistoryAsync();
+        _ = State.RefreshFromBridgeAsync();
     }
 
     private void ApplyTheme()
@@ -25,6 +26,7 @@ public sealed partial class RewardsPage : Page
         if (RewardEntry.DarkTheme != dark)
         {
             RewardEntry.DarkTheme = dark;
+            DropItem.DarkTheme = dark;
             _ = State.LoadRewardHistoryAsync();  // rebuild rows so the rarity colours follow the theme
         }
     }

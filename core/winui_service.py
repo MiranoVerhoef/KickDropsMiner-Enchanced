@@ -87,6 +87,7 @@ class WinUIBackend:
         self._started_at = time.monotonic()
         self._reward_pending = {}  # account id -> True (cases left), False (all claimed); missing = unknown
         self._reward_closest = {}  # account id -> closest open case {name, progress, threshold, checked_at}
+        self._reward_open = {}  # account id -> every open case, closest first
         self.farm_workers = {}  # account id -> StreamWorker watching for reward cases
         self._farm_urls = {}
         self._farm_starting = set()
@@ -158,6 +159,7 @@ class WinUIBackend:
                     for idx, item in enumerate(self.config.items)
                     if not item.get("claimed")
                 ] + self._farm_rows(),
+                "reward_cases": self._reward_case_rows(),
                 "settings": {
                     "mute": self.config.mute,
                     "hide_player": self.config.hide_player,
@@ -365,8 +367,9 @@ class WinUIBackend:
 
     def start_queue(self, _payload=None):
         with self._lock:
-            if self.queue_running or self.workers or self.farm_workers:
-                return self.stop_queue()
+            if self.queue_running:
+                # Already running (for example started automatically): never toggle it off here.
+                return {"ok": True, **self.state()}
             self.queue_running = True
             self._farm_paused.clear()
             self.queue_current_idx = None
@@ -1417,6 +1420,18 @@ class WinUIBackend:
                     }
                 else:
                     self._reward_closest.pop(account_id, None)
+                ordered = sorted(open_cases, key=lambda c: reward_challenge_remaining(c) or 0)
+                self._reward_open[account_id] = [
+                    {
+                        "name": reward_challenge_title(c),
+                        "progress": (c.get("condition") or {}).get("progress") or 0,
+                        "threshold": (c.get("condition") or {}).get("threshold") or 0,
+                        "ends_at": ((c.get("active_period") or {}).get("ends_at")) or "",
+                        "resets_at": ((c.get("window") or {}).get("ends_at")) or "",
+                        "checked_at": now,
+                    }
+                    for c in ordered
+                ]
             summary = ", ".join(
                 f"{reward_challenge_title(c)} {int(reward_challenge_remaining(c) or 0)} min left" for c in open_cases
             ) or "all claimed"
@@ -1739,7 +1754,41 @@ class WinUIBackend:
                 "live": bool(self._live_flags.get(f"farm:{account_id}")),
                 "is_reward_case": True,
                 "is_manual_link": False,
+                "cases": self._reward_case_rows({account_id}),
             })
+        return rows
+
+    def _reward_case_rows(self, account_ids=None):
+        """Open reward cases with estimated progress (caller holds the lock).
+
+        Progress grows from the last check while the account is watching something.
+        """
+        now = time.monotonic()
+        watching = set(self.farm_workers)
+        for worker_item_id in self.workers:
+            idx = self._find_item_index(worker_item_id)
+            if idx is not None:
+                watching.add(self.config.items[idx].get("account_id") or self.config.default_account_id)
+        rows = []
+        for account_id, cases in self._reward_open.items():
+            if account_ids is not None and account_id not in account_ids:
+                continue
+            for case in cases:
+                threshold = int(case.get("threshold") or 0) * 60
+                watched = int(case.get("progress") or 0) * 60
+                if account_id in watching:
+                    watched += int(max(0, now - case.get("checked_at", now)))
+                if threshold:
+                    watched = min(watched, threshold)
+                rows.append({
+                    "account_id": account_id,
+                    "account": self._account_name(account_id),
+                    "name": case.get("name") or "Reward case",
+                    "watched_seconds": watched,
+                    "target_seconds": threshold,
+                    "ends_at": case.get("ends_at") or "",
+                    "resets_at": case.get("resets_at") or "",
+                })
         return rows
 
     def _notify_login_needed(self, account_id):

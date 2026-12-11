@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.UI;
@@ -39,7 +40,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Drop
     {
         get => _drop;
-        set => SetField(ref _drop, value);
+        set { if (SetField(ref _drop, value)) OnPropertyChanged(nameof(CardSubtitle)); }
     }
 
     public string Creator
@@ -127,7 +128,30 @@ public sealed class DropItem : INotifyPropertyChanged
 
     public bool HasTarget => TargetSeconds > 0;
 
-    public Visibility TargetVisibility => HasTarget ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Every open reward case for this stream's account (reward case rows only).</summary>
+    public ObservableCollection<RewardCaseProgress> Cases { get; } = [];
+
+    public bool ShowCases => IsRewardCase && Cases.Count > 0;
+    public Visibility CasesVisibility => ShowCases ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SingleVisibility => ShowCases ? Visibility.Collapsed : Visibility.Visible;
+
+    public string CardSubtitle => ShowCases
+        ? $"{Cases.Count} open reward case{(Cases.Count == 1 ? "" : "s")} · {Account}"
+        : Drop;
+
+    /// <summary>Purple used for reward cases, in the current theme.</summary>
+    public static Brush CaseBrush => DarkTheme ? _caseDark ??= Solid(0xAF, 0xA9, 0xEC) : _caseLight ??= Solid(0x53, 0x4A, 0xB7);
+
+    public void CasesChanged()
+    {
+        OnPropertyChanged(nameof(CardSubtitle));
+        OnPropertyChanged(nameof(ShowCases));
+        OnPropertyChanged(nameof(CasesVisibility));
+        OnPropertyChanged(nameof(SingleVisibility));
+        OnPropertyChanged(nameof(TargetVisibility));
+    }
+
+    public Visibility TargetVisibility => HasTarget && !ShowCases ? Visibility.Visible : Visibility.Collapsed;
 
     public double ProgressPercent => HasTarget ? Math.Clamp(WatchedSeconds * 100.0 / TargetSeconds, 0, 100) : 0;
 
@@ -148,7 +172,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public string PillText => IsRewardCase ? "Reward case" : IsLive ? "LIVE" : "Starting";
 
     public Brush AccentBrush => IsRewardCase
-        ? DarkTheme ? _caseDark ??= Solid(0xAF, 0xA9, 0xEC) : _caseLight ??= Solid(0x53, 0x4A, 0xB7)
+        ? CaseBrush
         : DarkTheme ? _dropDark ??= Solid(0x6C, 0xCB, 0x5F) : _dropLight ??= Solid(0x0F, 0x7B, 0x0F);
 
     public void RefreshTheme() => OnPropertyChanged(nameof(AccentBrush));

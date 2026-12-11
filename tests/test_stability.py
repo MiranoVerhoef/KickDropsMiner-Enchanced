@@ -16,7 +16,8 @@ class FakeConfig(SimpleNamespace):
                          parallel_accounts=False, notifications=True, auto_start=False,
                          auto_claim_rewards=True, farm_reward_cases=True, farm_channel="",
                          chromedriver_path="", extension_path="", hide_player=False, mute=True,
-                         mini_player=False, force_160p=True, stream_quality="160")
+                         mini_player=False, force_160p=True, stream_quality="160", close_to_tray=True,
+                         dark_mode=True, theme_mode="dark", language="en")
 
     def save(self):
         self.saves += 1
@@ -46,6 +47,7 @@ def make_backend(items):
     backend._started_at = time.monotonic() - 3600
     backend._reward_pending = {}
     backend._reward_closest = {}
+    backend._reward_open = {}
     backend.farm_workers = {}
     backend._farm_urls = {}
     backend._farm_starting = set()
@@ -604,3 +606,38 @@ class GeneralDropTests(unittest.TestCase):
             backend._refresh_general_channels("i1")
         fetch.assert_called_with(1552, limit=12)
         self.assertEqual(1552, backend.config.items[0]["required_category_id"])
+
+
+class OpenRewardCaseTests(unittest.TestCase):
+    def test_every_open_case_is_listed_closest_first(self):
+        backend = make_backend([])
+        backend.config.accounts = [{"id": "a1", "name": "Main"}]
+        challenges = [
+            {"id": "w", "name": "Weekly Reward", "status": "in_progress", "recurrence": "weekly",
+             "condition": {"progress": 34, "threshold": 600}},
+            {"id": "x", "name": "Christmas Reward Case", "status": "in_progress", "recurrence": "daily",
+             "condition": {"progress": 30, "threshold": 180},
+             "active_period": {"ends_at": "2026-12-26T00:00:00Z"}, "window": {"ends_at": "2026-12-12T00:00:00Z"}},
+            {"id": "d", "name": "Daily Reward", "status": "in_progress", "recurrence": "daily",
+             "condition": {"progress": 30, "threshold": 60}},
+        ]
+        result = {"ok": True, "claimed": [], "rewards": [], "opened": [], "challenges": challenges}
+        with patch.object(service_module, "claim_reward_cases", return_value=result):
+            backend._check_reward_cases("a1")
+        rows = backend._reward_case_rows()
+        self.assertEqual(["Daily Reward", "Christmas Reward Case", "Weekly Reward"], [r["name"] for r in rows])
+        self.assertEqual((1800, 10800), (rows[1]["watched_seconds"], rows[1]["target_seconds"]))
+        self.assertEqual("2026-12-26T00:00:00Z", rows[1]["ends_at"])
+        self.assertEqual("Main", rows[0]["account"])
+        self.assertEqual(3, len(backend.state()["reward_cases"]))
+        self.assertEqual([], backend._reward_case_rows({"other"}))
+
+
+class StartQueueTests(unittest.TestCase):
+    def test_start_does_not_stop_a_running_queue(self):
+        backend = make_backend([])
+        backend.queue_running = True
+        backend.farm_workers = {"a1": object()}
+        backend.stop_queue = lambda *_: self.fail("start_queue must not stop the queue")
+        backend.state = lambda *_: {"queue_running": backend.queue_running}
+        self.assertTrue(backend.start_queue()["queue_running"])
