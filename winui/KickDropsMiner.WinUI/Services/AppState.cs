@@ -23,6 +23,11 @@ public sealed class AppState : INotifyPropertyChanged
     public bool ShowWaiting { get => _showWaiting; private set => SetField(ref _showWaiting, value); }
     private const int MaxLogEntries = 2000;
 
+    /// <summary>Reward cases still being filled, for every account.</summary>
+    public ObservableCollection<RewardCaseProgress> RewardCases { get; } = [];
+    private bool _hasRewardCases;
+    public bool HasRewardCases { get => _hasRewardCases; private set => SetField(ref _hasRewardCases, value); }
+
     /// <summary>Opened reward cases, newest first.</summary>
     public ObservableCollection<RewardEntry> RewardHistory { get; } = [];
     private string _casesOpened = "0";
@@ -229,6 +234,12 @@ public sealed class AppState : INotifyPropertyChanged
         {
             SyncDrops(items);
         }
+
+        if (root.TryGetProperty("reward_cases", out var rewardCases) && rewardCases.ValueKind == JsonValueKind.Array)
+        {
+            RewardCaseProgress.Sync(RewardCases, rewardCases);
+            HasRewardCases = RewardCases.Count > 0;
+        }
     }
 
     // Progress arrives every second. Updating rows in place (instead of Clear + Add)
@@ -291,6 +302,12 @@ public sealed class AppState : INotifyPropertyChanged
             drop.IsManualLink = ReadBool(data, "is_manual_link");
             drop.IsLive = ReadBool(data, "live");
             drop.IsRewardCase = ReadBool(data, "is_reward_case");
+            var hadCases = drop.Cases.Count;
+            RewardCaseProgress.Sync(drop.Cases, data.TryGetProperty("cases", out var cases) ? cases : default);
+            if (hadCases != drop.Cases.Count)
+            {
+                drop.CasesChanged();
+            }
         }
 
         SyncActiveStreams();
