@@ -150,6 +150,9 @@ public sealed partial class MainWindow : Window
                 case "drops":
                     NavFrame.Navigate(typeof(AboutPage));
                     break;
+                case "rewards":
+                    NavFrame.Navigate(typeof(RewardsPage));
+                    break;
                 case "logging":
                     NavFrame.Content = new LoggingPage();
                     break;

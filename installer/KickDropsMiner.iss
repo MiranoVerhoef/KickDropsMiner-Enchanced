@@ -1,6 +1,6 @@
 #define MyAppName "Kick Drop Miner"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.2"
+  #define MyAppVersion "2.4.0"
 #endif
 #define MyAppPublisher "MiranoVerhoef"
 #define MyAppExeName "KickDropsMiner.WinUI.exe"

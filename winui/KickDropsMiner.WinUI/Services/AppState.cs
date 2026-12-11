@@ -23,6 +23,63 @@ public sealed class AppState : INotifyPropertyChanged
     public bool ShowWaiting { get => _showWaiting; private set => SetField(ref _showWaiting, value); }
     private const int MaxLogEntries = 2000;
 
+    /// <summary>Opened reward cases, newest first.</summary>
+    public ObservableCollection<RewardEntry> RewardHistory { get; } = [];
+    private string _casesOpened = "0";
+    private string _newItems = "0";
+    private string _duplicates = "0";
+    private string _bestRarity = "-";
+    private bool _hasRewards;
+    public string CasesOpened { get => _casesOpened; private set => SetField(ref _casesOpened, value); }
+    public string NewItems { get => _newItems; private set => SetField(ref _newItems, value); }
+    public string Duplicates { get => _duplicates; private set => SetField(ref _duplicates, value); }
+    public string BestRarity { get => _bestRarity; private set => SetField(ref _bestRarity, value); }
+    public bool HasRewards { get => _hasRewards; private set { if (SetField(ref _hasRewards, value)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NoRewards))); } }
+    public bool NoRewards => !HasRewards;
+
+    public async Task LoadRewardHistoryAsync()
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("reward_history");
+        if (result.HasValue && result.Value.TryGetProperty("history", out var history))
+        {
+            ApplyRewardHistory(history);
+        }
+    }
+
+    private void ApplyRewardHistory(JsonElement history)
+    {
+        if (history.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+        RewardHistory.Clear();
+        foreach (var entry in history.EnumerateArray())
+        {
+            DateTimeOffset.TryParse(ReadString(entry, "claimed_at"), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var claimedAt);
+            RewardHistory.Add(new RewardEntry
+            {
+                Item = ReadString(entry, "item"),
+                Case = ReadString(entry, "case"),
+                Rarity = ReadString(entry, "rarity").ToLowerInvariant(),
+                Type = ReadString(entry, "type"),
+                Image = ReadString(entry, "image"),
+                Duplicate = ReadBool(entry, "duplicate"),
+                WatchMinutes = ReadInt(entry, "watch_minutes"),
+                Account = ReadString(entry, "account"),
+                ClaimedAt = claimedAt,
+            });
+        }
+        var duplicates = RewardHistory.Where(r => r.Duplicate).ToList();
+        var minutes = duplicates.Sum(r => r.WatchMinutes);
+        CasesOpened = RewardHistory.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        NewItems = (RewardHistory.Count - duplicates.Count).ToString(System.Globalization.CultureInfo.CurrentCulture);
+        Duplicates = minutes > 0 ? $"{duplicates.Count} · +{minutes} min" : duplicates.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        var best = RewardHistory.Where(r => !r.Duplicate).OrderByDescending(r => RewardEntry.RarityRank(r.Rarity)).FirstOrDefault();
+        BestRarity = best is null ? "-" : best.RarityText;
+        HasRewards = RewardHistory.Count > 0;
+    }
+
     private bool _queueRunning;
     private bool _mute = true;
     private bool _hidePlayer;
@@ -101,6 +158,10 @@ public sealed class AppState : INotifyPropertyChanged
                 if (typeValue == "log" && eventElement.TryGetProperty("log", out var log))
                 {
                     AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"));
+                }
+                else if (typeValue == "reward_history" && eventElement.TryGetProperty("history", out var history))
+                {
+                    ApplyRewardHistory(history);
                 }
                 else if (typeValue == "notify")
                 {

@@ -351,6 +351,11 @@ def fetch_drop_campaigns():
                     "game": category.get("name", "Unknown Game"),
                     "game_slug": category.get("slug", ""),
                     "game_image": category.get("image_url", ""),
+                    "category": {
+                        "id": category.get("id"),
+                        "name": category.get("name", ""),
+                        "slug": category.get("slug", ""),
+                    },
                     "status": campaign.get("status", "unknown"),
                     "starts_at": campaign.get("starts_at"),
                     "ends_at": campaign.get("ends_at"),
@@ -699,6 +704,11 @@ def fetch_drops_campaigns_and_progress(account_id=None):
                     "game": category.get("name", "Unknown Game"),
                     "game_slug": category.get("slug", ""),
                     "game_image": category.get("image_url", ""),
+                    "category": {
+                        "id": category.get("id"),
+                        "name": category.get("name", ""),
+                        "slug": category.get("slug", ""),
+                    },
                     "status": campaign.get("status", "unknown"),
                     "starts_at": campaign.get("starts_at"),
                     "ends_at": campaign.get("ends_at"),
@@ -816,7 +826,7 @@ def claim_reward_cases(account_id=None):
     {"ok": bool, "claimed": [titles], "challenges": [...], "error": str}.
     """
     driver = None
-    result = {"ok": False, "claimed": [], "challenges": [], "error": ""}
+    result = {"ok": False, "claimed": [], "rewards": [], "challenges": [], "error": ""}
     try:
         # Headless Chrome is refused by Kick's API; an off-screen window works.
         driver = make_chrome_driver(headless=False, visible_width=400, visible_height=300, temporary_profile=True)
@@ -842,13 +852,24 @@ def claim_reward_cases(account_id=None):
             if challenge.get("status") != "claimable":
                 continue
             claim_url = f"{GAMIFICATION_CHALLENGES_URL}/{urllib.parse.quote(str(challenge['id']), safe='')}/claim"
-            claim_status, _ = _api_fetch(driver, claim_url, "POST", token)
+            claim_status, claim_body = _api_fetch(driver, claim_url, "POST", token)
             if 200 <= claim_status < 300:
                 challenge["status"] = "claimed"
+                data = claim_body.get("data") if isinstance(claim_body, dict) else None
+                if isinstance(data, dict):
+                    challenge["winner"] = data.get("winner")
+                    challenge["consolation"] = data.get("consolation")
                 result["claimed"].append(reward_challenge_title(challenge))
+                result["rewards"].append(reward_prize(challenge))
             else:
                 debug_print(f"DEBUG: Claiming reward case {challenge.get('id')} returned {claim_status}")
         result["challenges"] = challenges
+        # Cases claimed earlier (on kick.com or before an update) still carry their prize.
+        result["opened"] = [
+            reward_prize(challenge)
+            for challenge in challenges
+            if challenge.get("status") == "claimed" and (challenge.get("winner") or challenge.get("consolation"))
+        ]
         result["ok"] = True
         return result
     except Exception as exc:
@@ -860,6 +881,101 @@ def claim_reward_cases(account_id=None):
                 driver.quit()
             except Exception:
                 pass
+
+
+_RARITIES = ("common", "uncommon", "rare", "epic", "legendary", "mythic")
+
+
+def _prize_from_card_url(url):
+    """Name and rarity from a card image such as .../GOAT_Legendary_card_<hash>.png."""
+    name = urllib.parse.unquote(str(url or "").rsplit("/", 1)[-1].split("?", 1)[0])
+    name = name.rsplit(".", 1)[0]
+    parts = [part for part in name.split("_") if part]
+    rarity = ""
+    for idx, part in enumerate(parts):
+        if part.lower() in _RARITIES:
+            rarity = part.lower()
+            parts = parts[:idx]
+            break
+    else:
+        parts = [part for part in parts if part.lower() != "card"][:1]
+    return " ".join(parts).strip(), rarity
+
+
+def reward_prize(challenge):
+    """What a claimed reward case gave: item, rarity, type, image, or a duplicate's watch time."""
+    winner = challenge.get("winner") if isinstance(challenge.get("winner"), dict) else {}
+    consolation = challenge.get("consolation") if isinstance(challenge.get("consolation"), dict) else {}
+    window = challenge.get("window") if isinstance(challenge.get("window"), dict) else {}
+    image = winner.get("card_url") or winner.get("thumbnail_url") or winner.get("image_url") or ""
+    url_name, url_rarity = _prize_from_card_url(image)
+    nested = next((winner.get(key) for key in ("emote", "badge", "item") if isinstance(winner.get(key), dict)), {})
+    name = winner.get("name") or winner.get("title") or nested.get("name") or url_name
+    rarity = str(winner.get("rarity") or nested.get("rarity") or url_rarity or "").lower()
+    kind = str(winner.get("type") or nested.get("type") or "").lower()
+    watch_time = winner.get("watch_time") if isinstance(winner.get("watch_time"), dict) else {}
+    duplicate = bool(consolation) and not winner
+    minutes = consolation.get("watch_time_minutes") or watch_time.get("watch_time_minutes") or 0
+    if not name and minutes:
+        name = f"+{int(minutes)} min watch time"
+    return {
+        "challenge_id": str(challenge.get("id") or ""),
+        "case": reward_challenge_title(challenge),
+        "recurrence": challenge.get("recurrence") or "",
+        "window_start": window.get("starts_at") or "",
+        "item": name or ("Duplicate" if duplicate else "Unknown item"),
+        "rarity": "" if duplicate else rarity,
+        "type": kind,
+        "image": image,
+        "duplicate": duplicate or (bool(consolation) and not image),
+        "watch_minutes": int(minutes or 0),
+    }
+
+
+def fetch_category_live_channels(category_id, limit=12):
+    """Live channels in a Kick category, most viewers first (non-mature first). Plain HTTP."""
+    if not category_id:
+        return []
+    api_url = (
+        f"https://web.kick.com/api/v1/livestreams?limit={int(limit)}&sort=viewer_count_desc"
+        f"&category_id={urllib.parse.quote(str(category_id), safe='')}"
+    )
+    try:
+        req = urllib.request.Request(api_url, headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+    except Exception as exc:
+        debug_print(f"DEBUG: Could not list live channels for category {category_id}: {exc}")
+        return []
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, dict):
+        data = data.get("livestreams") or []
+    safe, mature = [], []
+    for stream in data or []:
+        if not isinstance(stream, dict):
+            continue
+        slug = (stream.get("channel") or {}).get("slug")
+        if not slug:
+            continue
+        entry = {"url": f"https://kick.com/{slug}", "username": slug, "viewers": stream.get("viewer_count") or 0}
+        (mature if stream.get("is_mature") else safe).append(entry)
+    return safe + mature
+
+
+def resolve_category_id(slug):
+    """Kick's category id for a slug such as counter-strike-2. None when unknown."""
+    if not slug:
+        return None
+    try:
+        req = urllib.request.Request(
+            f"https://kick.com/api/v1/subcategories/{urllib.parse.quote(str(slug), safe='')}", headers=_LIVE_HEADERS
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+        return payload.get("id") if isinstance(payload, dict) else None
+    except Exception as exc:
+        debug_print(f"DEBUG: Could not resolve category {slug}: {exc}")
+        return None
 
 
 def fetch_top_live_channels(limit=12):
