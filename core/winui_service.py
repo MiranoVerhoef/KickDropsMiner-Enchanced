@@ -30,6 +30,7 @@ from core.api import (
     fetch_top_live_channels,
     fetch_category_live_channels,
     resolve_category_id,
+    readable_prize,
     normalize_channel_url,
 )
 from utils.helpers import (
@@ -1461,7 +1462,7 @@ class WinUIBackend:
                 with open(REWARD_HISTORY_FILE, "r", encoding="utf-8") as file:
                     data = json.load(file)
                 if isinstance(data, list):
-                    return [entry for entry in data if isinstance(entry, dict)][:REWARD_HISTORY_LIMIT]
+                    return [readable_prize(entry) for entry in data if isinstance(entry, dict)][:REWARD_HISTORY_LIMIT]
         except Exception as exc:
             debug_print(f"DEBUG: Could not read reward history: {exc}")
         return []

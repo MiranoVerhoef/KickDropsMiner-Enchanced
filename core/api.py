@@ -1,5 +1,6 @@
 """Kick API functions for fetching campaigns, progress, and streamer data"""
 import json
+import re
 import os
 import threading
 import time
@@ -903,6 +904,28 @@ def _prize_from_card_url(url):
     return " ".join(parts).strip(), rarity
 
 
+_ID_NAME = re.compile(r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,})$", re.I)
+
+
+def _prize_kind(url):
+    url = str(url or "").lower()
+    if "/emotes/" in url:
+        return "emote"
+    if "/badges/" in url:
+        return "badge"
+    return ""
+
+
+def readable_prize(entry):
+    """Give a prize whose name is only an id (Kick sends no names) a label like "Uncommon emote"."""
+    name = str(entry.get("item") or "")
+    if entry.get("duplicate") or (name and not _ID_NAME.match(name)):
+        return entry
+    kind = entry.get("type") or _prize_kind(entry.get("image")) or "item"
+    rarity = str(entry.get("rarity") or "").title()
+    return {**entry, "item": f"{rarity} {kind}".strip(), "type": ""}
+
+
 def reward_prize(challenge):
     """What a claimed reward case gave: item, rarity, type, image, or a duplicate's watch time."""
     winner = challenge.get("winner") if isinstance(challenge.get("winner"), dict) else {}
@@ -910,27 +933,30 @@ def reward_prize(challenge):
     window = challenge.get("window") if isinstance(challenge.get("window"), dict) else {}
     image = winner.get("card_url") or winner.get("thumbnail_url") or winner.get("image_url") or ""
     url_name, url_rarity = _prize_from_card_url(image)
+    if _ID_NAME.match(url_name or ""):
+        url_name = ""
     nested = next((winner.get(key) for key in ("emote", "badge", "item") if isinstance(winner.get(key), dict)), {})
     name = winner.get("name") or winner.get("title") or nested.get("name") or url_name
     rarity = str(winner.get("rarity") or nested.get("rarity") or url_rarity or "").lower()
-    kind = str(winner.get("type") or nested.get("type") or "").lower()
+    kind = str(winner.get("type") or nested.get("type") or "").lower() or _prize_kind(
+        f"{winner.get('card_url') or ''} {winner.get('thumbnail_url') or ''}")
     watch_time = winner.get("watch_time") if isinstance(winner.get("watch_time"), dict) else {}
     duplicate = bool(consolation) and not winner
     minutes = consolation.get("watch_time_minutes") or watch_time.get("watch_time_minutes") or 0
     if not name and minutes:
         name = f"+{int(minutes)} min watch time"
-    return {
+    return readable_prize({
         "challenge_id": str(challenge.get("id") or ""),
         "case": reward_challenge_title(challenge),
         "recurrence": challenge.get("recurrence") or "",
         "window_start": window.get("starts_at") or "",
-        "item": name or ("Duplicate" if duplicate else "Unknown item"),
+        "item": name or ("Duplicate" if duplicate else ""),
         "rarity": "" if duplicate else rarity,
         "type": kind,
         "image": image,
         "duplicate": duplicate or (bool(consolation) and not image),
         "watch_minutes": int(minutes or 0),
-    }
+    })
 
 
 def fetch_category_live_channels(category_id, limit=12):

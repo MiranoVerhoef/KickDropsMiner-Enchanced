@@ -659,3 +659,18 @@ class HiddenWindowTests(unittest.TestCase):
         worker = StreamWorker("https://kick.com/x", 0, hide_player=True, mini_player=False)
         self.assertTrue(worker.hidden_window)
         self.assertFalse(StreamWorker("https://kick.com/x", 0, hide_player=True, mini_player=True).hidden_window)
+
+
+class PrizeNameTests(unittest.TestCase):
+    def test_id_only_prizes_get_a_readable_label(self):
+        from core.api import reward_prize, readable_prize
+        emote = reward_prize({"id": "d", "winner": {"card_url": "https://ext.cdn.kick.com/chat/emotes/cards/a582899f-89f0-430f-94ed-a0ef591c5469.png",
+                                                    "rarity": "uncommon", "thumbnail_url": "https://files.kick.com/emotes/5748085/fullsize"}})
+        self.assertEqual("Uncommon emote", emote["item"])
+        case = reward_prize({"id": "x", "winner": {"card_url": "", "rarity": "rare",
+                                                   "thumbnail_url": "https://content.kick.com/public/rewards/thumbnails/01a258e3-4d30-75bd-aa76-d138995ffd5d.webp"}})
+        self.assertEqual("Rare item", case["item"])
+        self.assertTrue(case["image"].endswith(".webp"))
+        old = readable_prize({"item": "01a258e3-4d30-75bd-aa76-d138995ffd5d", "rarity": "uncommon", "type": "", "image": ""})
+        self.assertEqual("Uncommon item", old["item"])
+        self.assertEqual("GOAT", readable_prize({"item": "GOAT", "rarity": "legendary"})["item"])
