@@ -1,0 +1,12 @@
+.git
+.github
+winui
+installer
+docs
+tests
+dist
+build
+**/__pycache__
+**/*.pyc
+*.md
+!requirements.txt

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kick Drop Miner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2353FC18'/%3E%3Cpath d='M9 7h5v6h2V10h3V7h5v7h-3v4h3v7h-5v-3h-3v-3h-2v6H9z' fill='%23000'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside class="nav">
+    <div class="brand"><span class="logo">K</span> Kick Drop Miner</div>
+    <button class="nav-item active" data-page="main">Main menu</button>
+    <button class="nav-item" data-page="drops">Browse drops</button>
+    <button class="nav-item" data-page="rewards">Rewards</button>
+    <button class="nav-item" data-page="logs">Logging</button>
+    <button class="nav-item" data-page="accounts">Accounts</button>
+    <div class="nav-spacer"></div>
+    <button class="nav-item" data-page="settings">Settings</button>
+    <div class="conn" id="conn">Connecting…</div>
+  </aside>
+
+  <main>
+    <!-- Main menu -->
+    <section class="page" id="page-main">
+      <header class="page-head">
+        <div><h1>Main menu</h1><p class="muted">Drop queue, progress and active creator control.</p></div>
+        <div class="row"><button id="add-link-open">Add link</button><button id="sync">Sync progress</button></div>
+      </header>
+      <div class="toolbar">
+        <button class="primary" id="start">Start queue</button>
+        <button id="stop">Stop queue</button>
+        <button id="skip">Skip creator</button>
+        <span class="status muted" id="status">Ready</span>
+      </div>
+      <form class="card form-inline hidden" id="add-link">
+        <input name="url" placeholder="kick.com/channel or URL" required>
+        <input name="minutes" type="number" min="0" value="60" title="Minutes to watch (0 = until stopped)">
+        <select name="account_id" class="account-select"></select>
+        <button class="primary" type="submit">Add</button>
+        <button type="button" id="add-link-close">Cancel</button>
+      </form>
+      <div id="waiting" class="card waiting hidden"><span class="spinner"></span><span id="waiting-text"></span></div>
+      <h3 id="watching-title" class="hidden">Now watching</h3>
+      <div class="grid" id="watching"></div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
+          <tbody id="queue"></tbody>
+        </table>
+        <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
+      </div>
+    </section>
+
+    <!-- Browse drops -->
+    <section class="page hidden" id="page-drops">
+      <header class="page-head">
+        <div><h1>Browse drops</h1><p class="muted" id="drops-status">Kick drop campaigns.</p></div>
+        <div class="row"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
+      </header>
+      <div class="grid wide" id="campaigns"></div>
+    </section>
+
+    <!-- Rewards -->
+    <section class="page hidden" id="page-rewards">
+      <header class="page-head">
+        <div><h1>Rewards</h1><p class="muted">What your reward cases gave, newest first.</p></div>
+        <button id="rewards-refresh">Refresh</button>
+      </header>
+      <div class="stats">
+        <div class="card stat"><span class="muted">Cases opened</span><b id="st-opened">0</b></div>
+        <div class="card stat"><span class="muted">New items</span><b id="st-new">0</b></div>
+        <div class="card stat"><span class="muted">Duplicates</span><b id="st-dup">0</b></div>
+        <div class="card stat"><span class="muted">Best</span><b id="st-best">-</b></div>
+      </div>
+      <h3 id="cases-title" class="hidden">In progress</h3>
+      <div class="grid" id="cases"></div>
+      <h3>Opened</h3>
+      <div class="card table-card">
+        <table><tbody id="history"></tbody></table>
+        <p class="empty muted" id="history-empty">No reward cases opened yet. Cases are claimed automatically once they are ready.</p>
+      </div>
+    </section>
+
+    <!-- Logging -->
+    <section class="page hidden" id="page-logs">
+      <header class="page-head">
+        <div><h1>Logging</h1><p class="muted">Queue, creator switching and progress history since this page opened.</p></div>
+        <button id="logs-clear">Clear</button>
+      </header>
+      <div class="card logs" id="logs"></div>
+    </section>
+
+    <!-- Accounts -->
+    <section class="page hidden" id="page-accounts">
+      <header class="page-head">
+        <div><h1>Accounts</h1><p class="muted">Kick accounts used for watching.</p></div>
+        <button class="primary" id="login-start">Add account</button>
+      </header>
+      <div class="card login hidden" id="login">
+        <p><b>Sign in to Kick</b> in the browser inside the container, then press <b>Done</b>.</p>
+        <p class="muted" id="login-vnc-note"></p>
+        <div class="row">
+          <a class="button primary" id="login-vnc" target="_blank" rel="noopener">Open the container's browser</a>
+          <button id="login-finish">Done</button>
+          <button id="login-cancel">Cancel</button>
+        </div>
+      </div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>Account</th><th>Login</th><th></th></tr></thead>
+          <tbody id="accounts"></tbody>
+        </table>
+        <p class="empty muted" id="accounts-empty">No accounts yet. Add one to start watching.</p>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="page hidden" id="page-settings">
+      <header class="page-head"><div><h1>Settings</h1><p class="muted">Queue and player options.</p></div></header>
+      <div class="settings">
+        <div class="card">
+          <h3>Queue</h3>
+          <label class="switch"><input type="checkbox" data-setting="auto_start"><span>Auto-start queue</span></label>
+          <label class="switch"><input type="checkbox" data-setting="parallel_accounts"><span>Watch with every account at once</span></label>
+          <label class="switch"><input type="checkbox" data-setting="auto_claim_rewards"><span>Claim reward cases</span></label>
+          <label class="switch"><input type="checkbox" data-setting="farm_reward_cases"><span>Watch for reward cases when idle</span></label>
+          <label class="field">Channel for reward cases
+            <input id="farm-channel" placeholder="Top live stream"></label>
+          <button id="delete-finished">Delete finished drops</button>
+        </div>
+        <div class="card">
+          <h3>Player</h3>
+          <label class="switch"><input type="checkbox" data-setting="mute"><span>Mute</span></label>
+          <label class="field">Stream resolution
+            <select id="quality">
+              <option value="160">160p</option><option value="320">320p</option><option value="480">480p</option>
+              <option value="720">720p</option><option value="1080">1080p</option>
+            </select></label>
+          <p class="muted small">Chrome runs on the container's virtual screen, so there is no window to hide.</p>
+        </div>
+        <div class="card">
+          <h3>Notifications</h3>
+          <label class="switch"><input type="checkbox" data-setting="notifications"><span>Send notifications</span></label>
+          <p class="muted small">Shown in this page, and sent to the KDM_NOTIFY_URL webhook (ntfy or Discord) when the container has one.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>

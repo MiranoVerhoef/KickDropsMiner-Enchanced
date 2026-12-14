@@ -1,0 +1,15 @@
+services:
+  kickdropsminer:
+    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
+    container_name: kickdropsminer
+    restart: unless-stopped
+    shm_size: 1gb            # Chrome needs more shared memory than Docker's 64 MB default
+    ports:
+      - "8080:8080"          # web interface
+      - "6080:6080"          # browser viewer, only needed to sign in to Kick
+    environment:
+      KDM_WEB_PASSWORD: change-me     # protects the web interface and the browser viewer
+      TZ: Europe/Amsterdam
+      # KDM_NOTIFY_URL: https://ntfy.sh/your-topic   # or a Discord webhook URL
+    volumes:
+      - ./data:/data
