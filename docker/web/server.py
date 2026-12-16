@@ -17,6 +17,9 @@ import json
 import mimetypes
 import os
 import queue
+import secrets
+import select
+import socket
 import signal
 import sys
 import threading
@@ -37,9 +40,14 @@ PORT = int(os.environ.get("KDM_WEB_PORT", "8080"))
 USERNAME = os.environ.get("KDM_WEB_USER", "").strip() or "admin"
 PASSWORD = os.environ.get("KDM_WEB_PASSWORD", "")
 NOTIFY_URL = os.environ.get("KDM_NOTIFY_URL", "")
-VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port KDM_VNC_PORT
-# The host port mapped to the viewer (6080 inside the container), for the link.
-VNC_PORT = "".join(ch for ch in os.environ.get("KDM_VNC_PORT", "") if ch.isdigit()) or "6080"
+VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: the viewer at /vnc/ on this page's own address and port
+# The viewer (noVNC + websockify on 6080) only listens inside the container; this
+# server passes it through at /vnc/, behind the page's password, on whatever port is mapped.
+NOVNC_DIR = os.environ.get("KDM_NOVNC_DIR", "/opt/novnc")
+VNC_INTERNAL = ("127.0.0.1", 6080)
+# Some browsers do not send the page's password with a WebSocket; the viewer link
+# carries this random key instead (new on every start).
+VNC_TOKEN = secrets.token_urlsafe(24)
 VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 
 # Commands the web interface may run. "shutdown" stays with the container.
@@ -192,12 +200,21 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/healthz":  # for Docker's health check; reveals nothing
             return self._send_json(200, {"ok": BACKEND is not None})
+        if path == "/vnc/websockify":
+            token = dict(part.partition("=")[::2] for part in (urlparse(self.path).query or "").split("&")).get("token", "")
+            if not (self._authorized() or hmac.compare_digest(token.encode(), VNC_TOKEN.encode())):
+                return self._deny()
+            return self._vnc_socket()
         if not self._authorized():
             return self._deny()
+        if path.startswith("/vnc/"):
+            if not VNC_ENABLED:
+                return self._send_json(404, {"ok": False, "error": "The browser viewer is off (KDM_VNC=0)"})
+            return self._static(path[len("/vnc"):], NOVNC_DIR)
         if path == "/api/events":
             return self._events()
         if path == "/api/info":
-            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD),
+            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
                                           "version": os.environ.get("KDM_VERSION", "dev")})
         return self._static(path)
@@ -257,11 +274,40 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
         self.wfile.flush()
 
-    def _static(self, path):
+    def _vnc_socket(self):
+        """Pass the viewer's WebSocket through to websockify inside the container."""
+        if not VNC_ENABLED or self.headers.get("Upgrade", "").lower() != "websocket":
+            return self._send_json(400, {"ok": False, "error": "Not a viewer connection"})
+        try:
+            upstream = socket.create_connection(VNC_INTERNAL, timeout=5)
+        except OSError:
+            return self._send_json(502, {"ok": False, "error": "The browser viewer is not running"})
+        self.close_connection = True
+        try:
+            head = ["GET /websockify HTTP/1.1"] + [f"{key}: {value}" for key, value in self.headers.items()
+                                                  if key.lower() not in ("authorization", "cookie")]
+            upstream.sendall(("\r\n".join(head) + "\r\n\r\n").encode("latin-1"))
+            client = self.connection
+            client.settimeout(None)
+            upstream.settimeout(None)
+            while True:
+                readable, _, _ = select.select([client, upstream], [], [], 60)
+                for source in readable:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    (upstream if source is client else client).sendall(data)
+        except OSError:
+            pass
+        finally:
+            upstream.close()
+
+    def _static(self, path, root=None):
+        root = root or STATIC_DIR
         if path in ("", "/"):
             path = "/index.html"
-        full = os.path.abspath(os.path.join(STATIC_DIR, path.lstrip("/")))
-        if not full.startswith(STATIC_DIR + os.sep) or not os.path.isfile(full):
+        full = os.path.abspath(os.path.join(root, path.lstrip("/")))
+        if not full.startswith(os.path.abspath(root) + os.sep) or not os.path.isfile(full):
             return self._send_json(404, {"ok": False, "error": "Not found"})
         with open(full, "rb") as file:
             body = file.read()

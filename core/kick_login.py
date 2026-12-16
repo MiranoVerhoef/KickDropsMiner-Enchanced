@@ -19,10 +19,17 @@ PASSWORD_FIELD = "input[name='password']"
 SUBMIT_BUTTON = "button[data-testid='login-submit']"
 COOKIE_ACCEPT = "#onetrust-reject-all-handler, #onetrust-accept-btn-handler"
 
+# Kick's page has more than one [role=dialog]: a hidden privacy-choices panel comes
+# first. The sign-in dialog is the last one that is shown.
+ROOT = """
+const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+const dialogs = [...document.querySelectorAll("[role='dialog']")].filter(shown);
+const root = dialogs.reverse().find((d) => d.querySelector('input, button')) || document.body;
+"""
+
 # Inputs that take a one-time code: a single field, or one box per digit.
-CODE_FIELDS = """
-const visible = (e) => e.offsetParent !== null && !e.disabled && !e.readOnly;
-const root = document.querySelector("[role='dialog']") || document;
+CODE_FIELDS = ROOT + """
+const visible = (e) => shown(e) && !e.disabled && !e.readOnly;
 const inputs = [...root.querySelectorAll('input')].filter(visible)
   .filter((e) => !['emailOrUsername', 'password'].includes(e.name) && e.type !== 'hidden'
     && e.type !== 'checkbox' && e.type !== 'radio' && e.type !== 'search');
@@ -37,8 +44,7 @@ return asksCode && !passwordShown ? inputs : [];
 """
 
 # The sentence Kick shows above the code boxes, to repeat it in the web page.
-CODE_PROMPT = """
-const root = document.querySelector("[role='dialog']") || document.body;
+CODE_PROMPT = ROOT + """
 const lines = (root.innerText || '').split('\\n').map((t) => t.trim()).filter(Boolean);
 return lines.find((t) => /code|authenticator|2fa/i.test(t) && t.length < 160 && !/^verify 2fa code$/i.test(t)) || '';
 """
@@ -47,9 +53,8 @@ CAPTCHA = """
 return !![...document.querySelectorAll('iframe')].find((f) => /captcha|challenge|turnstile|kasada/i.test(f.src || f.title || ''));
 """
 
-MESSAGE = """
-const box = document.querySelector("[role='dialog']") || document.body;
-const alert = [...box.querySelectorAll("[role='alert'], [aria-live], .text-red-500, [class*='error'], [class*='destructive']")]
+MESSAGE = ROOT + """
+const alert = [...root.querySelectorAll("[role='alert'], [aria-live], .text-red-500, [class*='error'], [class*='destructive']")]
   .map((e) => (e.innerText || '').trim()).find((t) => t && t.length < 200);
 return alert || '';
 """

@@ -101,7 +101,6 @@ services:
     shm_size: 1gb
     ports:
       - "8080:8080"   # web interface
-      - "6080:6080"   # browser viewer, only for a captcha at sign-in
     environment:
       KDM_WEB_PASSWORD: change-me
       TZ: Europe/Amsterdam
@@ -118,7 +117,7 @@ Or with `docker run`:
 ```sh
 docker run -d --name kickdropsminer \
   --shm-size=1g \
-  -p 8080:8080 -p 6080:6080 \
+  -p 8080:8080 \
   -e KDM_WEB_PASSWORD=change-me \
   -v ./data:/data \
   ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
@@ -146,7 +145,6 @@ The Windows app is a WinUI 3 front end; the engine behind both versions is the s
 | `KDM_WEB_USER` | `admin` | User name for the web interface. |
 | `KDM_WEB_PASSWORD` | empty | Password for the web interface and the browser viewer. Set it. |
 | `KDM_NOTIFY_URL` | empty | ntfy topic URL or Discord webhook for notifications. |
-| `KDM_VNC_PORT` | `6080` | The host port you mapped to the browser viewer. |
 | `KDM_LOW_BANDWIDTH` | `1` | `0` lets you choose the stream resolution. |
 | `TZ` | UTC | Time zone for log times. |
 

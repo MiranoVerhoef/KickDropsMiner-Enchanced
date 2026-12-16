@@ -12,16 +12,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 if [ "${KDM_VNC:-1}" = "1" ]; then
-  if [ -n "$KDM_WEB_PASSWORD" ]; then
-    # VNC passwords are limited to 8 characters; longer ones are cut off.
-    x11vnc -storepasswd "$KDM_WEB_PASSWORD" /tmp/vncpass >/dev/null 2>&1
-    set -- -rfbauth /tmp/vncpass
-  else
-    set -- -nopw
-  fi
-  x11vnc -display :99 -forever -shared -localhost -rfbport 5900 -quiet "$@" >/tmp/x11vnc.log 2>&1 &
-  websockify --web /opt/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
-  set --
+  # Only reachable inside the container; the web server passes it through at /vnc/,
+  # behind KDM_WEB_PASSWORD, so it needs no password of its own.
+  x11vnc -display :99 -forever -shared -localhost -rfbport 5900 -quiet -nopw >/tmp/x11vnc.log 2>&1 &
+  websockify 127.0.0.1:6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 fi
 
 exec python /app/docker/web/server.py

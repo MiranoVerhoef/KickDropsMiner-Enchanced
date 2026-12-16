@@ -2,6 +2,8 @@
 <html><head><title>Fake Kick sign-in</title></head>
 <body>
 <!-- A stand-in for Kick's sign-in dialog and its six-box 2FA screen, for CI. -->
+<!-- Like Kick: a hidden privacy-choices dialog comes before the sign-in dialog. -->
+<div role="dialog" id="privacy" style="display:none"><p>Your Privacy Choices</p><input type="checkbox" name="switch"></div>
 <button data-testid="login" onclick="document.getElementById('dlg').hidden = false">Log In</button>
 <div role="dialog" id="dlg" hidden>
   <form id="password-step" onsubmit="event.preventDefault(); askCode();">
