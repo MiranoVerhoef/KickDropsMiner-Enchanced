@@ -34,9 +34,12 @@ from core.winui_service import WinUIBackend  # noqa: E402
 
 HOST = os.environ.get("KDM_WEB_HOST", "0.0.0.0")
 PORT = int(os.environ.get("KDM_WEB_PORT", "8080"))
+USERNAME = os.environ.get("KDM_WEB_USER", "").strip() or "admin"
 PASSWORD = os.environ.get("KDM_WEB_PASSWORD", "")
 NOTIFY_URL = os.environ.get("KDM_NOTIFY_URL", "")
-VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port 6080
+VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port KDM_VNC_PORT
+# The host port mapped to the viewer (6080 inside the container), for the link.
+VNC_PORT = "".join(ch for ch in os.environ.get("KDM_VNC_PORT", "") if ch.isdigit()) or "6080"
 VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 
 # Commands the web interface may run. "shutdown" stays with the container.
@@ -44,10 +47,27 @@ ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
     "add_campaigns", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
+    "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
 }
-# Settings that point the backend at files on disk are not changeable from the web.
-BLOCKED_SETTINGS = {"chromedriver_path", "extension_path"}
+# Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
+LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
+# The player window always sits off the virtual screen, so the sign-in viewer
+# shows only the login browser; resolution is fixed while LOW_BANDWIDTH is on.
+# Settings that point the backend at files on disk are not changeable from the web either.
+BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_player"} | (
+    {"stream_quality", "force_160p"} if LOW_BANDWIDTH else set())
+
+
+def apply_container_settings(backend):
+    """Settings the container always uses, whatever config.json says."""
+    config = backend.config
+    config.hide_player = True
+    config.mini_player = False
+    if LOW_BANDWIDTH:
+        config.stream_quality = "160"
+        config.force_160p = True
+    config.save()
 STATE_EVENT_INTERVAL = 1.0  # seconds between state pushes per client
 
 
@@ -144,10 +164,12 @@ class Handler(BaseHTTPRequestHandler):
         if not header.startswith("Basic "):
             return False
         try:
-            _user, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+            user, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
         except Exception:
             return False
-        return hmac.compare_digest(given.encode("utf-8"), PASSWORD.encode("utf-8"))
+        user_ok = hmac.compare_digest(user.encode("utf-8"), USERNAME.encode("utf-8"))
+        password_ok = hmac.compare_digest(given.encode("utf-8"), PASSWORD.encode("utf-8"))
+        return user_ok and password_ok
 
     def _deny(self):
         self.send_response(401)
@@ -175,7 +197,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/events":
             return self._events()
         if path == "/api/info":
-            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "password": bool(PASSWORD)})
+            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD),
+                                          "low_bandwidth": LOW_BANDWIDTH})
         return self._static(path)
 
     def do_POST(self):
@@ -275,6 +298,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     BACKEND = WinUIBackend(HUB.publish)
+    apply_container_settings(BACKEND)
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

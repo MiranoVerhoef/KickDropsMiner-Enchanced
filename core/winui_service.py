@@ -21,6 +21,7 @@ from core import (
     fetch_drops_campaigns_and_progress,
     fetch_drops_progress,
 )
+from core import kick_login
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
 from core.api import (
     kick_live_status_by_api,
@@ -126,6 +127,8 @@ class WinUIBackend:
             "remove_account": self.remove_account,
             "rename_account": self.rename_account,
             "start_login": self.start_login,
+            "login_password": self.login_password,
+            "login_code": self.login_code,
             "finish_login": self.finish_login,
             "cancel_login": self.cancel_login,
             "update_settings": self.update_settings,
@@ -311,7 +314,9 @@ class WinUIBackend:
             if not self._add_or_update_campaign(campaign, account_id):
                 return {"ok": False, "error": "Campaign has no stream channels or category"}
             self._log(f"Added drop: {campaign.get('name', 'Unknown campaign')}", campaign.get("name", ""), "")
-            return {"ok": True, **self.state()}
+            state = {"ok": True, **self.state()}
+        self._sync_after_add()
+        return state
 
     def add_campaigns(self, payload):
         campaigns = payload.get("campaigns")
@@ -340,7 +345,10 @@ class WinUIBackend:
 
             if added:
                 self._log(f"Added {added} drop(s) as a series", "Drops", "")
-            return {"ok": True, "added": added, "skipped": skipped, **self.state()}
+            state = {"ok": True, "added": added, "skipped": skipped, **self.state()}
+        if added:
+            self._sync_after_add()
+        return state
 
     def remove(self, payload):
         item_id = payload.get("item_id")
@@ -544,6 +552,41 @@ class WinUIBackend:
                     driver.quit()
                 except Exception:
                     pass
+
+    def login_password(self, payload):
+        """Sign in by filling Kick's form with the given user name or email and password."""
+        login_id = payload.get("login_id")
+        driver = self._login_drivers.get(login_id)
+        if driver is None:
+            return {"ok": False, "error": "No login session is active"}
+        user = str(payload.get("user") or "").strip()
+        password = str(payload.get("password") or "")
+        if not user or not password:
+            return {"ok": False, "error": "Enter your Kick email or user name and password."}
+        try:
+            result = kick_login.submit_password(driver, user, password)
+        except Exception as exc:
+            result = {"step": "viewer", "message": f"Kick's sign-in form could not be filled in ({type(exc).__name__})."}
+        return self._login_step(login_id, payload, result)
+
+    def login_code(self, payload):
+        """Enter the one-time code Kick sent during a login_password sign-in."""
+        login_id = payload.get("login_id")
+        driver = self._login_drivers.get(login_id)
+        if driver is None:
+            return {"ok": False, "error": "No login session is active"}
+        try:
+            result = kick_login.submit_code(driver, payload.get("code") or "")
+        except Exception as exc:
+            result = {"step": "viewer", "message": f"The code could not be entered ({type(exc).__name__})."}
+        return self._login_step(login_id, payload, result)
+
+    def _login_step(self, login_id, payload, result):
+        if result.get("step") == "done":
+            finished = self.finish_login({"login_id": login_id, "account_id": payload.get("account_id"),
+                                          "account_name": payload.get("account_name")})
+            return {**finished, "step": "done" if finished.get("ok") else "name"}
+        return {"ok": True, "login_id": login_id, **result}
 
     def cancel_login(self, payload):
         login_id = payload.get("login_id") or payload.get("account_id")
@@ -1200,14 +1243,14 @@ class WinUIBackend:
     def _sync_claimed(self, campaign_id, account_id):
         driver = None
         try:
-            claim_result = claim_available_drops(account_id=account_id, headless=True)
+            claim_result = claim_available_drops(account_id=account_id, headless=False)
             clicked_claims = int(claim_result.get("claimed", 0) or 0)
             claim_driver = claim_result.get("driver")
             if claim_driver:
                 claim_driver.quit()
             match = None
             for attempt in range(4):
-                result = fetch_drops_progress(account_id=account_id, headless=True)
+                result = fetch_drops_progress(account_id=account_id, headless=False)
                 driver = result.get("driver")
                 progress_data = result.get("progress", [])
                 match = next((c for c in progress_data if isinstance(c, dict) and c.get("id") == campaign_id), None)
@@ -1827,7 +1870,7 @@ class WinUIBackend:
 
         def run():
             try:
-                result = claim_available_drops(account_id=account_id, headless=True)
+                result = claim_available_drops(account_id=account_id, headless=False)
                 driver = result.get("driver")
                 if driver:
                     try:
@@ -1856,7 +1899,7 @@ class WinUIBackend:
         except Exception as exc:
             debug_print(f"DEBUG: Startup progress sync failed: {exc}")
 
-    def _sync_all_drop_progress(self, manual=False):
+    def _sync_all_drop_progress(self, manual=False, reason="startup"):
         with self._lock:
             items = [
                 item
@@ -1873,13 +1916,15 @@ class WinUIBackend:
         total_updated = 0
         if manual:
             self._log("Manual drop progress check started", "Drops", "")
+        elif reason == "added":
+            self._log("Reading progress from Kick for the added drop", "Drops", "")
         else:
             self._log("Startup drop progress sync started", "Drops", "")
 
         for account_id in account_ids:
             driver = None
             try:
-                result = fetch_drops_progress(account_id=account_id, headless=True)
+                result = fetch_drops_progress(account_id=account_id, headless=False)
                 driver = result.get("driver")
                 progress_data = [p for p in result.get("progress", []) if isinstance(p, dict)]
                 progress_by_id = {p.get("id"): p for p in progress_data if p.get("id")}
@@ -2240,10 +2285,26 @@ class WinUIBackend:
             self.config.save()
             return True
         extra = {key: values.pop(key) for key in ("is_general_drop", "category_slug")}
+        # Start from the progress Kick already reports instead of 0.
+        target = int(values.get("minutes") or 0) * 60
+        known = max(0, int(values.get("progress_units") or 0)) * 60
+        if target:
+            known = min(known, target)
+        if known:
+            extra.update(cumulative_time=known, watched_seconds=known)
         self.config.add(**values)
         self.config.items[-1].update(extra)
         self.config.save()
         return True
+
+    def _sync_after_add(self):
+        """Read the real progress from Kick for drops that were just added."""
+        def run():
+            try:
+                self._sync_all_drop_progress(manual=False, reason="added")
+            except Exception as exc:
+                debug_print(f"DEBUG: Progress sync after adding failed: {exc}")
+        threading.Thread(target=run, daemon=True).start()
 
     def _campaign_channel_payload(self, campaign):
         return [

@@ -8,6 +8,7 @@ services:
       - "8080:8080"          # web interface
       - "6080:6080"          # browser viewer, only needed to sign in to Kick
     environment:
+      KDM_WEB_USER: admin            # user name for the web interface
       KDM_WEB_PASSWORD: change-me     # protects the web interface and the browser viewer
       TZ: Europe/Amsterdam
       # KDM_NOTIFY_URL: https://ntfy.sh/your-topic   # or a Discord webhook URL
