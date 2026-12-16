@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="KickDropsMiner_WinUI.Pages.AboutPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -33,35 +33,47 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="UpcomingTemplate">
-            <Grid Padding="12,8" ColumnSpacing="14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.2*" />
-                    <ColumnDefinition Width="1.1*" />
-                    <ColumnDefinition Width="2.4*" />
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="96" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Border Width="36" Height="36" CornerRadius="5" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                        <Image Source="{Binding GameImage}" Stretch="UniformToFill" />
-                    </Border>
-                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Game}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <ItemsControl ItemsSource="{Binding RewardList}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsText}" />
-                </StackPanel>
-                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Time}" />
-                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" />
-            </Grid>
+            <StackPanel Padding="0,6">
+                <Grid Padding="12,6" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Border Width="36" Height="36" CornerRadius="5" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                            <Image Source="{Binding GameImage}" Stretch="UniformToFill" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="{Binding Game}" />
+                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Button Grid.Column="1" VerticalAlignment="Center" Click="AddUpcomingGroup_Click" Content="{Binding AddText}"
+                            Style="{ThemeResource AccentButtonStyle}" Tag="{Binding}" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Padding="12,6" ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="1.1*" />
+                                    <ColumnDefinition Width="2.4*" />
+                                    <ColumnDefinition Width="120" />
+                                    <ColumnDefinition Width="96" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Margin="46,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Game}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsText}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Time}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </DataTemplate>
     </Page.Resources>
 

@@ -31,6 +31,7 @@ class StreamWorker(threading.Thread):
         stream_quality="160",
         offline_fresh_checks_to_switch=2,
         required_category_id=None,
+        campaign_id=None,
         cumulative_time_callback=None,
         account_id=None,
         profile_dir=None,
@@ -55,6 +56,12 @@ class StreamWorker(threading.Thread):
         self.ended_because_offline = False
         self.ended_because_wrong_category = False
         self.required_category_id = required_category_id
+        # Ask Kick every few minutes whether this stream still earns the drop.
+        self.campaign_id = campaign_id
+        self.ended_because_not_counting = False
+        self._last_counts_check = 0.0
+        self._counts_check_interval = 300
+        self._not_counting_checks = 0
         self.cumulative_time_callback = cumulative_time_callback
         self.account_id = account_id
         self._offline_fresh_checks = 0
@@ -186,6 +193,10 @@ class StreamWorker(threading.Thread):
                             self.ended_because_wrong_category = True
                             break
                 
+                if self.campaign_id and live and self._stream_stopped_counting():
+                    self.ended_because_not_counting = True
+                    break
+
                 self._record_playback_interval(tick_seconds, live, player_active)
                 if time.time() - last_report >= 1:
                     last_report = time.time()
@@ -349,11 +360,37 @@ class StreamWorker(threading.Thread):
         except Exception:
             pass
     
+    def _stream_stopped_counting(self):
+        """True after Kick said twice in a row (minutes apart) that this stream does not earn the drop."""
+        now = time.time()
+        if now - self._last_counts_check < self._counts_check_interval:
+            return False
+        self._last_counts_check = now
+        try:
+            from .api import stream_counts_for_campaign
+            counts = stream_counts_for_campaign(self.url, self.campaign_id, self.account_id)
+        except Exception:
+            counts = None
+        if counts is False:
+            self._not_counting_checks += 1
+            # Check again soon to confirm before switching.
+            self._last_counts_check = now - self._counts_check_interval + 60
+        elif counts is True:
+            self._not_counting_checks = 0
+        return self._not_counting_checks >= 2
+
     def get_streamer_category_id(self):
         """Get the current category ID of the streamer's livestream"""
         if not self.driver:
             return None
         
+        try:
+            from .api import kick_channel_category_id  # direct API first; the page is the fallback
+            category_id = kick_channel_category_id(self.url)
+            if category_id is not None:
+                return category_id
+        except Exception:
+            pass
         try:
             username = _kick_username_from_url(self.url)
             if not username:
@@ -391,7 +428,17 @@ class StreamWorker(threading.Thread):
         if now - self._last_live_check < self._live_check_interval:
             return self._last_live_value
         try:
-            # Kick is frequently protected (403 from Python). Prefer checking from inside the browser.
+            # Kick's API directly first (shared 20 s cache with the queue); the page is the fallback.
+            from .api import kick_live_status_by_api
+            direct = kick_live_status_by_api(self.url)
+            if direct is not None:
+                self._last_live_value = direct
+                self._last_live_source = "api"
+                self._last_live_check = now
+                return direct
+        except Exception:
+            pass
+        try:
             username = _kick_username_from_url(self.url)
             if username:
                 try:

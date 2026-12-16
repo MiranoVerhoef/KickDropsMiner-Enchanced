@@ -38,6 +38,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY core ./core
 COPY utils ./utils
 COPY docker ./docker
+
+# Shown in the web interface; the workflow passes the app version.
+ARG KDM_VERSION=dev
+ENV KDM_VERSION=${KDM_VERSION}
 RUN chmod +x docker/entrypoint.sh
 
 VOLUME /data

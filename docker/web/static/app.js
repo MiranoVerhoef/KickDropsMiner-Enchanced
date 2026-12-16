@@ -84,6 +84,7 @@ function applyState(next) {
   renderAccounts();
   renderSettings();
   renderCases();
+  renderProfiles();
 }
 
 function accountOptions(select) {
@@ -242,6 +243,62 @@ function campaignCard(c) {
       }, queued ? "In queue" : kind === "soon" ? "Add for later" : "Add")));
 }
 
+// Upcoming drops per game: a header with "Add all <game>", then one card per reward.
+function upcomingRewardCards(c) {
+  const rewards = Array.isArray(c.raw?.rewards) && c.raw.rewards.length
+    ? c.raw.rewards.map((r) => ({ name: r.name || c.name, minutes: r.required_units || c.minutes, image: r.image_url }))
+    : String(c.rewards || c.name).split(", ").filter(Boolean).map((name) => ({ name, minutes: c.minutes }));
+  return rewards.map((r) => {
+    const image = imageUrl(r.image || c.game_image);
+    return h("div", { class: "card campaign soon" },
+      h("div", { class: "campaign-top" },
+        image ? h("img", { src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+        h("div", {},
+          h("b", {}, c.game || c.name),
+          h("div", {}, r.name),
+          h("div", { class: "meta" }, `${r.minutes} min · ${c.channels || "any stream in the category"}`),
+          h("div", { class: "meta" }, c.name))));
+  });
+}
+
+const startsLabel = (when) => (!isNaN(new Date(when))
+  ? new Date(when).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  : "soon");
+
+function upcomingGameGroups(list) {
+  const games = new Map();
+  for (const c of list) {
+    const key = c.game || c.name;
+    if (!games.has(key)) games.set(key, []);
+    games.get(key).push(c);
+  }
+  const groups = [];
+  let total = 0;
+  for (const [game, items] of games) {
+    const cards = items.flatMap(upcomingRewardCards);
+    total += cards.length;
+    const queued = items.every((c) => (state.items || []).some((i) => i.drop && c.name && i.drop.startsWith(c.name)));
+    const names = [...new Set(items.map((c) => c.name))].join(", ");
+    groups.push(h("div", { class: "game-group" },
+      h("div", { class: "game-group-head" },
+        h("div", {},
+          h("b", {}, game),
+          h("div", { class: "meta" }, `${cards.length} reward${cards.length === 1 ? "" : "s"} · ${names} · starts ${startsLabel(items[0].starts_at)}`)),
+        h("button", {
+          class: "primary", disabled: queued,
+          onclick: async (event) => {
+            event.target.disabled = true;
+            const account = $("drops-account").value || null;
+            const result = await command("add_campaigns", { campaigns: items.map((c) => c.raw || c), account_id: account });
+            if (result.ok) toast("Added", `All ${game} drops — farming starts when the drop begins`);
+            else event.target.disabled = false;
+          },
+        }, queued ? "In queue" : `Add all ${game}`)),
+      h("div", { class: "grid wide" }, ...cards)));
+  }
+  return { groups, total };
+}
+
 const openGroups = new Set();  // which collapsed groups the user opened
 
 function renderCampaigns() {
@@ -254,13 +311,21 @@ function renderCampaigns() {
   const nodes = [];
   for (const [key, title, list, collapsible] of groups) {
     if (!list.length) continue;
-    const grid = h("div", { class: "grid wide" }, ...list.map(campaignCard));
+    let grid, count;
+    if (key === "upcoming") {
+      const { groups, total } = upcomingGameGroups(list);
+      grid = h("div", { class: "game-groups" }, ...groups);
+      count = total;
+    } else {
+      grid = h("div", { class: "grid wide" }, ...list.map(campaignCard));
+      count = list.length;
+    }
     if (!collapsible) {
-      nodes.push(h("h2", { class: "group-title" }, `${title} (${list.length})`), grid);
+      nodes.push(h("h2", { class: "group-title" }, `${title} (${count})`), grid);
       continue;
     }
     const details = h("details", { class: `group ${key}` },
-      h("summary", { class: "group-title" }, `${title} (${list.length})`,
+      h("summary", { class: "group-title" }, `${title} (${count})`,
         key === "upcoming" ? h("span", { class: "muted small" }, " · add one now; it starts when the drop begins") : null),
       grid);
     details.open = openGroups.has(key);
@@ -280,6 +345,26 @@ async function loadHistory() {
   if (result.history) { rewardHistory = result.history; renderHistory(); }
 }
 $("rewards-refresh").onclick = () => { loadHistory(); command("state"); };
+
+$("accounts-check").onclick = async () => {
+  $("accounts-check").disabled = true;
+  const result = await command("check_accounts");
+  $("accounts-check").disabled = false;
+  if (result.ok) toast("Logins checked", (state.accounts || []).map((a) => `${a.name}: ${a.login_status === "ok" ? "works" : a.login_status === "expired" ? "sign in again" : "unknown"}`).join(", ") || "No accounts.");
+};
+
+// Kick watch streak and level per account, read from Kick's API.
+function renderProfiles() {
+  const accounts = (state.accounts || []).filter((a) => a.level != null || a.streak != null);
+  $("profiles").replaceChildren(...accounts.map((a) => h("div", { class: "card profile" },
+    a.level_badge ? h("img", { src: a.level_badge, alt: "", referrerpolicy: "no-referrer" }) : null,
+    h("div", { class: "profile-main" },
+      h("b", {}, a.name || a.id),
+      a.level != null ? h("div", { class: "meta" }, `Level ${a.level}`) : null,
+      a.level_progress != null ? h("div", { class: "bar", title: `${Math.round(a.level_progress * 100)}% to level ${a.level + 1}` },
+        h("span", { style: `width:${Math.round(a.level_progress * 100)}%` })) : null),
+    a.streak != null ? h("div", { class: "streak" }, h("b", {}, String(a.streak)), h("span", { class: "muted small" }, "day streak")) : null)));
+}
 
 function renderCases() {
   const cases = state.reward_cases || [];
@@ -339,7 +424,10 @@ function renderAccounts() {
   $("accounts-empty").classList.toggle("hidden", accounts.length > 0);
   $("accounts").replaceChildren(...accounts.map((a) => h("tr", {},
     h("td", {}, h("b", {}, a.name || a.id)),
-    h("td", {}, h("span", { class: "badge" }, a.cookies_valid ? "Signed in" : "Sign in again")),
+    h("td", {}, a.login_status === "expired"
+      ? h("span", { class: "badge expired" }, "Login expired · sign in again")
+      : h("span", { class: `badge ${a.login_status === "ok" ? "active" : ""}` },
+        a.login_status === "ok" ? "Signed in · checked with Kick" : a.cookies_valid ? "Signed in" : "Sign in again")),
     h("td", { style: "text-align:right" },
       h("button", { class: "link", onclick: () => startLogin(a.id) }, "Sign in again"),
       h("button", { class: "link", onclick: () => { const name = prompt("New name", a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
@@ -349,6 +437,7 @@ function renderAccounts() {
 let info = { vnc: true, vnc_url: "", vnc_port: "6080" };
 fetch("api/info").then((r) => r.json()).then((data) => {
   info = data;
+  $("nav-version").textContent = info.version ? (info.version.startsWith("dev") ? info.version : `v${info.version}`) : "";
   $("quality").disabled = !!info.low_bandwidth;
   $("quality-note").textContent = info.low_bandwidth
     ? "Fixed at 160p, the lowest bandwidth. Set KDM_LOW_BANDWIDTH=0 on the container to choose."

@@ -91,6 +91,30 @@ Your data lives in `%LOCALAPPDATA%\KickDropsMiner`.
 </td>
 <td valign="top">
 
+With Docker Compose ([`docker-compose.yml`](docker/docker-compose.yml)):
+
+```yaml
+services:
+  kickdropsminer:
+    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
+    restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - "8080:8080"   # web interface
+      - "6080:6080"   # browser viewer, only for a captcha at sign-in
+    environment:
+      KDM_WEB_PASSWORD: change-me
+      TZ: Europe/Amsterdam
+    volumes:
+      - ./data:/data
+```
+
+```sh
+docker compose up -d
+```
+
+Or with `docker run`:
+
 ```sh
 docker run -d --name kickdropsminer \
   --shm-size=1g \
@@ -100,7 +124,7 @@ docker run -d --name kickdropsminer \
   ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
 ```
 
-Open `http://<server>:8080` and sign in as `admin`. Works on any x86-64 server or NAS, including Unraid. Compose file and all options: [docker/README.md](docker/README.md).
+Open `http://<server>:8080` and sign in as `admin`. Works on any x86-64 server or NAS, including Unraid. All options: [docker/README.md](docker/README.md).
 
 </td>
 </tr>

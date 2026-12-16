@@ -374,6 +374,13 @@ public sealed class AppState : INotifyPropertyChanged
 
             existing.Name = ReadString(data, "name");
             existing.CookiesValid = ReadBool(data, "cookies_valid");
+            existing.LoginStatus = ReadString(data, "login_status") is { Length: > 0 } login ? login : "unknown";
+            existing.Streak = ReadNullableInt(data, "streak");
+            existing.Level = ReadNullableInt(data, "level");
+            existing.LevelProgress = data.TryGetProperty("level_progress", out var progress) && progress.ValueKind == JsonValueKind.Number
+                ? progress.GetDouble()
+                : null;
+            existing.LevelBadge = ReadString(data, "level_badge");
         }
     }
 
@@ -590,6 +597,11 @@ public sealed class AppState : INotifyPropertyChanged
         return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? ""
             : "";
+    }
+
+    private static int? ReadNullableInt(JsonElement element, string property)
+    {
+        return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : null;
     }
 
     private static int ReadInt(JsonElement element, string property)

@@ -45,7 +45,7 @@ VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 # Commands the web interface may run. "shutdown" stays with the container.
 ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
-    "add_campaigns", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
+    "add_campaigns", "check_accounts", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
@@ -198,7 +198,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/api/info":
             return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD),
-                                          "low_bandwidth": LOW_BANDWIDTH})
+                                          "low_bandwidth": LOW_BANDWIDTH,
+                                          "version": os.environ.get("KDM_VERSION", "dev")})
         return self._static(path)
 
     def do_POST(self):

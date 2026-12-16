@@ -6,6 +6,7 @@ import threading
 import time
 from core.hidden_window import hide_window
 from concurrent.futures import ThreadPoolExecutor
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -65,6 +66,56 @@ def kick_live_status_by_api(url: str, use_cache=True):
     with _LIVE_CACHE_LOCK:
         _LIVE_CACHE[key] = (now, status)
     return status
+
+
+def kick_channel_info(url):
+    """Kick's channel record (id, livestream, ...) through its API, or None."""
+    username = _kick_username_from_url(url)
+    if not username:
+        return None
+    try:
+        request = urllib.request.Request(f"https://kick.com/api/v2/channels/{username}", headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = json.load(response)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _live_category_id(channel):
+    livestream = channel.get("livestream") if isinstance(channel, dict) else None
+    if livestream and livestream.get("is_live"):
+        categories = livestream.get("categories") or []
+        if categories and isinstance(categories[0], dict):
+            return categories[0].get("id")
+    return None
+
+
+def kick_channel_category_id(url):
+    """Category id of a channel's current livestream through Kick's API; None when offline or unknown."""
+    return _live_category_id(kick_channel_info(url))
+
+
+def stream_counts_for_campaign(url, campaign_id, account_id=None):
+    """Ask Kick whether watching this live stream now earns progress for the campaign.
+
+    True or False when Kick says so; None when it cannot be told (offline, network,
+    no login), so callers keep watching rather than switch on a guess.
+    """
+    if not campaign_id:
+        return None
+    channel = kick_channel_info(url)
+    category_id = _live_category_id(channel)
+    if not channel or not channel.get("id") or category_id is None:
+        return None
+    query = urllib.parse.urlencode({"channel_id": channel["id"], "category_id": category_id})
+    status, payload = kick_api_request(f"{KICK_API}/drops/campaigns/livestream?{query}", account_id=account_id, auth=True)
+    if status == 401:
+        status, payload = kick_api_request(f"{KICK_API}/drops/campaigns/livestream?{query}")
+    campaigns = _api_data_list(status, payload)
+    if campaigns is None:
+        return None
+    return any(isinstance(c, dict) and str(c.get("id")) == str(campaign_id) for c in campaigns)
 
 
 def kick_live_statuses(urls, max_workers=8):
@@ -278,13 +329,133 @@ def _load_cookies_to_driver(driver, account_id=None):
         time.sleep(1)
 
 
+KICK_API = "https://web.kick.com/api/v1"
+DROPS_CAMPAIGNS_URL = f"{KICK_API}/drops/campaigns"
+DROPS_PROGRESS_URL = f"{KICK_API}/drops/progress"
+
+
+def _account_cookies(account_id=None):
+    """The saved Kick cookies of an account (list of dicts), or []."""
+    path = cookie_file_for_account("kick.com", account_id)
+    if not os.path.exists(path):
+        path = cookie_file_for_domain("kick.com")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            cookies = json.load(f)
+        return cookies if isinstance(cookies, list) else []
+    except Exception:
+        return []
+
+
+def _account_session(account_id=None):
+    """(session token, Cookie header) from an account's saved Kick login."""
+    cookies = [c for c in _account_cookies(account_id) if isinstance(c, dict) and c.get("name")]
+    now = time.time()
+    cookies = [c for c in cookies if not c.get("expiry") or c["expiry"] > now]
+    token = next((c.get("value") or "" for c in cookies if c["name"] == "session_token"), "")
+    jar = "; ".join(f"{c['name']}={c.get('value', '')}" for c in cookies if "kick.com" in str(c.get("domain") or "kick.com"))
+    return urllib.parse.unquote(token), jar
+
+
+def kick_api_request(url, method="GET", account_id=None, auth=False, body=None, timeout=15):
+    """Call Kick's web API directly, without Chrome.
+
+    Returns (status, parsed JSON or None). Status 0 means a network error,
+    401 without a request means the account has no saved login.
+    """
+    headers = {**_LIVE_HEADERS, "Accept": "application/json", "Origin": "https://kick.com"}
+    if auth:
+        token, jar = _account_session(account_id)
+        if not token:
+            return 401, None
+        headers["Authorization"] = f"Bearer {token}"
+        if jar:
+            headers["Cookie"] = jar
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method != "GET":
+        data = b""
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        status, raw = exc.code, exc.read() if exc.fp else b""
+    except Exception as exc:
+        debug_print(f"DEBUG: Kick API {method} {url} failed: {exc}")
+        return 0, None
+    try:
+        return status, json.loads(raw.decode("utf-8")) if raw else None
+    except ValueError:
+        return status, None  # e.g. a Cloudflare page instead of JSON
+
+
+def _api_data_list(status, payload):
+    """The 'data' list of a successful API answer, or None when the call did not work."""
+    if status != 200 or not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    return data if isinstance(data, list) else None
+
+
+def _campaigns_from_response(response):
+    """Turn Kick's drops/campaigns answer into the app's campaign dicts."""
+    campaigns = []
+    data = response.get("data", []) if isinstance(response, dict) else []
+    if not isinstance(data, list):
+        return campaigns
+    for campaign in data:
+        if not isinstance(campaign, dict):
+            continue
+        category = campaign.get("category") or {}
+        campaign_info = {
+            "id": campaign.get("id"),
+            "name": campaign.get("name", "Unknown Campaign"),
+            "game": category.get("name", "Unknown Game"),
+            "game_slug": category.get("slug", ""),
+            "game_image": category.get("image_url", ""),
+            "category": {
+                "id": category.get("id"),
+                "name": category.get("name", ""),
+                "slug": category.get("slug", ""),
+            },
+            "status": campaign.get("status", "unknown"),
+            "starts_at": campaign.get("starts_at"),
+            "ends_at": campaign.get("ends_at"),
+            "rewards": campaign.get("rewards", []),
+            "channels": [],
+        }
+        for channel in campaign.get("channels") or []:
+            if isinstance(channel, dict) and channel.get("slug"):
+                slug = channel["slug"]
+                user = channel.get("user") or {}
+                campaign_info["channels"].append({
+                    "slug": slug,
+                    "username": user.get("username") or slug,
+                    "url": f"https://kick.com/{slug}",
+                    "profile_picture": user.get("profile_picture", ""),
+                })
+        # Category-wide drops have no channels; keep the ones that run or are coming.
+        if campaign_info["channels"] or str(campaign.get("status") or "").lower() in ("active", "upcoming"):
+            campaigns.append(campaign_info)
+    return campaigns
+
+
 def fetch_drop_campaigns():
     """Fetches active drop campaigns from the Kick API.
      Uses undetected_chromedriver to bypass Cloudflare and handle compression.
     """
+    status, payload = kick_api_request(DROPS_CAMPAIGNS_URL)
+    if _api_data_list(status, payload) is not None:
+        campaigns = _campaigns_from_response(payload)
+        print(f"Fetched {len(campaigns)} campaigns from Kick's API")
+        return {"campaigns": campaigns, "driver": None}
+    print(f"Kick's API answered {status}; loading drops through Chrome instead")
     driver = None
     try:
-        api_url = "https://web.kick.com/api/v1/drops/campaigns"
+        api_url = DROPS_CAMPAIGNS_URL
 
         print(f"Fetching drops...")
 
@@ -339,52 +510,7 @@ def fetch_drop_campaigns():
         print(f"Successfully fetched campaign data!")
         print(f"We have found {len(response.get('data', []))} campaigns")
 
-        # Return data AND driver (to load images)
-        campaigns = []
-        data = response.get("data", [])
-
-        if isinstance(data, list):
-            for campaign in data:
-                # Extract relevant information
-                category = campaign.get("category", {})
-                campaign_info = {
-                    "id": campaign.get("id"),
-                    "name": campaign.get("name", "Unknown Campaign"),
-                    "game": category.get("name", "Unknown Game"),
-                    "game_slug": category.get("slug", ""),
-                    "game_image": category.get("image_url", ""),
-                    "category": {
-                        "id": category.get("id"),
-                        "name": category.get("name", ""),
-                        "slug": category.get("slug", ""),
-                    },
-                    "status": campaign.get("status", "unknown"),
-                    "starts_at": campaign.get("starts_at"),
-                    "ends_at": campaign.get("ends_at"),
-                    "rewards": campaign.get("rewards", []),
-                    "channels": [],
-                }
-
-                # Get participating channels
-                channels = campaign.get("channels", [])
-                for channel in channels:
-                    if isinstance(channel, dict):
-                        slug = channel.get("slug")
-                        user = channel.get("user", {})
-                        username = user.get("username") or slug
-                        if slug:
-                            campaign_info["channels"].append(
-                                {
-                                    "slug": slug,
-                                    "username": username,
-                                    "url": f"https://kick.com/{slug}",
-                                    "profile_picture": user.get("profile_picture", ""),
-                                }
-                            )
-
-                # Only add campaigns with at least one channel
-                if campaign_info["channels"] or str(campaign.get("status") or "").lower() in ("active", "upcoming"):
-                    campaigns.append(campaign_info)
+        campaigns = _campaigns_from_response(response)
 
         # Retourne les campagnes ET le driver
         return {"campaigns": campaigns, "driver": driver}
@@ -406,12 +532,22 @@ def fetch_drops_progress(driver=None, account_id=None, headless=False):
     Uses undetected_chromedriver and requires authentication via session_token cookie.
     If driver is provided, reuses it instead of creating a new one.
     """
+    status, payload = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
+    progress = _api_data_list(status, payload)
+    if progress is not None:
+        debug_print(f"DEBUG: Read progress of {len(progress)} campaign(s) from Kick's API")
+        return {"progress": progress, "driver": None}
+    if status == 401 and driver is None:
+        print("Drop progress: no saved Kick login for this account")
+        return {"progress": [], "driver": None}
+    print(f"Kick's API answered {status}; reading progress through Chrome instead")
+
     use_existing_driver = driver is not None
     if not use_existing_driver:
         driver = None
     
     try:
-        api_url = "https://web.kick.com/api/v1/drops/progress"
+        api_url = DROPS_PROGRESS_URL
         
         if not use_existing_driver:
             print("Fetching drops progress...")
@@ -506,8 +642,62 @@ def fetch_drops_progress(driver=None, account_id=None, headless=False):
         return {"progress": [], "driver": None}
 
 
+DROPS_CLAIM_URL = f"{KICK_API}/drops/claim"
+
+
+def claimable_rewards(progress):
+    """Rewards of one campaign's progress entry that are finished but not claimed."""
+    if not isinstance(progress, dict):
+        return []
+    units = progress.get("progress_units")
+    ready = []
+    for reward in progress.get("rewards", []) or []:
+        if not isinstance(reward, dict) or reward.get("claimed"):
+            continue
+        value = reward.get("progress")
+        required = reward.get("required_units")
+        if (isinstance(value, (int, float)) and value >= 1) or (
+            isinstance(units, (int, float)) and isinstance(required, (int, float)) and 0 < required <= units
+        ):
+            ready.append(reward)
+    return ready
+
+
+def _claim_drops_direct(account_id=None):
+    """Claim finished drop rewards through Kick's API, the call Kick's own page makes.
+
+    Returns (claimed, failed); claimed is None when progress could not be read.
+    """
+    status, payload = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
+    progress = _api_data_list(status, payload)
+    if progress is None:
+        return None, 0
+    claimed = failed = 0
+    for campaign in progress:
+        for reward in claimable_rewards(campaign):
+            if not reward.get("id") or not campaign.get("id"):
+                continue
+            claim_status, _ = kick_api_request(
+                DROPS_CLAIM_URL, "POST", account_id=account_id, auth=True,
+                body={"reward_id": reward["id"], "campaign_id": campaign["id"]},
+            )
+            if 200 <= claim_status < 300:
+                claimed += 1
+                print(f"Claimed '{reward.get('name') or reward['id']}' from {campaign.get('name') or 'a drop'}")
+            else:
+                failed += 1
+                print(f"Kick's API answered {claim_status} to claiming {reward.get('name') or reward['id']}")
+    return claimed, failed
+
+
 def claim_available_drops(driver=None, account_id=None, headless=False):
-    """Click available claim buttons on the Kick drops inventory page."""
+    """Claim finished drop rewards: Kick's API first, the inventory page's buttons if that fails."""
+    direct_claimed = 0
+    if driver is None:
+        done, failed = _claim_drops_direct(account_id)
+        if done is not None and not failed:
+            return {"claimed": done, "driver": None}
+        direct_claimed = done or 0
     use_existing_driver = driver is not None
     clicked = 0
     if not use_existing_driver:
@@ -596,7 +786,7 @@ def claim_available_drops(driver=None, account_id=None, headless=False):
                     break
                 time.sleep(1)
 
-        return {"claimed": clicked, "driver": driver if not use_existing_driver else None}
+        return {"claimed": clicked + direct_claimed, "driver": driver if not use_existing_driver else None}
     except Exception as e:
         print(f"Error claiming drops: {e}")
         import traceback
@@ -606,11 +796,20 @@ def claim_available_drops(driver=None, account_id=None, headless=False):
                 driver.quit()
             except Exception:
                 pass
-        return {"claimed": clicked, "driver": None}
+        return {"claimed": clicked + direct_claimed, "driver": None}
 
 
 def fetch_drops_campaigns_and_progress(account_id=None):
-    """Fetches both campaigns and progress data using a single Chrome driver instance"""
+    """Fetch campaigns and the account's progress: Kick's API first, one Chrome window if that fails."""
+    status, payload = kick_api_request(DROPS_CAMPAIGNS_URL)
+    if _api_data_list(status, payload) is not None:
+        campaigns = _campaigns_from_response(payload)
+        progress = []
+        if account_id or _account_cookies(None):
+            progress = fetch_drops_progress(account_id=account_id).get("progress", [])
+        print(f"Fetched {len(campaigns)} campaigns and progress of {len(progress)} from Kick's API")
+        return {"campaigns": campaigns, "progress": progress, "driver": None}
+    print(f"Kick's API answered {status}; loading drops through Chrome instead")
     driver = None
     try:
         campaigns_api_url = "https://web.kick.com/api/v1/drops/campaigns"
@@ -693,50 +892,8 @@ def fetch_drops_campaigns_and_progress(account_id=None):
             progress_text = '{"data": []}'
         
         # Parse campaigns JSON
-        campaigns_response = json.loads(campaigns_text)
-        campaigns = []
-        data = campaigns_response.get("data", [])
-        
-        if isinstance(data, list):
-            for campaign in data:
-                category = campaign.get("category", {})
-                campaign_info = {
-                    "id": campaign.get("id"),
-                    "name": campaign.get("name", "Unknown Campaign"),
-                    "game": category.get("name", "Unknown Game"),
-                    "game_slug": category.get("slug", ""),
-                    "game_image": category.get("image_url", ""),
-                    "category": {
-                        "id": category.get("id"),
-                        "name": category.get("name", ""),
-                        "slug": category.get("slug", ""),
-                    },
-                    "status": campaign.get("status", "unknown"),
-                    "starts_at": campaign.get("starts_at"),
-                    "ends_at": campaign.get("ends_at"),
-                    "rewards": campaign.get("rewards", []),
-                    "channels": [],
-                }
-                
-                channels = campaign.get("channels", [])
-                for channel in channels:
-                    if isinstance(channel, dict):
-                        slug = channel.get("slug")
-                        user = channel.get("user", {})
-                        username = user.get("username") or slug
-                        if slug:
-                            campaign_info["channels"].append(
-                                {
-                                    "slug": slug,
-                                    "username": username,
-                                    "url": f"https://kick.com/{slug}",
-                                    "profile_picture": user.get("profile_picture", ""),
-                                }
-                            )
-                
-                if campaign_info["channels"] or str(campaign.get("status") or "").lower() in ("active", "upcoming"):
-                    campaigns.append(campaign_info)
-        
+        campaigns = _campaigns_from_response(json.loads(campaigns_text))
+
         print(f"Successfully fetched {len(campaigns)} campaigns")
         
         # Parse progress JSON
@@ -821,12 +978,92 @@ def reward_challenge_remaining(challenge):
         return None
 
 
+def check_kick_login(account_id=None):
+    """Is the account's saved Kick login still accepted? True, False, or None when unknown."""
+    if not _account_session(account_id)[0]:
+        return False
+    status, payload = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
+    if status == 200:
+        return True
+    # Kick answers a dead login with JSON "Forbidden"; a Cloudflare block is an HTML page.
+    if status in (401, 403) and isinstance(payload, dict):
+        return False
+    return None
+
+
+def fetch_kick_profile(account_id=None):
+    """The account's watch streak and level from Kick's API (keys are None when unknown)."""
+    profile = {"streak": None, "level": None, "level_progress": None, "level_badge": ""}
+    status, payload = kick_api_request(f"{KICK_API}/gamification/streak", account_id=account_id, auth=True)
+    data = payload.get("data") if status == 200 and isinstance(payload, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("current_streak"), int):
+        profile["streak"] = data["current_streak"]
+    status, payload = kick_api_request(f"{KICK_API}/gamification/user/level", account_id=account_id, auth=True)
+    data = payload.get("data") if status == 200 and isinstance(payload, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("level"), int):
+        profile["level"] = data["level"]
+        done, left = data.get("progress_xp"), data.get("xp_to_next_level")
+        if isinstance(done, (int, float)) and isinstance(left, (int, float)) and done + left > 0:
+            profile["level_progress"] = round(done / (done + left), 3)
+        badge = data.get("badge") if isinstance(data.get("badge"), dict) else {}
+        profile["level_badge"] = badge.get("image_url") or ""
+    return profile
+
+
+def _finish_reward_result(result, challenges):
+    result["challenges"] = challenges
+    # Cases claimed earlier (on kick.com or before an update) still carry their prize.
+    result["opened"] = [
+        reward_prize(challenge)
+        for challenge in challenges
+        if challenge.get("status") == "claimed" and (challenge.get("winner") or challenge.get("consolation"))
+    ]
+    result["ok"] = True
+    return result
+
+
+def _claim_challenge(challenge, status, body, result):
+    if 200 <= status < 300:
+        challenge["status"] = "claimed"
+        data = body.get("data") if isinstance(body, dict) else None
+        if isinstance(data, dict):
+            challenge["winner"] = data.get("winner")
+            challenge["consolation"] = data.get("consolation")
+        result["claimed"].append(reward_challenge_title(challenge))
+        result["rewards"].append(reward_prize(challenge))
+    else:
+        debug_print(f"DEBUG: Claiming reward case {challenge.get('id')} returned {status}")
+
+
+def _claim_reward_cases_direct(account_id=None):
+    """Reward cases through Kick's API. None when the API refuses, so Chrome can try."""
+    result = {"ok": False, "claimed": [], "rewards": [], "challenges": [], "error": ""}
+    status, payload = kick_api_request(GAMIFICATION_CHALLENGES_URL, account_id=account_id, auth=True)
+    if status == 401 and not _account_session(account_id)[0]:
+        result["error"] = "not signed in"
+        return result
+    if status != 200 or payload is None:
+        return None
+    challenges = parse_reward_challenges(payload)
+    for challenge in challenges:
+        if challenge.get("status") != "claimable":
+            continue
+        claim_url = f"{GAMIFICATION_CHALLENGES_URL}/{urllib.parse.quote(str(challenge['id']), safe='')}/claim"
+        claim_status, claim_body = kick_api_request(claim_url, "POST", account_id=account_id, auth=True)
+        _claim_challenge(challenge, claim_status, claim_body, result)
+    return _finish_reward_result(result, challenges)
+
+
 def claim_reward_cases(account_id=None):
     """Claim every claimable reward case for an account.
 
-    Uses a throwaway Chrome profile with the account's cookies. Returns
+    Uses Kick's API with the saved login, or a throwaway Chrome window if the API refuses. Returns
     {"ok": bool, "claimed": [titles], "challenges": [...], "error": str}.
     """
+    direct = _claim_reward_cases_direct(account_id)
+    if direct is not None:
+        return direct
+    debug_print("DEBUG: Kick's API refused the reward cases request; using Chrome instead")
     driver = None
     result = {"ok": False, "claimed": [], "rewards": [], "challenges": [], "error": ""}
     try:
@@ -855,25 +1092,8 @@ def claim_reward_cases(account_id=None):
                 continue
             claim_url = f"{GAMIFICATION_CHALLENGES_URL}/{urllib.parse.quote(str(challenge['id']), safe='')}/claim"
             claim_status, claim_body = _api_fetch(driver, claim_url, "POST", token)
-            if 200 <= claim_status < 300:
-                challenge["status"] = "claimed"
-                data = claim_body.get("data") if isinstance(claim_body, dict) else None
-                if isinstance(data, dict):
-                    challenge["winner"] = data.get("winner")
-                    challenge["consolation"] = data.get("consolation")
-                result["claimed"].append(reward_challenge_title(challenge))
-                result["rewards"].append(reward_prize(challenge))
-            else:
-                debug_print(f"DEBUG: Claiming reward case {challenge.get('id')} returned {claim_status}")
-        result["challenges"] = challenges
-        # Cases claimed earlier (on kick.com or before an update) still carry their prize.
-        result["opened"] = [
-            reward_prize(challenge)
-            for challenge in challenges
-            if challenge.get("status") == "claimed" and (challenge.get("winner") or challenge.get("consolation"))
-        ]
-        result["ok"] = True
-        return result
+            _claim_challenge(challenge, claim_status, claim_body, result)
+        return _finish_reward_result(result, challenges)
     except Exception as exc:
         result["error"] = str(exc)
         return result
