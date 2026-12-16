@@ -24,6 +24,7 @@ from core import (
 from core import kick_login
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
 from core.api import (
+    claimable_rewards,
     kick_live_status_by_api,
     claim_reward_cases,
     reward_challenge_remaining,
@@ -1848,19 +1849,7 @@ class WinUIBackend:
 
     def _has_claimable_reward(self, progress):
         """True when Kick reports a finished reward that is not claimed yet."""
-        if not isinstance(progress, dict):
-            return False
-        units = progress.get("progress_units")
-        for reward in progress.get("rewards", []) or []:
-            if not isinstance(reward, dict) or reward.get("claimed"):
-                continue
-            value = reward.get("progress")
-            if isinstance(value, (int, float)) and value >= 1:
-                return True
-            required = reward.get("required_units")
-            if isinstance(units, (int, float)) and isinstance(required, (int, float)) and required > 0 and units >= required:
-                return True
-        return False
+        return bool(claimable_rewards(progress))
 
     def _start_claim(self, campaign_id, account_id):
         """Claim finished rewards in the background (throwaway Chrome profile)."""

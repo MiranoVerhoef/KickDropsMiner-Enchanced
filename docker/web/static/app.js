@@ -349,6 +349,7 @@ function renderAccounts() {
 let info = { vnc: true, vnc_url: "", vnc_port: "6080" };
 fetch("api/info").then((r) => r.json()).then((data) => {
   info = data;
+  $("nav-version").textContent = info.version ? (info.version.startsWith("dev") ? info.version : `v${info.version}`) : "";
   $("quality").disabled = !!info.low_bandwidth;
   $("quality-note").textContent = info.low_bandwidth
     ? "Fixed at 160p, the lowest bandwidth. Set KDM_LOW_BANDWIDTH=0 on the container to choose."

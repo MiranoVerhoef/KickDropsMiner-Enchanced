@@ -198,7 +198,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/api/info":
             return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD),
-                                          "low_bandwidth": LOW_BANDWIDTH})
+                                          "low_bandwidth": LOW_BANDWIDTH,
+                                          "version": os.environ.get("KDM_VERSION", "dev")})
         return self._static(path)
 
     def do_POST(self):

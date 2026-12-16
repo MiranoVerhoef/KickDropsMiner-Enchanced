@@ -34,6 +34,15 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: App version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj | head -1)
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then version="$version-edge"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "App version: $version"
+
       - name: Build image
         uses: docker/build-push-action@v6
         with:
@@ -41,6 +50,7 @@ jobs:
           file: docker/Dockerfile
           load: true
           tags: kdm:test
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -56,6 +66,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -u someone:smoketest http://localhost:8080/)" = 401
           curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
           curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
+          curl -fsS -u admin:smoketest http://localhost:8080/api/info | grep -q '"version": *"${{ steps.version.outputs.version }}"'
           docker exec kdm google-chrome --version
           docker exec kdm test -e /opt/novnc/index.html
           docker exec kdm sh -c "command -v websockify"
@@ -108,5 +119,6 @@ jobs:
           file: docker/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
