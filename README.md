@@ -67,8 +67,7 @@ Your password is never stored, only Kick's login.
 
 ### And also
 
-- **Progress that survives.** Watch time is saved every minute and read back from Kick, so a restart never starts a drop over.
-- **Hidden player.** Chrome watches off-screen and out of the taskbar; in Docker the player is never on the container's screen.
+- **Hidden player.**
 - **Low bandwidth.** Streams play at 160p by default.
 - **Notifications.** A Windows notification, or ntfy and Discord from Docker, when a drop or case is claimed or a login expires.
 - **Runs in the background.** On Windows it lives in the system tray, can start with Windows and updates itself from GitHub.
