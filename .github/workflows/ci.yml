@@ -7,8 +7,8 @@
 name: CI
 
 on:
+  # Every pull request: main requires these checks, so they must always report.
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
