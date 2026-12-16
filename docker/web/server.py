@@ -37,7 +37,9 @@ PORT = int(os.environ.get("KDM_WEB_PORT", "8080"))
 USERNAME = os.environ.get("KDM_WEB_USER", "").strip() or "admin"
 PASSWORD = os.environ.get("KDM_WEB_PASSWORD", "")
 NOTIFY_URL = os.environ.get("KDM_NOTIFY_URL", "")
-VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port 6080
+VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port KDM_VNC_PORT
+# The host port mapped to the viewer (6080 inside the container), for the link.
+VNC_PORT = "".join(ch for ch in os.environ.get("KDM_VNC_PORT", "") if ch.isdigit()) or "6080"
 VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 
 # Commands the web interface may run. "shutdown" stays with the container.
@@ -178,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/events":
             return self._events()
         if path == "/api/info":
-            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "password": bool(PASSWORD)})
+            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD)})
         return self._static(path)
 
     def do_POST(self):

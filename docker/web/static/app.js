@@ -296,12 +296,12 @@ function renderAccounts() {
       h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove")))));
 }
 
-let info = { vnc: true, vnc_url: "" };
+let info = { vnc: true, vnc_url: "", vnc_port: "6080" };
 fetch("api/info").then((r) => r.json()).then((data) => { info = data; }).catch(() => {});
 
 function vncUrl() {
   if (info.vnc_url) return info.vnc_url;
-  return `${location.protocol}//${location.hostname}:6080/vnc.html?autoconnect=1&resize=scale`;
+  return `${location.protocol}//${location.hostname}:${info.vnc_port || "6080"}/vnc.html?autoconnect=1&resize=scale`;
 }
 
 async function startLogin(accountId = null) {
