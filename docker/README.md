@@ -38,14 +38,24 @@ and the password from `KDM_WEB_PASSWORD`.
 ## Adding a Kick account
 
 1. Accounts → **Add account**.
-2. **Open the container's browser**: a new tab shows the container's screen
-   (noVNC, port 6080). Enter the first 8 characters of `KDM_WEB_PASSWORD` if it
-   asks (VNC passwords are limited to 8 characters).
-3. Sign in to Kick in that browser, go back to the web interface and press **Done**.
+2. Enter your Kick email or user name and password, and press **Sign in**.
+3. If Kick asks for a code (authenticator app or email), enter it on the next screen.
+
+Only if Kick shows a captcha does the page send you to the container's browser
+(noVNC, port 6080), with steps. Enter the first 8 characters of
+`KDM_WEB_PASSWORD` if it asks (VNC passwords are limited to 8 characters).
 
 The login is saved in `/data`, like the Windows app saves it in
 `%LOCALAPPDATA%\KickDropsMiner`. After that, port 6080 is only needed to sign
 in again; you can remove it from `ports` or set `KDM_VNC=0`.
+
+## What is saved, and what isn't
+
+- **Your Kick email, password and 2FA code are never saved.** The sign-in form types them straight into Kick's own sign-in page in the container's browser. They are not written to disk or to the log, and that browser is closed and its profile deleted after signing in.
+- **Only Kick's login cookie is saved** (the session token), in `/data/cookies`, so the miner can watch as you. Your own browser keeps the same thing when you stay signed in; the Windows app does the same.
+- **Treat `/data` like a password.** Anyone with that token can use your Kick account until it expires. Keep the folder private, set `KDM_WEB_PASSWORD`, and don't expose ports 8080 or 6080 to the internet without a proxy that requires a login.
+- **To revoke it:** remove the account on the Accounts page (deletes the file), or sign out of all devices in Kick's settings (makes the token invalid).
+- The miner itself sends your data only to Kick, and notifications to your `KDM_NOTIFY_URL` if you set one. Chrome loads kick.com like any browser does, including the services Kick's site uses, and the matching chromedriver is downloaded from Google.
 
 ## Settings
 

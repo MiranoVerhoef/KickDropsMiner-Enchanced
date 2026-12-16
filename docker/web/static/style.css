@@ -125,6 +125,8 @@ details.group > summary .small { font-weight: 400; }
 .login-step.hidden { display: none; }
 .login .steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .login-error { color: var(--danger); }
+.privacy summary { cursor: pointer; }
+.privacy p { margin: 6px 0 0; }
 button.link { background: none; border: none; color: var(--accent); padding: 0 4px; }
 
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
