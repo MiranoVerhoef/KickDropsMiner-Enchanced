@@ -98,13 +98,44 @@
         <button class="primary" id="login-start">Add account</button>
       </header>
       <div class="card login hidden" id="login">
-        <p><b>Sign in to Kick</b> in the browser inside the container, then press <b>Done</b>.</p>
-        <p class="muted" id="login-vnc-note"></p>
-        <div class="row">
-          <a class="button primary" id="login-vnc" target="_blank" rel="noopener">Open the container's browser</a>
-          <button id="login-finish">Done</button>
-          <button id="login-cancel">Cancel</button>
+        <h3>Sign in to Kick</h3>
+        <form class="login-step" id="login-form" autocomplete="on">
+          <label class="field">Email or user name
+            <input id="login-user" name="username" autocomplete="username" required></label>
+          <label class="field">Password
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+          <p class="muted small">The container types these into Kick's own sign-in page. The password is not saved; only Kick's login is kept, like in the Windows app.</p>
+          <div class="row">
+            <button class="primary" type="submit">Sign in</button>
+            <button type="button" class="login-cancel">Cancel</button>
+            <button type="button" class="link" id="login-use-viewer">Use the browser viewer instead</button>
+          </div>
+        </form>
+        <form class="login-step hidden" id="login-code-form">
+          <p id="login-code-message">Kick sent a code to your email.</p>
+          <label class="field">Code
+            <input id="login-code" inputmode="numeric" autocomplete="one-time-code" required></label>
+          <div class="row">
+            <button class="primary" type="submit">Confirm</button>
+            <button type="button" class="login-cancel">Cancel</button>
+          </div>
+        </form>
+        <div class="login-step hidden" id="login-busy"><p class="muted" id="login-busy-text">Signing in…</p></div>
+        <div class="login-step hidden" id="login-viewer">
+          <p id="login-viewer-message"></p>
+          <ol class="steps">
+            <li>Open the container's browser. If it asks for a password, use the first 8 characters of this page's password.</li>
+            <li>Finish signing in to Kick there. To paste, open the noVNC side panel → Clipboard, paste your text into it, then press Ctrl+V in the Kick window.</li>
+            <li>Come back here and press <b>Done</b>.</li>
+          </ol>
+          <p class="muted" id="login-vnc-note"></p>
+          <div class="row">
+            <a class="button primary" id="login-vnc" target="_blank" rel="noopener">Open the container's browser</a>
+            <button id="login-finish">Done</button>
+            <button type="button" class="login-cancel">Cancel</button>
+          </div>
         </div>
+        <p class="login-error hidden" id="login-error"></p>
       </div>
       <div class="card table-card">
         <table>

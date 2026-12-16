@@ -383,7 +383,7 @@ def fetch_drop_campaigns():
                             )
 
                 # Only add campaigns with at least one channel
-                if campaign_info["channels"] or campaign.get("status") == "active":
+                if campaign_info["channels"] or str(campaign.get("status") or "").lower() in ("active", "upcoming"):
                     campaigns.append(campaign_info)
 
         # Retourne les campagnes ET le driver
@@ -506,7 +506,7 @@ def fetch_drops_progress(driver=None, account_id=None, headless=False):
         return {"progress": [], "driver": None}
 
 
-def claim_available_drops(driver=None, account_id=None, headless=True):
+def claim_available_drops(driver=None, account_id=None, headless=False):
     """Click available claim buttons on the Kick drops inventory page."""
     use_existing_driver = driver is not None
     clicked = 0
@@ -734,7 +734,7 @@ def fetch_drops_campaigns_and_progress(account_id=None):
                                 }
                             )
                 
-                if campaign_info["channels"] or campaign.get("status") == "active":
+                if campaign_info["channels"] or str(campaign.get("status") or "").lower() in ("active", "upcoming"):
                     campaigns.append(campaign_info)
         
         print(f"Successfully fetched {len(campaigns)} campaigns")

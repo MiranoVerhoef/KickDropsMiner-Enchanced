@@ -47,13 +47,14 @@ ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
     "add_campaigns", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
+    "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
 }
-# Settings that point the backend at files on disk are not changeable from the web.
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
 LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
 # The player window always sits off the virtual screen, so the sign-in viewer
 # shows only the login browser; resolution is fixed while LOW_BANDWIDTH is on.
+# Settings that point the backend at files on disk are not changeable from the web either.
 BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_player"} | (
     {"stream_quality", "force_160p"} if LOW_BANDWIDTH else set())
 

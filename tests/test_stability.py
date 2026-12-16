@@ -674,3 +674,23 @@ class PrizeNameTests(unittest.TestCase):
         old = readable_prize({"item": "01a258e3-4d30-75bd-aa76-d138995ffd5d", "rarity": "uncommon", "type": "", "image": ""})
         self.assertEqual("Uncommon item", old["item"])
         self.assertEqual("GOAT", readable_prize({"item": "GOAT", "rarity": "legendary"})["item"])
+
+
+class AddedDropProgressTests(unittest.TestCase):
+    def test_progress_sync_never_uses_headless_chrome(self):
+        import pathlib
+        source = pathlib.Path("core/winui_service.py").read_text(encoding="utf-8")
+        self.assertNotIn("headless=True", source)
+
+    def test_added_drop_starts_from_progress_kick_reports(self):
+        backend = make_backend([])
+
+        def add(**values):
+            backend.config.items.append({**values, "cumulative_time": 0, "watched_seconds": 0})
+        backend.config.add = add
+        campaign = {"id": "c1", "name": "Sunset Drop", "game": "GTA", "minutes": 15000, "progress_units": 5665,
+                    "game_slug": "gta", "category": {"id": 13155, "slug": "gta"}, "channels": [], "rewards": [{"name": "SunsetK", "required_units": 15000}]}
+        self.assertTrue(backend._add_or_update_campaign(campaign, "acc"))
+        item = backend.config.items[-1]
+        self.assertEqual(5665 * 60, item["cumulative_time"])
+        self.assertEqual(5665 * 60, item["watched_seconds"])

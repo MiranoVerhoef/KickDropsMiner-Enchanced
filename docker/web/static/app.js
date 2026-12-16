@@ -190,7 +190,7 @@ const imageUrl = (url) => (!url ? "" : /^https?:/.test(url) ? url : `https://ext
 function campaignStatus(c) {
   if (c.is_expired) return "Ended";
   if (!c.has_started) return "Starts soon";
-  return { claimed: "Claimed", in_progress: "In progress" }[c.status] || "Active";
+  return { claimed: "Claimed", in_progress: "In progress", "in progress": "In progress" }[c.status] || "Active";
 }
 
 // Work the status out from the dates, so a list saved days ago is still right.
@@ -207,7 +207,7 @@ function campaignCard(c) {
   const image = imageUrl(c.reward_image || c.game_image);
   const kind = campaignKind(c);
   let status = kind === "ended" ? "Ended" : kind === "soon" ? "Starts soon"
-    : ({ claimed: "Claimed", in_progress: "In progress" }[c.status] || "Active");
+    : ({ claimed: "Claimed", in_progress: "In progress", "in progress": "In progress" }[c.status] || "Active");
   const when = kind === "ended" ? c.ends_at : kind === "soon" ? c.starts_at : null;
   if (when && !isNaN(new Date(when))) status += ` · ${new Date(when).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
   return h("div", { class: `card campaign ${kind}` },
@@ -225,9 +225,10 @@ function campaignCard(c) {
         onclick: async (event) => {
           event.target.disabled = true;
           const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
-          if (result.ok) toast("Added", c.name); else event.target.disabled = false;
+          if (result.ok) toast("Added", kind === "soon" ? `${c.name} — farming starts when the drop begins` : c.name);
+          else event.target.disabled = false;
         },
-      }, queued ? "In queue" : "Add")));
+      }, queued ? "In queue" : kind === "soon" ? "Add for later" : "Add")));
 }
 
 function renderCampaigns() {
@@ -335,36 +336,92 @@ function vncUrl() {
   return `${location.protocol}//${location.hostname}:${info.vnc_port || "6080"}/vnc.html?autoconnect=1&resize=scale`;
 }
 
-async function startLogin(accountId = null) {
-  const result = await command("start_login", accountId ? { account_id: accountId } : {});
-  if (!result.ok) return;
-  login = { login_id: result.login_id, account_id: result.account_id || accountId };
-  $("login").classList.remove("hidden");
-  $("login-vnc").href = vncUrl();
-  $("login-vnc").classList.toggle("hidden", !info.vnc);
-  $("login-vnc-note").textContent = info.vnc
-    ? "The container's browser opens in a new tab (noVNC). Use the same password as this page if it asks for one."
-    : "The browser viewer is turned off (KDM_VNC=0); turn it on to sign in.";
+function loginStep(step, message = "") {
+  for (const id of ["login-form", "login-code-form", "login-busy", "login-viewer"]) $(id).classList.toggle("hidden", id !== step);
+  if (step === "login-viewer") {
+    $("login-viewer-message").textContent = message;
+    $("login-vnc").href = vncUrl();
+    $("login-vnc").classList.toggle("hidden", !info.vnc);
+    $("login-vnc-note").textContent = info.vnc ? "" : "The browser viewer is turned off (KDM_VNC=0); turn it on to finish here.";
+  }
+  if (step === "login-code-form") { $("login-code-message").textContent = message || "Kick sent a code to your email."; $("login-code").value = ""; $("login-code").focus(); }
+  if (step === "login-busy") $("login-busy-text").textContent = message || "Signing in…";
 }
-$("login-start").onclick = () => startLogin();
-$("login-cancel").onclick = async () => {
-  if (login) await command("cancel_login", login);
+
+function loginError(message) {
+  $("login-error").textContent = message || "";
+  $("login-error").classList.toggle("hidden", !message);
+}
+
+function closeLogin() {
   login = null;
   $("login").classList.add("hidden");
+  $("login-password").value = "";
+  loginError("");
+}
+
+async function startLogin(accountId = null) {
+  loginError("");
+  $("login").classList.remove("hidden");
+  loginStep("login-busy", "Opening Kick in the container…");
+  const result = await command("start_login", accountId ? { account_id: accountId } : {});
+  if (!result.ok) { closeLogin(); return; }
+  login = { login_id: result.login_id, account_id: result.account_id || accountId };
+  loginStep("login-form");
+  $("login-user").focus();
+}
+
+async function askName() {
+  const name = prompt("Kick did not report the user name. Which account is this?");
+  if (!name) return null;
+  return command("finish_login", { ...login, account_name: name });
+}
+
+async function handleLoginResult(result, retryStep) {
+  if (!result.ok && !result.needs_name) { loginStep(retryStep); loginError(result.error); return; }
+  if (result.needs_name || result.step === "name") result = (await askName()) || { ok: false };
+  if (result.step === "done" || (result.ok && result.account_id && !result.step)) {
+    toast("Account saved", result.account_name || "");
+    closeLogin();
+    return;
+  }
+  if (result.step === "code") { loginError(""); loginStep("login-code-form", result.message); return; }
+  if (result.step === "error") { loginStep(retryStep); loginError(result.message); return; }
+  loginError("");
+  loginStep("login-viewer", `${result.message || "Kick needs one more step."} Finish it in the container's browser:`);
+}
+
+$("login-start").onclick = () => startLogin();
+$("login-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!login) return;
+  loginError("");
+  loginStep("login-busy", "Signing in to Kick… this takes up to half a minute.");
+  const result = await command("login_password", { ...login, user: $("login-user").value.trim(), password: $("login-password").value });
+  $("login-password").value = "";
+  handleLoginResult(result, "login-form");
 };
+$("login-code-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!login) return;
+  loginError("");
+  loginStep("login-busy", "Checking the code…");
+  handleLoginResult(await command("login_code", { ...login, code: $("login-code").value }), "login-code-form");
+};
+$("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
+for (const button of document.querySelectorAll(".login-cancel")) {
+  button.onclick = async () => {
+    if (login) await command("cancel_login", login);
+    closeLogin();
+  };
+}
 $("login-finish").onclick = async () => {
   if (!login) return;
+  loginError("");
   let result = await command("finish_login", login);
-  if (result.needs_name) {
-    const name = prompt("Kick did not report the user name. Which account is this?");
-    if (!name) return;
-    result = await command("finish_login", { ...login, account_name: name });
-  }
-  if (result.ok) {
-    toast("Account saved", result.account_name || "");
-    login = null;
-    $("login").classList.add("hidden");
-  }
+  if (result.needs_name) result = (await askName()) || { ok: false };
+  if (result.ok) { toast("Account saved", result.account_name || ""); closeLogin(); }
+  else if (result.error) loginError(`${result.error} Finish signing in first, then press Done.`);
 };
 
 // ---- settings --------------------------------------------------------------------
