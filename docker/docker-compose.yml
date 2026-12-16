@@ -9,13 +9,11 @@ services:
     shm_size: 1gb            # Chrome needs more shared memory than Docker's 64 MB default
     ports:
       - "8080:8080"          # web interface
-      - "6080:6080"          # browser viewer; only needed if Kick shows a captcha at sign-in
     environment:
       KDM_WEB_USER: admin             # user name for the web interface
       KDM_WEB_PASSWORD: change-me     # protects the web interface and the browser viewer
       TZ: Europe/Amsterdam            # your time zone, for drop start and end times
       # KDM_NOTIFY_URL: https://ntfy.sh/your-topic   # or a Discord webhook URL
-      # KDM_VNC_PORT: "9092"          # set when you map the viewer to another host port
       # KDM_LOW_BANDWIDTH: "0"        # let Settings choose the stream resolution (default 160p)
     volumes:
       - ./data:/data                  # your Kick login and settings; keep this folder private

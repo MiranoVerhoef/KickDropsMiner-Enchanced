@@ -62,7 +62,12 @@
                                     <ColumnDefinition Width="120" />
                                     <ColumnDefinition Width="96" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Margin="46,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Game}" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <Border Width="36" Height="36" CornerRadius="5" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                                        <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                                    </Border>
+                                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Game}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
                                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
                                 <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />

@@ -53,7 +53,7 @@ public sealed class RewardCaseProgress : INotifyPropertyChanged
             foreach (var row in array.EnumerateArray())
             {
                 string Str(string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                int Int(string name) => row.TryGetProperty(name, out var v) && v.TryGetInt32(out var i) ? i : 0;
+                int Int(string name) => row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
                 incoming.Add(new RewardCaseProgress
                 {
                     Key = Str("account_id") + "|" + Str("name"),

@@ -45,7 +45,7 @@ ENV KDM_VERSION=${KDM_VERSION}
 RUN chmod +x docker/entrypoint.sh
 
 VOLUME /data
-EXPOSE 8080 6080
+EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
   CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('KDM_WEB_PORT', '8080'), timeout=4)"
 

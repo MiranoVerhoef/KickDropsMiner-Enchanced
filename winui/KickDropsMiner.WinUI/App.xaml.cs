@@ -20,6 +20,23 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        // Write what went wrong next to the user's data, so a crash can be diagnosed.
+        UnhandledException += (_, e) => WriteCrashLog("UI", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => WriteCrashLog("AppDomain", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => WriteCrashLog("Task", e.Exception);
+    }
+
+    private static void WriteCrashLog(string source, Exception? exception)
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(AppPaths.DataDir, "crash.log");
+            System.IO.File.AppendAllText(path,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {source} v{typeof(App).Assembly.GetName().Version}{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
     }
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)

@@ -6,6 +6,7 @@ namespace KickDropsMiner_WinUI.Models;
 public sealed class AccountItem : INotifyPropertyChanged
 {
     private string _name = "";
+    private string _kickUsername = "";
     private bool _cookiesValid;
     private string _loginStatus = "unknown";
     private int? _streak;
@@ -20,6 +21,21 @@ public sealed class AccountItem : INotifyPropertyChanged
         get => _name;
         set => SetField(ref _name, value);
     }
+
+    /// <summary>The Kick user name; Name is the friendly name shown, which can be changed with Rename.</summary>
+    public string KickUsername
+    {
+        get => _kickUsername;
+        set
+        {
+            if (SetField(ref _kickUsername, value))
+            {
+                Notify(nameof(KickUserText));
+            }
+        }
+    }
+
+    public string KickUserText => string.IsNullOrWhiteSpace(KickUsername) ? "" : "@" + KickUsername;
 
     public bool CookiesValid
     {

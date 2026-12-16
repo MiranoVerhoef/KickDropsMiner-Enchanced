@@ -6,6 +6,9 @@ returns what the page asks next: "done", "code" (Kick sent a one-time code),
 """
 
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -16,10 +19,17 @@ PASSWORD_FIELD = "input[name='password']"
 SUBMIT_BUTTON = "button[data-testid='login-submit']"
 COOKIE_ACCEPT = "#onetrust-reject-all-handler, #onetrust-accept-btn-handler"
 
+# Kick's page has more than one [role=dialog]: a hidden privacy-choices panel comes
+# first. The sign-in dialog is the last one that is shown.
+ROOT = """
+const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+const dialogs = [...document.querySelectorAll("[role='dialog']")].filter(shown);
+const root = dialogs.reverse().find((d) => d.querySelector('input, button')) || document.body;
+"""
+
 # Inputs that take a one-time code: a single field, or one box per digit.
-CODE_FIELDS = """
-const visible = (e) => e.offsetParent !== null && !e.disabled && !e.readOnly;
-const root = document.querySelector("[role='dialog']") || document;
+CODE_FIELDS = ROOT + """
+const visible = (e) => shown(e) && !e.disabled && !e.readOnly;
 const inputs = [...root.querySelectorAll('input')].filter(visible)
   .filter((e) => !['emailOrUsername', 'password'].includes(e.name) && e.type !== 'hidden'
     && e.type !== 'checkbox' && e.type !== 'radio' && e.type !== 'search');
@@ -34,8 +44,7 @@ return asksCode && !passwordShown ? inputs : [];
 """
 
 # The sentence Kick shows above the code boxes, to repeat it in the web page.
-CODE_PROMPT = """
-const root = document.querySelector("[role='dialog']") || document.body;
+CODE_PROMPT = ROOT + """
 const lines = (root.innerText || '').split('\\n').map((t) => t.trim()).filter(Boolean);
 return lines.find((t) => /code|authenticator|2fa/i.test(t) && t.length < 160 && !/^verify 2fa code$/i.test(t)) || '';
 """
@@ -44,9 +53,8 @@ CAPTCHA = """
 return !![...document.querySelectorAll('iframe')].find((f) => /captcha|challenge|turnstile|kasada/i.test(f.src || f.title || ''));
 """
 
-MESSAGE = """
-const box = document.querySelector("[role='dialog']") || document.body;
-const alert = [...box.querySelectorAll("[role='alert'], [aria-live], .text-red-500, [class*='error'], [class*='destructive']")]
+MESSAGE = ROOT + """
+const alert = [...root.querySelectorAll("[role='alert'], [aria-live], .text-red-500, [class*='error'], [class*='destructive']")]
   .map((e) => (e.innerText || '').trim()).find((t) => t && t.length < 200);
 return alert || '';
 """
@@ -93,11 +101,49 @@ def _code_prompt(driver):
         return ""
 
 
-def _signed_in(driver):
+_VERIFIED_TOKENS = {}
+
+
+def _session_token(driver):
     try:
-        return any(c.get("name") == "session_token" and c.get("value") for c in driver.get_cookies())
+        for cookie in driver.get_cookies():
+            if cookie.get("name") == "session_token" and cookie.get("value"):
+                return urllib.parse.unquote(cookie["value"])
     except Exception:
+        pass
+    return ""
+
+
+def _token_works(token):
+    """Ask Kick's API whether a session token is a finished login (not one waiting for 2FA)."""
+    known = _VERIFIED_TOKENS.get(token)
+    if known is not None and (known[0] or time.time() - known[1] < 3):
+        return known[0]  # a working login stays working; a refused one is asked again after 3 s
+    from core.api import DROPS_PROGRESS_URL, _LIVE_HEADERS
+    headers = {**_LIVE_HEADERS, "Accept": "application/json", "Authorization": f"Bearer {token}"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(DROPS_PROGRESS_URL, headers=headers), timeout=8) as response:
+            works = response.status == 200
+    except urllib.error.HTTPError as exc:
+        works = False if exc.code in (401, 403) else None
+    except Exception:
+        works = None
+    if works is not None:
+        _VERIFIED_TOKENS[token] = (works, time.time())
+    return works
+
+
+def _signed_in(driver):
+    """Signed in once Kick has set a session token and its API accepts it.
+
+    Kick may set the cookie before the 2FA step is done; that token is refused,
+    so the code step is not skipped. If the API cannot be reached, the cookie counts.
+    """
+    token = _session_token(driver)
+    if not token:
         return False
+    works = _token_works(token)
+    return works is not False
 
 
 def _after_submit(driver, seconds=20, grace=0):
@@ -127,10 +173,15 @@ def _after_submit(driver, seconds=20, grace=0):
     return {"step": "viewer", "message": _message(driver) or "Kick asks for something this page cannot fill in."}
 
 
-def submit_password(driver, user, password):
-    """Open Kick's sign-in form and submit the user name or email and password."""
-    if "kick.com" not in (driver.current_url or ""):
-        driver.get("https://kick.com/")
+def submit_password(driver, user, password, start_url="https://kick.com/"):
+    """Open Kick's sign-in form and submit the user name or email and password.
+
+    start_url is only changed by the end-to-end test, which uses a copy of the form.
+    """
+    if start_url != "https://kick.com/":
+        driver.get(start_url)
+    elif "kick.com" not in (driver.current_url or ""):
+        driver.get(start_url)
     accept = _wait_for(driver, COOKIE_ACCEPT, 4)
     if accept is not None:
         try:

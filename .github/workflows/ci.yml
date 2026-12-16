@@ -1,0 +1,201 @@
+# Checks every pull request and every push to main. Three jobs run side by side.
+# A pull request also gets preview builds to try before it is merged:
+#   - Windows: a test installer, under "Artifacts" on the run's page;
+#   - Docker:  ghcr.io/miranoverhoef/kickdropsminer-enchanced:pr-<number>.
+# main publishes :edge. Releases (installer, :X.Y.Z, :latest) come only from a
+# v* tag, in release.yml, and only for a commit that passed this workflow.
+name: CI
+
+on:
+  # Every pull request: main requires these checks, so they must always report.
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/kickdropsminer-enchanced
+
+jobs:
+  python-tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit tests
+        env:
+          KDM_DATA_DIR: ${{ runner.temp }}/kdm-test-data
+        run: python -B -m unittest discover -s tests -v
+
+  windows-app:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('winui/**/*.csproj') }}
+          restore-keys: nuget-
+      - name: Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build
+        run: dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -p:Platform=x64 -p:TreatWarningsAsErrors=true
+
+      # Starts the real app with its Python backend and fails if it crashes.
+      - name: Start-up test
+        shell: pwsh
+        run: ./scripts/ci-smoke-winui.ps1 -Seconds 45
+
+      - name: Test installer tools
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          pip install pyinstaller
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Test installer
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          ./scripts/build-release.ps1 -Version $version
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Upload test installer
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KickDropsMiner-test-installer-pr${{ github.event.number }}
+          path: build/release/KickDropsMiner_v${{ env.VERSION }}_Setup.exe
+          retention-days: 14
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: App version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj | head -1)
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then version="$version-pr${{ github.event.number }}"; else version="$version-edge"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "App version: $version"
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          tags: kdm:test
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        run: |
+          docker run -d --name kdm --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=smoketest kdm:test
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/healthz && break
+            sleep 2
+          done
+          echo
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u someone:smoketest http://localhost:8080/)" = 401
+          curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
+          curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
+          curl -fsS -u admin:smoketest http://localhost:8080/api/info | grep -q '"version": *"${{ steps.version.outputs.version }}"'
+          docker exec kdm google-chrome --version
+          docker exec kdm test -e /opt/novnc/index.html
+          docker exec kdm sh -c "command -v websockify"
+          # The viewer is served through the web port, behind the password, at /vnc/.
+          curl -fsS -u admin:smoketest http://localhost:8080/vnc/vnc.html | grep -q noVNC
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/vnc/vnc.html)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Upgrade: websocket' 'http://localhost:8080/vnc/websockify?token=wrong')" = 401
+          token=$(curl -fsS -u admin:smoketest http://localhost:8080/api/info | python3 -c "import sys, json; print(json.load(sys.stdin)['vnc_token'])")
+          curl -s -i --max-time 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: binary' \
+            "http://localhost:8080/vnc/websockify?token=$token" | head -1 | grep -q " 101 "
+          docker image ls kdm:test
+          # Chrome must start on the virtual screen (not headless) and open a page.
+          docker exec kdm python -c "
+          import sys; sys.path.insert(0, '/app')
+          from core.browser import make_chrome_driver
+          driver = make_chrome_driver(headless=False, visible_width=800, visible_height=600, temporary_profile=True)
+          driver.get('https://kick.com')
+          print('Page title:', driver.title)
+          from core.hidden_window import hide_window
+          hide_window(driver, 400, 300)
+          rect = driver.get_window_rect()
+          print('Hidden window rect:', rect)
+          assert rect['x'] + rect['width'] <= 0 and rect['y'] + rect['height'] <= 0, 'player window is still on the virtual screen'
+          driver.quit()
+          "
+
+      # The web sign-in with a 2FA code, in the image's Chrome, against a copy of Kick's dialog.
+      - name: Sign-in with 2FA test
+        run: |
+          docker exec kdm mkdir -p /app/tests
+          docker cp tests/e2e kdm:/app/tests/e2e
+          docker exec kdm python /app/tests/e2e/login_2fa.py
+
+      - name: Container log
+        if: always()
+        run: docker logs kdm || true
+
+      - name: Image tags
+        id: meta
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=pr
+            type=edge,branch=main
+
+      - name: Log in to GitHub Container Registry
+        if: steps.meta.outcome == 'success'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push (:pr-N or :edge)
+        if: steps.meta.outcome == 'success'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: KDM_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha

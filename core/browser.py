@@ -269,7 +269,17 @@ def _build_chrome_options(headless, visible_width, visible_height, user_data_dir
     opts.add_argument("--disable-background-timer-throttling")
     opts.add_argument("--disable-backgrounding-occluded-windows")
     opts.add_argument("--disable-renderer-backgrounding")
-    opts.add_argument("--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling")
+    opts.add_argument("--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,PasswordLeakDetection")
+    # No "Save password?" prompt over Kick's sign-in form, and no OS keyring prompt on Linux.
+    opts.add_argument("--password-store=basic")
+    try:
+        opts.add_experimental_option("prefs", {
+            "credentials_enable_service": False,
+            "profile.password_manager_enabled": False,
+            "profile.password_manager_leak_detection": False,
+        })
+    except Exception:
+        pass
     opts.add_argument("--autoplay-policy=no-user-gesture-required")
     opts.add_argument("--log-level=3")
     opts.add_argument("--silent")

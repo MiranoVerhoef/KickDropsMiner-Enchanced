@@ -43,6 +43,57 @@ public sealed partial class AccountsPage : Page
         }
     }
 
+    private async void RenameAccount_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not string accountId || string.IsNullOrWhiteSpace(accountId))
+        {
+            return;
+        }
+
+        var account = State.Accounts.FirstOrDefault(a => a.Id == accountId);
+        var nameBox = new TextBox
+        {
+            Header = "Name shown in the app",
+            Text = account?.Name ?? "",
+            PlaceholderText = account?.KickUsername ?? "Account name"
+        };
+        nameBox.SelectAll();
+        var dialog = new ContentDialog
+        {
+            Title = "Rename account",
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    nameBox,
+                    new TextBlock
+                    {
+                        Text = string.IsNullOrWhiteSpace(account?.KickUsername)
+                            ? "Only changes the name in this app."
+                            : $"Only changes the name in this app; the Kick account stays @{account!.KickUsername}.",
+                        TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                        Opacity = 0.7
+                    }
+                }
+            },
+            PrimaryButtonText = "Save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
+        {
+            return;
+        }
+
+        var result = await AppServices.Bridge.SendCommandAsync("rename_account", new { account_id = accountId, name = nameBox.Text.Trim() });
+        if (result.HasValue)
+        {
+            State.ApplyBackendState(result.Value);
+        }
+    }
+
     private async void RemoveAccount_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         if (sender is not Button button || button.Tag is not string accountId || string.IsNullOrWhiteSpace(accountId))

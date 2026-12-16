@@ -258,7 +258,8 @@ public sealed partial class AboutPage : Page
                 }
                 var name = ReadString(reward, "name");
                 var minutes = ReadInt(reward, "required_units");
-                rows.Add(Row(item, string.IsNullOrWhiteSpace(name) ? item.Name : name, minutes > 0 ? $"{minutes} Minutes" : item.Time));
+                rows.Add(Row(item, string.IsNullOrWhiteSpace(name) ? item.Name : name, minutes > 0 ? $"{minutes} Minutes" : item.Time,
+                    KickImageUrl(ReadString(reward, "image_url"))));
             }
         }
         if (rows.Count == 0)
@@ -268,10 +269,17 @@ public sealed partial class AboutPage : Page
         return rows;
     }
 
-    private static UpcomingReward Row(CampaignItem item, string name, string time) => new()
+    /// <summary>Kick gives reward pictures as a path on its image server.</summary>
+    private static string KickImageUrl(string url) =>
+        string.IsNullOrWhiteSpace(url) || url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : "https://ext.cdn.kick.com/" + url.TrimStart('/');
+
+    private static UpcomingReward Row(CampaignItem item, string name, string time, string image = "") => new()
     {
         Game = item.Game,
         GameImage = item.GameImage,
+        Image = string.IsNullOrWhiteSpace(image) ? (string.IsNullOrWhiteSpace(item.RewardImage) ? item.GameImage : KickImageUrl(item.RewardImage)) : image,
         Creator = item.Creator,
         Name = name,
         Time = time,
@@ -411,7 +419,7 @@ public sealed partial class AboutPage : Page
 
     private static int ReadInt(JsonElement element, string property)
     {
-        return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : 0;
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var result) ? result : 0;
     }
 
     private static bool ReadBool(JsonElement element, string property, bool defaultValue)

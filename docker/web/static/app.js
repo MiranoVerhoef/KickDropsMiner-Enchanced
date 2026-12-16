@@ -423,18 +423,19 @@ function renderAccounts() {
   const accounts = state.accounts || [];
   $("accounts-empty").classList.toggle("hidden", accounts.length > 0);
   $("accounts").replaceChildren(...accounts.map((a) => h("tr", {},
-    h("td", {}, h("b", {}, a.name || a.id)),
+    h("td", {}, h("b", {}, a.name || a.id),
+      a.kick_username && a.kick_username !== a.name ? h("div", { class: "meta" }, `@${a.kick_username}`) : null),
     h("td", {}, a.login_status === "expired"
       ? h("span", { class: "badge expired" }, "Login expired · sign in again")
       : h("span", { class: `badge ${a.login_status === "ok" ? "active" : ""}` },
         a.login_status === "ok" ? "Signed in · checked with Kick" : a.cookies_valid ? "Signed in" : "Sign in again")),
     h("td", { style: "text-align:right" },
       h("button", { class: "link", onclick: () => startLogin(a.id) }, "Sign in again"),
-      h("button", { class: "link", onclick: () => { const name = prompt("New name", a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
+      h("button", { class: "link", onclick: () => { const name = prompt(`Name shown here${a.kick_username ? ` (the Kick account stays @${a.kick_username})` : ""}`, a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
       h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove")))));
 }
 
-let info = { vnc: true, vnc_url: "", vnc_port: "6080" };
+let info = { vnc: true, vnc_url: "", vnc_token: "" };
 fetch("api/info").then((r) => r.json()).then((data) => {
   info = data;
   $("nav-version").textContent = info.version ? (info.version.startsWith("dev") ? info.version : `v${info.version}`) : "";
@@ -446,7 +447,9 @@ fetch("api/info").then((r) => r.json()).then((data) => {
 
 function vncUrl() {
   if (info.vnc_url) return info.vnc_url;
-  return `${location.protocol}//${location.hostname}:${info.vnc_port || "6080"}/vnc.html?autoconnect=1&resize=scale`;
+  // Through this page's own address and port, so a changed port mapping just works.
+  const socket = encodeURIComponent(`vnc/websockify?token=${info.vnc_token}`);
+  return `/vnc/vnc.html?autoconnect=1&resize=scale&path=${socket}`;
 }
 
 function loginStep(step, message = "") {

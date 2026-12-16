@@ -41,6 +41,8 @@ public sealed class UpcomingReward
 {
     public string Game { get; init; } = "";
     public string GameImage { get; init; } = "";
+    /// <summary>The reward's own picture, or the game's when Kick has none.</summary>
+    public string Image { get; init; } = "";
     public string Creator { get; init; } = "";
     public string Name { get; init; } = "";
     public string Time { get; init; } = "";

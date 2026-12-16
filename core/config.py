@@ -121,7 +121,10 @@ class Config:
             if not account_id or not name or account_id in seen:
                 continue
             seen.add(account_id)
-            normalized.append({"id": account_id, "name": name})
+            entry = {"id": account_id, "name": name}
+            if isinstance(account.get("kick_username"), str) and account["kick_username"].strip():
+                entry["kick_username"] = account["kick_username"].strip()
+            normalized.append(entry)
         self.accounts = normalized
         if not self.default_account_id or self.default_account_id not in {a["id"] for a in self.accounts}:
             self.default_account_id = self.accounts[0]["id"] if self.accounts else None
@@ -212,7 +215,22 @@ class Config:
         del self.items[idx]
         self.save()
 
-    def add_account(self, name):
+    def set_kick_username(self, account_id, username):
+        """Remember the account's Kick user name; the shown name is only changed while it was not chosen by hand."""
+        username = (username or "").strip()
+        for account in self.accounts:
+            if account["id"] == account_id and username:
+                previous = account.get("kick_username")
+                if account.get("kick_username") == username:
+                    return False
+                account["kick_username"] = username
+                if previous and account.get("name") == previous:
+                    account["name"] = username
+                self.save()
+                return True
+        return False
+
+    def add_account(self, name, kick_username=None):
         base = "".join(ch.lower() if ch.isalnum() else "_" for ch in name).strip("_") or "account"
         existing = {account["id"] for account in self.accounts}
         account_id = base
@@ -220,7 +238,10 @@ class Config:
         while account_id in existing:
             account_id = f"{base}_{n}"
             n += 1
-        self.accounts.append({"id": account_id, "name": name})
+        account = {"id": account_id, "name": name}
+        if kick_username:
+            account["kick_username"] = kick_username
+        self.accounts.append(account)
         if not self.default_account_id:
             self.default_account_id = account_id
         self.save()
