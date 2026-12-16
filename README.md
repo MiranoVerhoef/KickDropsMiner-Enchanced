@@ -89,7 +89,7 @@ dotnet build winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj -c Release -
 A debug build of the WinUI app finds `winui_bridge.py` in the repository and runs it with your Python. To build the release installer with the bundled backend:
 
 ```powershell
-./scripts/build-release.ps1 -Version 2.4.3
+./scripts/build-release.ps1 -Version 2.4.4
 ```
 
 Tagging `vX.Y.Z` on GitHub builds the installer in CI and publishes the release with `docs/release-notes/vX.Y.Z.md`.

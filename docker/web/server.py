@@ -34,6 +34,7 @@ from core.winui_service import WinUIBackend  # noqa: E402
 
 HOST = os.environ.get("KDM_WEB_HOST", "0.0.0.0")
 PORT = int(os.environ.get("KDM_WEB_PORT", "8080"))
+USERNAME = os.environ.get("KDM_WEB_USER", "").strip() or "admin"
 PASSWORD = os.environ.get("KDM_WEB_PASSWORD", "")
 NOTIFY_URL = os.environ.get("KDM_NOTIFY_URL", "")
 VNC_URL = os.environ.get("KDM_VNC_URL", "")  # empty: same host, port 6080
@@ -144,10 +145,12 @@ class Handler(BaseHTTPRequestHandler):
         if not header.startswith("Basic "):
             return False
         try:
-            _user, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+            user, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
         except Exception:
             return False
-        return hmac.compare_digest(given.encode("utf-8"), PASSWORD.encode("utf-8"))
+        user_ok = hmac.compare_digest(user.encode("utf-8"), USERNAME.encode("utf-8"))
+        password_ok = hmac.compare_digest(given.encode("utf-8"), PASSWORD.encode("utf-8"))
+        return user_ok and password_ok
 
     def _deny(self):
         self.send_response(401)

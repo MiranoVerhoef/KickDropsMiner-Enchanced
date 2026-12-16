@@ -48,8 +48,9 @@ jobs:
           done
           echo
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = 401
-          curl -fsS -u kdm:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
-          curl -fsS -u kdm:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u someone:smoketest http://localhost:8080/)" = 401
+          curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
+          curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
           docker exec kdm google-chrome --version
           # Chrome must start on the virtual screen (not headless) and open a page.
           docker exec kdm python -c "
