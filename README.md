@@ -58,7 +58,7 @@ The Rewards page shows what every case gave you, with rarity and picture, and ho
 
 On Windows, sign in to Kick in a normal Chrome window. In Docker, enter your email and password on the Accounts page; the container fills in Kick's form and asks for the code Kick emails you.
 
-Your password is never stored, only Kick's login.
+Your email, password and 2FA code are never saved. Only Kick's login cookie is kept, so the miner can watch as you; [what is saved, and what isn't](docker/README.md#what-is-saved-and-what-isnt).
 
 </td>
 <td width="58%"><img src="docs/images/docker-login.png" alt="Sign in to Kick form" /></td>
