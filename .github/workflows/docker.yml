@@ -57,7 +57,10 @@ jobs:
           curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
           curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
           docker exec kdm google-chrome --version
-          docker exec kdm test -e /usr/share/novnc/index.html
+          docker exec kdm test -e /opt/novnc/index.html
+          docker exec kdm sh -c "command -v websockify"
+          docker exec kdm python -c "import urllib.request; assert b'noVNC' in urllib.request.urlopen('http://127.0.0.1:6080/vnc.html', timeout=5).read()"
+          docker image ls kdm:test
           # Chrome must start on the virtual screen (not headless) and open a page.
           docker exec kdm python -c "
           import sys; sys.path.insert(0, '/app')

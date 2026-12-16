@@ -25,7 +25,19 @@ const inputs = [...root.querySelectorAll('input')].filter(visible)
     && e.type !== 'checkbox' && e.type !== 'radio' && e.type !== 'search');
 const coded = inputs.filter((e) => e.autocomplete === 'one-time-code' || /code|otp|token|2fa/i.test(e.name + ' ' + e.id)
   || e.inputMode === 'numeric' || e.maxLength === 1 || e.maxLength === 6);
-return coded.length ? coded : (inputs.length && !document.querySelector("input[name='password']") ? inputs : []);
+if (coded.length) return coded;
+// Kick's 2FA step: six plain boxes under a "Verify 2FA Code" heading.
+const text = (root.innerText || '').toLowerCase();
+const asksCode = /2fa|verification code|authenticator|one-time|verify/.test(text);
+const passwordShown = [...document.querySelectorAll("input[name='password']")].some(visible);
+return asksCode && !passwordShown ? inputs : [];
+"""
+
+# The sentence Kick shows above the code boxes, to repeat it in the web page.
+CODE_PROMPT = """
+const root = document.querySelector("[role='dialog']") || document.body;
+const lines = (root.innerText || '').split('\\n').map((t) => t.trim()).filter(Boolean);
+return lines.find((t) => /code|authenticator|2fa/i.test(t) && t.length < 160 && !/^verify 2fa code$/i.test(t)) || '';
 """
 
 CAPTCHA = """
@@ -74,6 +86,13 @@ def _message(driver):
         return ""
 
 
+def _code_prompt(driver):
+    try:
+        return driver.execute_script(CODE_PROMPT) or ""
+    except Exception:
+        return ""
+
+
 def _signed_in(driver):
     try:
         return any(c.get("name") == "session_token" and c.get("value") for c in driver.get_cookies())
@@ -95,7 +114,7 @@ def _after_submit(driver, seconds=20, grace=0):
             if driver.execute_script(CAPTCHA):
                 return {"step": "viewer", "message": "Kick wants a captcha solved."}
             if driver.execute_script(CODE_FIELDS):
-                return {"step": "code", "message": _message(driver) or "Kick sent a code to your email."}
+                return {"step": "code", "message": _message(driver) or _code_prompt(driver) or "Enter the code Kick asks for."}
         except Exception:
             pass
         message = _message(driver)
@@ -145,19 +164,31 @@ def submit_code(driver, code):
     fields = driver.execute_script(CODE_FIELDS) or []
     if not fields:
         return {"step": "done"} if _signed_in(driver) else {"step": "viewer", "message": "Kick's code field was not found."}
-    if len(fields) > 1 and len(fields) >= len(code):
-        for field, char in zip(fields, code):  # one box per digit
-            field.send_keys(char)
+    if len(fields) > 1:
+        # One box per digit: type into the focused box and let the page move on;
+        # fill the boxes one by one if it does not.
+        fields[0].click()
+        for char in code:
+            driver.switch_to.active_element.send_keys(char)
+            time.sleep(0.05)
+        values = "".join(driver.execute_script("return arguments[0].map((e) => e.value || '')", fields) or [])
+        if values != code[:len(fields)]:
+            for field, char in zip(fields, code):
+                field.click()
+                field.send_keys(Keys.CONTROL, "a")
+                field.send_keys(char)
     else:
         _type(fields[0], code)
-    time.sleep(0.5)
+    time.sleep(0.8)
     if not _signed_in(driver):
-        buttons = [b for b in driver.find_elements(By.CSS_SELECTOR, "[role='dialog'] button[type='submit'], form button[type='submit']")
-                   if b.is_displayed() and b.is_enabled()]
+        buttons = [b for b in driver.find_elements(By.CSS_SELECTOR, "[role='dialog'] button, form button")
+                   if b.is_displayed() and b.is_enabled()
+                   and (b.get_attribute("type") == "submit"
+                        or (b.text or "").strip().lower() in ("log in", "login", "inloggen", "verify", "confirm", "submit"))]
         if buttons:
             buttons[-1].click()
         else:
-            fields[-1].send_keys(Keys.ENTER)
+            driver.switch_to.active_element.send_keys(Keys.ENTER)
     result = _after_submit(driver, grace=5)
     if result["step"] == "code":
         result = {"step": "code", "message": _message(driver) or "That code was not accepted. Check it and try again."}

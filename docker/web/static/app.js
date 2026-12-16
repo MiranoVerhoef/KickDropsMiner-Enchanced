@@ -77,6 +77,9 @@ document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click"
 
 function applyState(next) {
   state = { ...state, ...next };
+  const noAccount = !(state.accounts || []).length;
+  $("sync").disabled = noAccount;
+  $("sync").title = noAccount ? "Add a Kick account first" : "Read drop progress from Kick";
   renderMain();
   renderAccounts();
   renderSettings();
@@ -154,7 +157,13 @@ function caseRow(c, color) {
 $("start").onclick = () => command("start_queue");
 $("stop").onclick = () => command("stop_queue");
 $("skip").onclick = () => command("skip_creator");
-$("sync").onclick = () => { toast("Syncing progress", "Reading drop progress from Kick…"); command("sync_progress"); };
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  toast("Syncing progress", "Reading drop progress from Kick…");
+  const result = await command("sync_progress");
+  $("sync").disabled = !(state.accounts || []).length;
+  if (result.ok) toast("Progress synced", result.updated ? `${result.updated} drop(s) updated from Kick.` : "Everything already matches Kick.");
+};
 $("add-link-open").onclick = () => $("add-link").classList.remove("hidden");
 $("add-link-close").onclick = () => $("add-link").classList.add("hidden");
 $("add-link").onsubmit = async (event) => {
@@ -206,7 +215,7 @@ function campaignCard(c) {
   const queued = (state.items || []).some((i) => i.drop && c.name && i.drop.startsWith(c.name));
   const image = imageUrl(c.reward_image || c.game_image);
   const kind = campaignKind(c);
-  let status = kind === "ended" ? "Ended" : kind === "soon" ? "Starts soon"
+  let status = kind === "ended" ? "Ended" : kind === "soon" ? "Starts"
     : ({ claimed: "Claimed", in_progress: "In progress", "in progress": "In progress" }[c.status] || "Active");
   const when = kind === "ended" ? c.ends_at : kind === "soon" ? c.starts_at : null;
   if (when && !isNaN(new Date(when))) status += ` · ${new Date(when).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
@@ -216,7 +225,9 @@ function campaignCard(c) {
       h("div", {},
         h("b", {}, c.name),
         h("div", { class: "meta" }, `${c.game} · ${c.minutes} min`),
-        h("div", { class: "meta" }, c.rewards || ""),
+        kind === "soon"
+          ? h("ul", { class: "reward-list" }, ...String(c.rewards || "").split(", ").filter(Boolean).map((r) => h("li", {}, r)))
+          : h("div", { class: "meta" }, c.rewards || ""),
         h("div", { class: "meta" }, `Channels: ${c.channels || "-"}`))),
     h("div", { class: "actions" },
       h("span", { class: `badge ${kind}` }, status),
@@ -231,17 +242,30 @@ function campaignCard(c) {
       }, queued ? "In queue" : kind === "soon" ? "Add for later" : "Add")));
 }
 
+const openGroups = new Set();  // which collapsed groups the user opened
+
 function renderCampaigns() {
+  const byStart = (a, b) => (Date.parse(a.starts_at) || 0) - (Date.parse(b.starts_at) || 0);
   const groups = [
-    ["Active", campaigns.filter((c) => campaignKind(c) === "active")],
-    ["Starting soon", campaigns.filter((c) => campaignKind(c) === "soon")],
-    ["Ended", campaigns.filter((c) => campaignKind(c) === "ended")],
+    ["upcoming", "Upcoming", campaigns.filter((c) => campaignKind(c) === "soon").sort(byStart), true],
+    ["active", "Active", campaigns.filter((c) => campaignKind(c) === "active"), false],
+    ["ended", "Ended", campaigns.filter((c) => campaignKind(c) === "ended"), true],
   ];
   const nodes = [];
-  for (const [title, list] of groups) {
+  for (const [key, title, list, collapsible] of groups) {
     if (!list.length) continue;
-    nodes.push(h("h2", { class: "group-title" }, `${title} (${list.length})`));
-    nodes.push(...list.map(campaignCard));
+    const grid = h("div", { class: "grid wide" }, ...list.map(campaignCard));
+    if (!collapsible) {
+      nodes.push(h("h2", { class: "group-title" }, `${title} (${list.length})`), grid);
+      continue;
+    }
+    const details = h("details", { class: `group ${key}` },
+      h("summary", { class: "group-title" }, `${title} (${list.length})`,
+        key === "upcoming" ? h("span", { class: "muted small" }, " · add one now; it starts when the drop begins") : null),
+      grid);
+    details.open = openGroups.has(key);
+    details.addEventListener("toggle", () => { if (details.open) openGroups.add(key); else openGroups.delete(key); });
+    nodes.push(details);
   }
   $("campaigns").replaceChildren(...nodes);
 }
@@ -344,7 +368,7 @@ function loginStep(step, message = "") {
     $("login-vnc").classList.toggle("hidden", !info.vnc);
     $("login-vnc-note").textContent = info.vnc ? "" : "The browser viewer is turned off (KDM_VNC=0); turn it on to finish here.";
   }
-  if (step === "login-code-form") { $("login-code-message").textContent = message || "Kick sent a code to your email."; $("login-code").value = ""; $("login-code").focus(); }
+  if (step === "login-code-form") { $("login-code-message").textContent = message || "Enter the code Kick asks for: from your authenticator app, or the one Kick emailed you."; $("login-code").value = ""; $("login-code").focus(); }
   if (step === "login-busy") $("login-busy-text").textContent = message || "Signing in…";
 }
 
@@ -408,6 +432,7 @@ $("login-code-form").onsubmit = async (event) => {
   loginStep("login-busy", "Checking the code…");
   handleLoginResult(await command("login_code", { ...login, code: $("login-code").value }), "login-code-form");
 };
+$("login-enter-code").onclick = () => loginStep("login-code-form");
 $("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
 for (const button of document.querySelectorAll(".login-cancel")) {
   button.onclick = async () => {

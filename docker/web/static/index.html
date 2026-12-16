@@ -58,7 +58,7 @@
         <div><h1>Browse drops</h1><p class="muted" id="drops-status">Kick drop campaigns.</p></div>
         <div class="row"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
       </header>
-      <div class="grid wide" id="campaigns"></div>
+      <div id="campaigns"></div>
     </section>
 
     <!-- Rewards -->
@@ -104,7 +104,12 @@
             <input id="login-user" name="username" autocomplete="username" required></label>
           <label class="field">Password
             <input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
-          <p class="muted small">The container types these into Kick's own sign-in page. The password is not saved; only Kick's login is kept, like in the Windows app.</p>
+          <details class="muted small privacy">
+            <summary>What is saved? Your email and password are not.</summary>
+            <p>Your email, password and 2FA code are typed straight into Kick's own sign-in page in the container's browser. They are not written to disk, not logged and not sent anywhere else, and that browser is thrown away after signing in.</p>
+            <p>What is kept is Kick's login cookie (the session token), in <code>/data/cookies</code>, so the miner can watch as you. That is the same thing your own browser keeps when you stay signed in, and the same as the Windows app does.</p>
+            <p>Anyone with that token can use your Kick account, so keep <code>/data</code> private and set a password for this page. Removing the account here deletes it; signing out of Kick on all devices makes it invalid.</p>
+          </details>
           <div class="row">
             <button class="primary" type="submit">Sign in</button>
             <button type="button" class="login-cancel">Cancel</button>
@@ -112,9 +117,9 @@
           </div>
         </form>
         <form class="login-step hidden" id="login-code-form">
-          <p id="login-code-message">Kick sent a code to your email.</p>
+          <p id="login-code-message">Enter the code Kick asks for: from your authenticator app, or the one Kick emailed you.</p>
           <label class="field">Code
-            <input id="login-code" inputmode="numeric" autocomplete="one-time-code" required></label>
+            <input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>
           <div class="row">
             <button class="primary" type="submit">Confirm</button>
             <button type="button" class="login-cancel">Cancel</button>
@@ -132,6 +137,7 @@
           <div class="row">
             <a class="button primary" id="login-vnc" target="_blank" rel="noopener">Open the container's browser</a>
             <button id="login-finish">Done</button>
+            <button type="button" id="login-enter-code">Enter a code instead</button>
             <button type="button" class="login-cancel">Cancel</button>
           </div>
         </div>

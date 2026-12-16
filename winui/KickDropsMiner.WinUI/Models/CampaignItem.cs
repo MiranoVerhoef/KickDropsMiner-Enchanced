@@ -15,6 +15,10 @@ public sealed class CampaignItem
     public string RewardImage { get; set; } = "";
     public string EndsAt { get; set; } = "";
     public bool IsExpired { get; set; }
+    public bool IsUpcoming { get; set; }
+    public string StartsText { get; set; } = "";
+    public string StartsAtSort { get; set; } = "";
+    public IReadOnlyList<string> RewardList { get; set; } = [];
     public bool CanAdd => !IsExpired;
     public string RawJson { get; set; } = "";
 }

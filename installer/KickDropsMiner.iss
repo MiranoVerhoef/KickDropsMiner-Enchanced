@@ -75,6 +75,32 @@ begin
     Result := RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Version);
 end;
 
+// The backend runs without a window, so the "close applications" step cannot
+// stop it. Stop the app and its Chrome windows before files are replaced.
+procedure StopRunningApp(const ImageName: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM "' + ImageName + '"', '', SW_HIDE,
+    ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningApp('{#MyAppExeName}');
+  StopRunningApp('kdm-backend.exe');
+  Sleep(1500);
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningApp('{#MyAppExeName}');
+  StopRunningApp('kdm-backend.exe');
+  Sleep(1500);
+  Result := True;
+end;
+
 procedure InitializeWizard();
 begin
   if FindPreviousVersion(PreviousVersion) then

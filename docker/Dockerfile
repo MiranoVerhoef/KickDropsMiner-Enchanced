@@ -13,16 +13,23 @@ ENV DEBIAN_FRONTEND=noninteractive \
     KDM_WEB_PORT=8080
 
 # Google Chrome (amd64 only: Google publishes no arm64 Linux build), a virtual
-# screen, and a browser viewer (noVNC) for signing in to Kick.
+# screen and a VNC server. Chrome brings its own libraries; nothing else is
+# installed, to keep the image small.
+ARG NOVNC_VERSION=1.5.0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      wget ca-certificates xvfb x11vnc novnc websockify tini \
-      fonts-liberation fonts-noto-color-emoji \
- && wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+ && apt-get install -y --no-install-recommends ca-certificates xvfb x11vnc tini fonts-liberation \
+ && python -c "import urllib.request; urllib.request.urlretrieve('https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb', '/tmp/chrome.deb')" \
  && apt-get install -y --no-install-recommends /tmp/chrome.deb \
- && rm -f /tmp/chrome.deb \
- && ln -sf vnc.html /usr/share/novnc/index.html \
- && rm -rf /var/lib/apt/lists/*
+ && find /opt/google/chrome/locales -type f ! -name 'en-US.pak' -delete \
+ && rm -rf /tmp/chrome.deb /var/lib/apt/lists/* /var/cache/apt/* /usr/share/doc/* /usr/share/man/*
+
+# The browser viewer for signing in: noVNC's web files and websockify from pip
+# (the Debian packages would add a second Python).
+RUN pip install --no-cache-dir --no-deps websockify \
+ && python -c "import io, tarfile, urllib.request; data = urllib.request.urlopen('https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz').read(); tarfile.open(fileobj=io.BytesIO(data)).extractall('/opt')" \
+ && mv /opt/noVNC-${NOVNC_VERSION} /opt/novnc \
+ && rm -rf /opt/novnc/tests /opt/novnc/docs /opt/novnc/snap /opt/novnc/utils \
+ && ln -sf vnc.html /opt/novnc/index.html
 
 WORKDIR /app
 COPY requirements.txt ./
