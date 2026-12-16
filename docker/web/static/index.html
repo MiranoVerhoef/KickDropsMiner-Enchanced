@@ -112,9 +112,9 @@
           </div>
         </form>
         <form class="login-step hidden" id="login-code-form">
-          <p id="login-code-message">Kick sent a code to your email.</p>
+          <p id="login-code-message">Enter the code Kick asks for: from your authenticator app, or the one Kick emailed you.</p>
           <label class="field">Code
-            <input id="login-code" inputmode="numeric" autocomplete="one-time-code" required></label>
+            <input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>
           <div class="row">
             <button class="primary" type="submit">Confirm</button>
             <button type="button" class="login-cancel">Cancel</button>
@@ -132,6 +132,7 @@
           <div class="row">
             <a class="button primary" id="login-vnc" target="_blank" rel="noopener">Open the container's browser</a>
             <button id="login-finish">Done</button>
+            <button type="button" id="login-enter-code">Enter a code instead</button>
             <button type="button" class="login-cancel">Cancel</button>
           </div>
         </div>

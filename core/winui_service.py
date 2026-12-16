@@ -643,6 +643,10 @@ class WinUIBackend:
             return {"ok": True, "removed": removed, **self.state()}
 
     def sync_progress(self, _payload=None):
+        with self._lock:
+            has_account = bool(self.config.accounts)
+        if not has_account:
+            return {"ok": False, "error": "Add a Kick account first; progress is read from Kick with its login."}
         updated = self._sync_all_drop_progress(manual=True)
         return {"ok": True, "updated": updated, **self.state()}
 

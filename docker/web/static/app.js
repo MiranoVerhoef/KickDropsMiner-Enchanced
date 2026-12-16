@@ -77,6 +77,9 @@ document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click"
 
 function applyState(next) {
   state = { ...state, ...next };
+  const noAccount = !(state.accounts || []).length;
+  $("sync").disabled = noAccount;
+  $("sync").title = noAccount ? "Add a Kick account first" : "Read drop progress from Kick";
   renderMain();
   renderAccounts();
   renderSettings();
@@ -154,7 +157,13 @@ function caseRow(c, color) {
 $("start").onclick = () => command("start_queue");
 $("stop").onclick = () => command("stop_queue");
 $("skip").onclick = () => command("skip_creator");
-$("sync").onclick = () => { toast("Syncing progress", "Reading drop progress from Kick…"); command("sync_progress"); };
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  toast("Syncing progress", "Reading drop progress from Kick…");
+  const result = await command("sync_progress");
+  $("sync").disabled = !(state.accounts || []).length;
+  if (result.ok) toast("Progress synced", result.updated ? `${result.updated} drop(s) updated from Kick.` : "Everything already matches Kick.");
+};
 $("add-link-open").onclick = () => $("add-link").classList.remove("hidden");
 $("add-link-close").onclick = () => $("add-link").classList.add("hidden");
 $("add-link").onsubmit = async (event) => {
@@ -359,7 +368,7 @@ function loginStep(step, message = "") {
     $("login-vnc").classList.toggle("hidden", !info.vnc);
     $("login-vnc-note").textContent = info.vnc ? "" : "The browser viewer is turned off (KDM_VNC=0); turn it on to finish here.";
   }
-  if (step === "login-code-form") { $("login-code-message").textContent = message || "Kick sent a code to your email."; $("login-code").value = ""; $("login-code").focus(); }
+  if (step === "login-code-form") { $("login-code-message").textContent = message || "Enter the code Kick asks for: from your authenticator app, or the one Kick emailed you."; $("login-code").value = ""; $("login-code").focus(); }
   if (step === "login-busy") $("login-busy-text").textContent = message || "Signing in…";
 }
 
@@ -423,6 +432,7 @@ $("login-code-form").onsubmit = async (event) => {
   loginStep("login-busy", "Checking the code…");
   handleLoginResult(await command("login_code", { ...login, code: $("login-code").value }), "login-code-form");
 };
+$("login-enter-code").onclick = () => loginStep("login-code-form");
 $("login-use-viewer").onclick = () => loginStep("login-viewer", "Sign in to Kick in the container's browser:");
 for (const button of document.querySelectorAll(".login-cancel")) {
   button.onclick = async () => {

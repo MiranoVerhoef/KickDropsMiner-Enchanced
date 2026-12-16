@@ -694,3 +694,9 @@ class AddedDropProgressTests(unittest.TestCase):
         item = backend.config.items[-1]
         self.assertEqual(5665 * 60, item["cumulative_time"])
         self.assertEqual(5665 * 60, item["watched_seconds"])
+
+    def test_sync_progress_needs_an_account(self):
+        backend = make_backend([])
+        result = backend.sync_progress({})
+        self.assertFalse(result["ok"])
+        self.assertIn("account", result["error"])
