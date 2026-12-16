@@ -32,6 +32,37 @@
                 <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" />
             </Grid>
         </DataTemplate>
+        <DataTemplate x:Key="UpcomingTemplate">
+            <Grid Padding="12,8" ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="1.1*" />
+                    <ColumnDefinition Width="2.4*" />
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="96" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Border Width="36" Height="36" CornerRadius="5" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <Image Source="{Binding GameImage}" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Game}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <ItemsControl ItemsSource="{Binding RewardList}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsText}" />
+                </StackPanel>
+                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Time}" />
+                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" />
+            </Grid>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid Padding="28,24" RowSpacing="18">
@@ -108,6 +139,27 @@
                 HorizontalScrollBarVisibility="Disabled"
                 VerticalScrollBarVisibility="Auto">
                 <StackPanel HorizontalAlignment="Stretch">
+                    <Expander
+                        x:Name="UpcomingExpander"
+                        Margin="0,0,0,8"
+                        Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        IsExpanded="False"
+                        Visibility="Collapsed">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock x:Name="UpcomingHeaderText" FontWeight="SemiBold" Text="Upcoming drops (0)" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Add one now; the queue starts it when the drop begins." />
+                            </StackPanel>
+                        </Expander.Header>
+                        <ListView
+                            x:Name="UpcomingCampaignList"
+                            HorizontalContentAlignment="Stretch"
+                            ItemTemplate="{StaticResource UpcomingTemplate}"
+                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                            SelectionMode="None" />
+                    </Expander>
                     <ListView
                         x:Name="CampaignList"
                         HorizontalContentAlignment="Stretch"

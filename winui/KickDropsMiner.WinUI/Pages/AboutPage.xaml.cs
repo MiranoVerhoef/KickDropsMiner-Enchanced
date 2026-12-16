@@ -12,6 +12,7 @@ public sealed partial class AboutPage : Page
 {
     private readonly ObservableCollection<CampaignItem> _campaigns = [];
     private readonly ObservableCollection<CampaignItem> _expiredCampaigns = [];
+    private readonly ObservableCollection<CampaignItem> _upcomingCampaigns = [];
     private readonly ObservableCollection<string> _series = [];
     private readonly DispatcherQueue _dispatcherQueue;
 
@@ -21,6 +22,7 @@ public sealed partial class AboutPage : Page
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         CampaignList.ItemsSource = _campaigns;
         ExpiredCampaignList.ItemsSource = _expiredCampaigns;
+        UpcomingCampaignList.ItemsSource = _upcomingCampaigns;
         SeriesPicker.ItemsSource = _series;
         AccountPicker.ItemsSource = AppServices.State.Accounts;
         if (AppServices.State.Accounts.Count > 0)
@@ -92,6 +94,7 @@ public sealed partial class AboutPage : Page
 
         _campaigns.Clear();
         _expiredCampaigns.Clear();
+        _upcomingCampaigns.Clear();
         foreach (var campaign in campaigns.EnumerateArray())
         {
             AddOrUpdateCampaign(campaign);
@@ -147,10 +150,19 @@ public sealed partial class AboutPage : Page
         {
             _expiredCampaigns.Remove(expired);
         }
+        var upcoming = _upcomingCampaigns.FirstOrDefault(c => c.Id == item.Id && !string.IsNullOrWhiteSpace(item.Id));
+        if (upcoming is not null)
+        {
+            _upcomingCampaigns.Remove(upcoming);
+        }
 
         if (item.IsExpired)
         {
             _expiredCampaigns.Add(item);
+        }
+        else if (item.IsUpcoming)
+        {
+            InsertByStart(item);
         }
         else
         {
@@ -174,7 +186,7 @@ public sealed partial class AboutPage : Page
     private void RefreshSeries()
     {
         var selected = SeriesPicker.SelectedItem as string;
-        var games = _campaigns
+        var games = _campaigns.Concat(_upcomingCampaigns)
             .Select(c => c.Game)
             .Where(game => !string.IsNullOrWhiteSpace(game))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -196,7 +208,10 @@ public sealed partial class AboutPage : Page
     private static CampaignItem ToCampaignItem(JsonElement campaign)
     {
         var endsAt = ReadString(campaign, "ends_at");
+        var startsAt = ReadString(campaign, "starts_at");
         var expired = ReadBool(campaign, "is_expired", false) || HasEnded(endsAt);
+        var upcoming = !expired && HasNotStarted(startsAt, ReadBool(campaign, "has_started", true));
+        var rewards = ReadString(campaign, "rewards");
         return new CampaignItem
         {
             Id = ReadString(campaign, "id"),
@@ -205,13 +220,19 @@ public sealed partial class AboutPage : Page
             Creator = ReadString(campaign, "channels"),
             Drop = NormalizeDrop(ReadString(campaign, "rewards"), ReadString(campaign, "name")),
             Time = NormalizeTime(ReadString(campaign, "time"), ReadInt(campaign, "minutes")),
-            Status = expired ? "expired" : (ReadBool(campaign, "has_started", true) ? ReadString(campaign, "status") : "upcoming"),
+            Status = expired ? "expired" : upcoming ? "upcoming" : ReadString(campaign, "status"),
             Rewards = ReadString(campaign, "rewards"),
             Channels = ReadString(campaign, "channels"),
             GameImage = ReadString(campaign, "game_image"),
             RewardImage = ReadString(campaign, "reward_image"),
             EndsAt = endsAt,
             IsExpired = expired,
+            IsUpcoming = upcoming,
+            StartsText = upcoming ? StartsLabel(startsAt) : "",
+            StartsAtSort = DateTimeOffset.TryParse(startsAt, out var startSort) ? startSort.ToUniversalTime().ToString("O") : "",
+            RewardList = string.IsNullOrWhiteSpace(rewards)
+                ? [ReadString(campaign, "name")]
+                : rewards.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             RawJson = campaign.TryGetProperty("raw", out var raw) ? raw.GetRawText() : "{}"
         };
     }
@@ -277,7 +298,7 @@ public sealed partial class AboutPage : Page
             return;
         }
 
-        var series = _campaigns
+        var series = _campaigns.Concat(_upcomingCampaigns)
             .Where(c => string.Equals(c.Game, game, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
@@ -363,9 +384,11 @@ public sealed partial class AboutPage : Page
 
     private void MoveMissingActiveCampaignsToExpired(IReadOnlySet<string> currentIds)
     {
-        foreach (var campaign in _campaigns.Where(c => !string.IsNullOrWhiteSpace(c.Id) && !currentIds.Contains(c.Id)).ToArray())
+        foreach (var campaign in _campaigns.Concat(_upcomingCampaigns).Where(c => !string.IsNullOrWhiteSpace(c.Id) && !currentIds.Contains(c.Id)).ToArray())
         {
             _campaigns.Remove(campaign);
+            _upcomingCampaigns.Remove(campaign);
+            campaign.IsUpcoming = false;
             campaign.IsExpired = true;
             campaign.Status = "expired";
             _expiredCampaigns.Add(campaign);
@@ -375,9 +398,37 @@ public sealed partial class AboutPage : Page
 
     private void UpdateCampaignCounts()
     {
+        UpcomingHeaderText.Text = $"Upcoming drops ({_upcomingCampaigns.Count})";
+        UpcomingExpander.Visibility = _upcomingCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpiredHeaderText.Text = $"Expired drops ({_expiredCampaigns.Count})";
         ExpiredExpander.Visibility = _expiredCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        StatusText.Text = $"{_campaigns.Count} active campaign(s); {_expiredCampaigns.Count} expired.";
+        StatusText.Text = $"{_campaigns.Count} active, {_upcomingCampaigns.Count} upcoming, {_expiredCampaigns.Count} expired campaign(s).";
+    }
+
+    private void InsertByStart(CampaignItem item)
+    {
+        var index = 0;
+        while (index < _upcomingCampaigns.Count && string.CompareOrdinal(_upcomingCampaigns[index].StartsAtSort, item.StartsAtSort) <= 0)
+        {
+            index++;
+        }
+        _upcomingCampaigns.Insert(index, item);
+    }
+
+    private static bool HasNotStarted(string startsAt, bool hasStarted)
+    {
+        if (DateTimeOffset.TryParse(startsAt, out var start))
+        {
+            return start.ToUniversalTime() > DateTimeOffset.UtcNow;
+        }
+        return !hasStarted;
+    }
+
+    private static string StartsLabel(string startsAt)
+    {
+        return DateTimeOffset.TryParse(startsAt, out var start)
+            ? $"Starts {start.ToLocalTime():ddd d MMM, HH:mm}"
+            : "Starts soon";
     }
 
     private static bool HasEnded(string endsAt)

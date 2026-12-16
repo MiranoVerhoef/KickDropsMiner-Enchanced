@@ -20,7 +20,7 @@ if [ "${KDM_VNC:-1}" = "1" ]; then
     set -- -nopw
   fi
   x11vnc -display :99 -forever -shared -localhost -rfbport 5900 -quiet "$@" >/tmp/x11vnc.log 2>&1 &
-  websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
+  websockify --web /opt/novnc 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
   set --
 fi
 
