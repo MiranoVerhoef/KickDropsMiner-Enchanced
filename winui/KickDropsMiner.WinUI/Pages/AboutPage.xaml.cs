@@ -212,7 +212,7 @@ public sealed partial class AboutPage : Page
         var expired = ReadBool(campaign, "is_expired", false) || HasEnded(endsAt);
         var upcoming = !expired && HasNotStarted(startsAt, ReadBool(campaign, "has_started", true));
         var rewards = ReadString(campaign, "rewards");
-        return new CampaignItem
+        var item = new CampaignItem
         {
             Id = ReadString(campaign, "id"),
             Name = ReadString(campaign, "name"),
@@ -235,7 +235,48 @@ public sealed partial class AboutPage : Page
                 : rewards.Split(", ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             RawJson = campaign.TryGetProperty("raw", out var raw) ? raw.GetRawText() : "{}"
         };
+        if (item.IsUpcoming)
+        {
+            item.RewardRows = UpcomingRows(item, campaign);
+        }
+        return item;
     }
+
+    /// <summary>Each reward of an upcoming campaign as its own row; Kick lists one minute target per reward.</summary>
+    private static IReadOnlyList<UpcomingReward> UpcomingRows(CampaignItem item, JsonElement campaign)
+    {
+        var rows = new List<UpcomingReward>();
+        if (campaign.TryGetProperty("raw", out var raw) && raw.ValueKind == JsonValueKind.Object
+            && raw.TryGetProperty("rewards", out var rewards) && rewards.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var reward in rewards.EnumerateArray())
+            {
+                if (reward.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+                var name = ReadString(reward, "name");
+                var minutes = ReadInt(reward, "required_units");
+                rows.Add(Row(item, string.IsNullOrWhiteSpace(name) ? item.Name : name, minutes > 0 ? $"{minutes} Minutes" : item.Time));
+            }
+        }
+        if (rows.Count == 0)
+        {
+            rows.AddRange(item.RewardList.Select(name => Row(item, name, item.Time)));
+        }
+        return rows;
+    }
+
+    private static UpcomingReward Row(CampaignItem item, string name, string time) => new()
+    {
+        Game = item.Game,
+        GameImage = item.GameImage,
+        Creator = item.Creator,
+        Name = name,
+        Time = time,
+        StartsText = string.IsNullOrWhiteSpace(item.Name) ? item.StartsText : $"{item.Name} · {item.StartsText}",
+        Campaign = item,
+    };
 
     private static string NormalizeDrop(string rewards, string fallback)
     {
@@ -398,7 +439,7 @@ public sealed partial class AboutPage : Page
 
     private void UpdateCampaignCounts()
     {
-        UpcomingHeaderText.Text = $"Upcoming drops ({_upcomingCampaigns.Count})";
+        UpcomingHeaderText.Text = $"Upcoming drops ({_upcomingCampaigns.Sum(c => Math.Max(1, c.RewardRows.Count))})";
         UpcomingExpander.Visibility = _upcomingCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpiredHeaderText.Text = $"Expired drops ({_expiredCampaigns.Count})";
         ExpiredExpander.Visibility = _expiredCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -242,6 +242,39 @@ function campaignCard(c) {
       }, queued ? "In queue" : kind === "soon" ? "Add for later" : "Add")));
 }
 
+// An upcoming campaign as one card per reward, each under the game's name.
+function upcomingRewardCards(c) {
+  const rewards = Array.isArray(c.raw?.rewards) && c.raw.rewards.length
+    ? c.raw.rewards.map((r) => ({ name: r.name || c.name, minutes: r.required_units || c.minutes, image: r.image_url }))
+    : String(c.rewards || c.name).split(", ").filter(Boolean).map((name) => ({ name, minutes: c.minutes }));
+  const queued = (state.items || []).some((i) => i.drop && c.name && i.drop.startsWith(c.name));
+  const starts = !isNaN(new Date(c.starts_at))
+    ? new Date(c.starts_at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    : "soon";
+  return rewards.map((r) => {
+    const image = imageUrl(r.image || c.game_image);
+    return h("div", { class: "card campaign soon" },
+      h("div", { class: "campaign-top" },
+        image ? h("img", { src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+        h("div", {},
+          h("b", {}, c.game || c.name),
+          h("div", {}, r.name),
+          h("div", { class: "meta" }, `${r.minutes} min · ${c.channels || "any stream in the category"}`),
+          h("div", { class: "meta" }, c.name))),
+      h("div", { class: "actions" },
+        h("span", { class: "badge soon" }, `Starts · ${starts}`),
+        h("button", {
+          class: "primary", disabled: queued,
+          onclick: async (event) => {
+            event.target.disabled = true;
+            const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
+            if (result.ok) toast("Added", `${c.name} — farming starts when the drop begins`);
+            else event.target.disabled = false;
+          },
+        }, queued ? "In queue" : "Add for later")));
+  });
+}
+
 const openGroups = new Set();  // which collapsed groups the user opened
 
 function renderCampaigns() {
@@ -254,13 +287,15 @@ function renderCampaigns() {
   const nodes = [];
   for (const [key, title, list, collapsible] of groups) {
     if (!list.length) continue;
-    const grid = h("div", { class: "grid wide" }, ...list.map(campaignCard));
+    const cards = key === "upcoming" ? list.flatMap(upcomingRewardCards) : list.map(campaignCard);
+    const count = cards.length;
+    const grid = h("div", { class: "grid wide" }, ...cards);
     if (!collapsible) {
-      nodes.push(h("h2", { class: "group-title" }, `${title} (${list.length})`), grid);
+      nodes.push(h("h2", { class: "group-title" }, `${title} (${count})`), grid);
       continue;
     }
     const details = h("details", { class: `group ${key}` },
-      h("summary", { class: "group-title" }, `${title} (${list.length})`,
+      h("summary", { class: "group-title" }, `${title} (${count})`,
         key === "upcoming" ? h("span", { class: "muted small" }, " · add one now; it starts when the drop begins") : null),
       grid);
     details.open = openGroups.has(key);

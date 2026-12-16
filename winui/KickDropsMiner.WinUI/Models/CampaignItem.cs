@@ -19,6 +19,20 @@ public sealed class CampaignItem
     public string StartsText { get; set; } = "";
     public string StartsAtSort { get; set; } = "";
     public IReadOnlyList<string> RewardList { get; set; } = [];
+    /// <summary>One row per reward, for the Upcoming section.</summary>
+    public IReadOnlyList<UpcomingReward> RewardRows { get; set; } = [];
     public bool CanAdd => !IsExpired;
     public string RawJson { get; set; } = "";
+}
+
+/// <summary>A single reward of an upcoming campaign, shown as its own row.</summary>
+public sealed class UpcomingReward
+{
+    public string Game { get; init; } = "";
+    public string GameImage { get; init; } = "";
+    public string Creator { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Time { get; init; } = "";
+    public string StartsText { get; init; } = "";
+    public CampaignItem Campaign { get; init; } = null!;
 }

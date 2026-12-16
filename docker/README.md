@@ -13,20 +13,25 @@ desktop; nobody can see that screen, so the window is hidden by nature.
 # docker-compose.yml
 services:
   kickdropsminer:
-    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
+    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest   # or pin a version, e.g. :2.5.0
     container_name: kickdropsminer
     restart: unless-stopped
-    shm_size: 1gb
+    shm_size: 1gb            # Chrome needs more shared memory than Docker's 64 MB default
     ports:
-      - "8080:8080"   # web interface
-      - "6080:6080"   # browser viewer, only needed to sign in to Kick
+      - "8080:8080"          # web interface
+      - "6080:6080"          # browser viewer; only needed if Kick shows a captcha at sign-in
     environment:
-      KDM_WEB_USER: admin
-      KDM_WEB_PASSWORD: change-me
-      TZ: Europe/Amsterdam
+      KDM_WEB_USER: admin             # user name for the web interface
+      KDM_WEB_PASSWORD: change-me     # protects the web interface and the browser viewer
+      TZ: Europe/Amsterdam            # your time zone, for drop start and end times
+      # KDM_NOTIFY_URL: https://ntfy.sh/your-topic   # or a Discord webhook URL
+      # KDM_VNC_PORT: "9092"          # set when you map the viewer to another host port
+      # KDM_LOW_BANDWIDTH: "0"        # let Settings choose the stream resolution (default 160p)
     volumes:
-      - ./data:/data
+      - ./data:/data                  # your Kick login and settings; keep this folder private
 ```
+
+The same file is in [`docker/docker-compose.yml`](docker-compose.yml).
 
 ```sh
 docker compose up -d
