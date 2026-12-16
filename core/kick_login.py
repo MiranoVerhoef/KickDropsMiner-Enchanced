@@ -6,6 +6,9 @@ returns what the page asks next: "done", "code" (Kick sent a one-time code),
 """
 
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -93,11 +96,49 @@ def _code_prompt(driver):
         return ""
 
 
-def _signed_in(driver):
+_VERIFIED_TOKENS = {}
+
+
+def _session_token(driver):
     try:
-        return any(c.get("name") == "session_token" and c.get("value") for c in driver.get_cookies())
+        for cookie in driver.get_cookies():
+            if cookie.get("name") == "session_token" and cookie.get("value"):
+                return urllib.parse.unquote(cookie["value"])
     except Exception:
+        pass
+    return ""
+
+
+def _token_works(token):
+    """Ask Kick's API whether a session token is a finished login (not one waiting for 2FA)."""
+    known = _VERIFIED_TOKENS.get(token)
+    if known is not None and (known[0] or time.time() - known[1] < 3):
+        return known[0]  # a working login stays working; a refused one is asked again after 3 s
+    from core.api import DROPS_PROGRESS_URL, _LIVE_HEADERS
+    headers = {**_LIVE_HEADERS, "Accept": "application/json", "Authorization": f"Bearer {token}"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(DROPS_PROGRESS_URL, headers=headers), timeout=8) as response:
+            works = response.status == 200
+    except urllib.error.HTTPError as exc:
+        works = False if exc.code in (401, 403) else None
+    except Exception:
+        works = None
+    if works is not None:
+        _VERIFIED_TOKENS[token] = (works, time.time())
+    return works
+
+
+def _signed_in(driver):
+    """Signed in once Kick has set a session token and its API accepts it.
+
+    Kick may set the cookie before the 2FA step is done; that token is refused,
+    so the code step is not skipped. If the API cannot be reached, the cookie counts.
+    """
+    token = _session_token(driver)
+    if not token:
         return False
+    works = _token_works(token)
+    return works is not False
 
 
 def _after_submit(driver, seconds=20, grace=0):
@@ -127,10 +168,15 @@ def _after_submit(driver, seconds=20, grace=0):
     return {"step": "viewer", "message": _message(driver) or "Kick asks for something this page cannot fill in."}
 
 
-def submit_password(driver, user, password):
-    """Open Kick's sign-in form and submit the user name or email and password."""
-    if "kick.com" not in (driver.current_url or ""):
-        driver.get("https://kick.com/")
+def submit_password(driver, user, password, start_url="https://kick.com/"):
+    """Open Kick's sign-in form and submit the user name or email and password.
+
+    start_url is only changed by the end-to-end test, which uses a copy of the form.
+    """
+    if start_url != "https://kick.com/":
+        driver.get(start_url)
+    elif "kick.com" not in (driver.current_url or ""):
+        driver.get(start_url)
     accept = _wait_for(driver, COOKIE_ACCEPT, 4)
     if accept is not None:
         try:

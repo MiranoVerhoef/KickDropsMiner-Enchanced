@@ -134,6 +134,20 @@ class DirectApiTests(unittest.TestCase):
         with mock.patch.object(api, "kick_channel_info", return_value={"id": 5, "livestream": None}):
             self.assertIsNone(api.stream_counts_for_campaign("https://kick.com/x", "c1", "a"))
 
+    def test_half_finished_login_is_not_signed_in(self):
+        from core import kick_login
+        driver = mock.Mock()
+        driver.get_cookies.return_value = [{"name": "session_token", "value": "123%7Cabc"}]
+        with mock.patch.object(kick_login, "_token_works", return_value=False) as works:
+            self.assertFalse(kick_login._signed_in(driver))
+            works.assert_called_with("123|abc")
+        with mock.patch.object(kick_login, "_token_works", return_value=True):
+            self.assertTrue(kick_login._signed_in(driver))
+        with mock.patch.object(kick_login, "_token_works", return_value=None):  # API unreachable: trust the cookie
+            self.assertTrue(kick_login._signed_in(driver))
+        driver.get_cookies.return_value = []
+        self.assertFalse(kick_login._signed_in(driver))
+
 
 class WorkerApiTests(unittest.TestCase):
     def _worker(self):

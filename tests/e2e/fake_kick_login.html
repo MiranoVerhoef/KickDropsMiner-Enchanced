@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><title>Fake Kick sign-in</title></head>
+<body>
+<!-- A stand-in for Kick's sign-in dialog and its six-box 2FA screen, for CI. -->
+<button data-testid="login" onclick="document.getElementById('dlg').hidden = false">Log In</button>
+<div role="dialog" id="dlg" hidden>
+  <form id="password-step" onsubmit="event.preventDefault(); askCode();">
+    <input name="emailOrUsername" autocomplete="username">
+    <input name="password" type="password" autocomplete="current-password">
+    <button data-testid="login-submit" type="submit">Log In</button>
+  </form>
+  <div id="code-step" hidden>
+    <h2>Verify 2FA Code</h2>
+    <p>Please enter the 6-digit verification code from your authenticator</p>
+    <div id="boxes"></div>
+    <button type="button" id="verify">Log In</button>
+  </div>
+  <p id="out"></p>
+</div>
+<script>
+function askCode() {
+  // Like Kick: a session cookie already exists while the 2FA code is still missing.
+  document.cookie = "session_token=half; path=/";
+  document.getElementById('password-step').hidden = true;
+  document.getElementById('code-step').hidden = false;
+  const boxes = document.getElementById('boxes');
+  for (let i = 0; i < 6; i++) {
+    const box = document.createElement('input');
+    box.type = 'text';
+    box.addEventListener('input', () => { if (box.value && box.nextElementSibling) box.nextElementSibling.focus(); });
+    boxes.append(box);
+  }
+  boxes.firstChild.focus();
+}
+document.getElementById('verify').onclick = () => {
+  const code = [...document.querySelectorAll('#boxes input')].map((b) => b.value).join('');
+  document.getElementById('out').textContent = 'submitted:' + code;
+  if (code === '123456') document.cookie = "session_token=done; path=/";
+};
+</script>
+</body></html>

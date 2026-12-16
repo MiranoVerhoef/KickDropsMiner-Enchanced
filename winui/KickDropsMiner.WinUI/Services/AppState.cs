@@ -601,12 +601,12 @@ public sealed class AppState : INotifyPropertyChanged
 
     private static int? ReadNullableInt(JsonElement element, string property)
     {
-        return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : null;
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var result) ? result : null;
     }
 
     private static int ReadInt(JsonElement element, string property)
     {
-        return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : 0;
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var result) ? result : 0;
     }
 
     private static bool ReadBool(JsonElement element, string property, bool fallback = false)

@@ -411,7 +411,7 @@ public sealed partial class AboutPage : Page
 
     private static int ReadInt(JsonElement element, string property)
     {
-        return element.TryGetProperty(property, out var value) && value.TryGetInt32(out var result) ? result : 0;
+        return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var result) ? result : 0;
     }
 
     private static bool ReadBool(JsonElement element, string property, bool defaultValue)
