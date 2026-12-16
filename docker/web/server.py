@@ -50,7 +50,23 @@ ALLOWED_COMMANDS = {
     "update_settings", "sync_progress", "reward_history",
 }
 # Settings that point the backend at files on disk are not changeable from the web.
-BLOCKED_SETTINGS = {"chromedriver_path", "extension_path"}
+# Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
+LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
+# The player window always sits off the virtual screen, so the sign-in viewer
+# shows only the login browser; resolution is fixed while LOW_BANDWIDTH is on.
+BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_player"} | (
+    {"stream_quality", "force_160p"} if LOW_BANDWIDTH else set())
+
+
+def apply_container_settings(backend):
+    """Settings the container always uses, whatever config.json says."""
+    config = backend.config
+    config.hide_player = True
+    config.mini_player = False
+    if LOW_BANDWIDTH:
+        config.stream_quality = "160"
+        config.force_160p = True
+    config.save()
 STATE_EVENT_INTERVAL = 1.0  # seconds between state pushes per client
 
 
@@ -180,7 +196,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/events":
             return self._events()
         if path == "/api/info":
-            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD)})
+            return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_port": VNC_PORT, "password": bool(PASSWORD),
+                                          "low_bandwidth": LOW_BANDWIDTH})
         return self._static(path)
 
     def do_POST(self):
@@ -280,6 +297,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     BACKEND = WinUIBackend(HUB.publish)
+    apply_container_settings(BACKEND)
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

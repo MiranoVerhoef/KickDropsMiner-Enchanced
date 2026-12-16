@@ -60,6 +60,11 @@ jobs:
           driver = make_chrome_driver(headless=False, visible_width=800, visible_height=600, temporary_profile=True)
           driver.get('https://kick.com')
           print('Page title:', driver.title)
+          from core.hidden_window import hide_window
+          hide_window(driver, 400, 300)
+          rect = driver.get_window_rect()
+          print('Hidden window rect:', rect)
+          assert rect['x'] + rect['width'] <= 0 and rect['y'] + rect['height'] <= 0, 'player window is still on the virtual screen'
           driver.quit()
           "
 

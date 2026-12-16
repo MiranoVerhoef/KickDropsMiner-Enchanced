@@ -54,6 +54,7 @@ in again; you can remove it from `ports` or set `KDM_VNC=0`.
 | `KDM_WEB_USER` | `admin` | User name for the web interface. |
 | `KDM_WEB_PASSWORD` | empty | Password for the web interface and the browser viewer. **Set it**: without it anyone on your network can use your Kick accounts. |
 | `KDM_NOTIFY_URL` | empty | Send notifications (case claimed, drop claimed, login needed) to an [ntfy](https://ntfy.sh) topic URL or a Discord webhook URL. |
+| `KDM_LOW_BANDWIDTH` | `1` | Streams play at 160p, the lowest resolution Kick offers, to use the least bandwidth. `0` lets you choose the resolution in Settings. |
 | `KDM_VNC` | `1` | `0` turns the browser viewer (port 6080) off. |
 | `KDM_VNC_PORT` | `6080` | The port on your server that you mapped to the browser viewer (container port 6080), so the sign-in link points to it. Set it when you change the host port, for example `9092`. |
 | `KDM_VNC_URL` | empty | Address of the browser viewer when it is behind a reverse proxy, for example `https://kdm.example.com/vnc/vnc.html?autoconnect=1&resize=scale`. Empty: same host, port 6080. |

@@ -86,6 +86,14 @@ td .url { font-size: 12px; color: var(--muted); }
 .campaign img { width: 56px; height: 74px; object-fit: cover; border-radius: 6px; background: var(--surface-2); flex: none; }
 .campaign b { display: block; }
 .campaign .meta { font-size: 12px; color: var(--muted); }
+.group-title { grid-column: 1 / -1; font-size: 15px; font-weight: 600; margin: 10px 0 0; }
+.group-title:first-child { margin-top: 0; }
+.campaign.ended { opacity: .55; }
+.campaign.ended img { filter: grayscale(1); }
+.badge.active { color: var(--drop); background: color-mix(in srgb, var(--drop) 15%, transparent); }
+.badge.soon { color: var(--case); background: color-mix(in srgb, var(--case) 15%, transparent); }
+.badge.ended { color: var(--muted); }
+.campaign .actions { min-height: 32px; }
 .campaign .actions { display: flex; justify-content: space-between; align-items: center; margin-top: auto; }
 
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }

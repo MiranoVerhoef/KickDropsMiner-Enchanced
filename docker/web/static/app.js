@@ -193,31 +193,56 @@ function campaignStatus(c) {
   return { claimed: "Claimed", in_progress: "In progress" }[c.status] || "Active";
 }
 
+// Work the status out from the dates, so a list saved days ago is still right.
+function campaignKind(c) {
+  const now = Date.now();
+  const ends = Date.parse(c.ends_at), starts = Date.parse(c.starts_at);
+  if (c.is_expired || ends <= now) return "ended";
+  if (!c.has_started && !(starts <= now)) return "soon";
+  return "active";
+}
+
+function campaignCard(c) {
+  const queued = (state.items || []).some((i) => i.drop && c.name && i.drop.startsWith(c.name));
+  const image = imageUrl(c.reward_image || c.game_image);
+  const kind = campaignKind(c);
+  let status = kind === "ended" ? "Ended" : kind === "soon" ? "Starts soon"
+    : ({ claimed: "Claimed", in_progress: "In progress" }[c.status] || "Active");
+  const when = kind === "ended" ? c.ends_at : kind === "soon" ? c.starts_at : null;
+  if (when && !isNaN(new Date(when))) status += ` · ${new Date(when).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+  return h("div", { class: `card campaign ${kind}` },
+    h("div", { class: "campaign-top" },
+      image ? h("img", { src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+      h("div", {},
+        h("b", {}, c.name),
+        h("div", { class: "meta" }, `${c.game} · ${c.minutes} min`),
+        h("div", { class: "meta" }, c.rewards || ""),
+        h("div", { class: "meta" }, `Channels: ${c.channels || "-"}`))),
+    h("div", { class: "actions" },
+      h("span", { class: `badge ${kind}` }, status),
+      kind === "ended" ? null : h("button", {
+        class: "primary", disabled: queued,
+        onclick: async (event) => {
+          event.target.disabled = true;
+          const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
+          if (result.ok) toast("Added", c.name); else event.target.disabled = false;
+        },
+      }, queued ? "In queue" : "Add")));
+}
+
 function renderCampaigns() {
-  const order = (c) => (c.is_expired ? 2 : c.has_started ? 0 : 1);
-  const sorted = [...campaigns].sort((a, b) => order(a) - order(b));
-  $("campaigns").replaceChildren(...sorted.map((c) => {
-    const queued = (state.items || []).some((i) => i.drop && c.name && i.drop.startsWith(c.name));
-    const image = imageUrl(c.reward_image || c.game_image);
-    return h("div", { class: "card campaign" },
-      h("div", { class: "campaign-top" },
-        image ? h("img", { src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
-        h("div", {},
-          h("b", {}, c.name),
-          h("div", { class: "meta" }, `${c.game} · ${c.minutes} min`),
-          h("div", { class: "meta" }, c.rewards || ""),
-          h("div", { class: "meta" }, `Channels: ${c.channels || "-"}`))),
-      h("div", { class: "actions" },
-        h("span", { class: "badge" }, campaignStatus(c)),
-        h("button", {
-          class: "primary", disabled: c.is_expired || queued,
-          onclick: async (event) => {
-            event.target.disabled = true;
-            const result = await command("add_campaign", { campaign: c.raw || c, account_id: $("drops-account").value || null });
-            if (result.ok) toast("Added", c.name); else event.target.disabled = false;
-          },
-        }, queued ? "In queue" : "Add")));
-  }));
+  const groups = [
+    ["Active", campaigns.filter((c) => campaignKind(c) === "active")],
+    ["Starting soon", campaigns.filter((c) => campaignKind(c) === "soon")],
+    ["Ended", campaigns.filter((c) => campaignKind(c) === "ended")],
+  ];
+  const nodes = [];
+  for (const [title, list] of groups) {
+    if (!list.length) continue;
+    nodes.push(h("h2", { class: "group-title" }, `${title} (${list.length})`));
+    nodes.push(...list.map(campaignCard));
+  }
+  $("campaigns").replaceChildren(...nodes);
 }
 
 // ---- rewards -------------------------------------------------------------------
@@ -297,7 +322,13 @@ function renderAccounts() {
 }
 
 let info = { vnc: true, vnc_url: "", vnc_port: "6080" };
-fetch("api/info").then((r) => r.json()).then((data) => { info = data; }).catch(() => {});
+fetch("api/info").then((r) => r.json()).then((data) => {
+  info = data;
+  $("quality").disabled = !!info.low_bandwidth;
+  $("quality-note").textContent = info.low_bandwidth
+    ? "Fixed at 160p, the lowest bandwidth. Set KDM_LOW_BANDWIDTH=0 on the container to choose."
+    : "";
+}).catch(() => {});
 
 function vncUrl() {
   if (info.vnc_url) return info.vnc_url;
