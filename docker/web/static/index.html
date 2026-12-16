@@ -67,6 +67,7 @@
         <div><h1>Rewards</h1><p class="muted">What your reward cases gave, newest first.</p></div>
         <button id="rewards-refresh">Refresh</button>
       </header>
+      <div class="profiles" id="profiles"></div>
       <div class="stats">
         <div class="card stat"><span class="muted">Cases opened</span><b id="st-opened">0</b></div>
         <div class="card stat"><span class="muted">New items</span><b id="st-new">0</b></div>
@@ -94,8 +95,8 @@
     <!-- Accounts -->
     <section class="page hidden" id="page-accounts">
       <header class="page-head">
-        <div><h1>Accounts</h1><p class="muted">Kick accounts used for watching.</p></div>
-        <button class="primary" id="login-start">Add account</button>
+        <div><h1>Accounts</h1><p class="muted">Kick accounts used for watching. Logins are checked with Kick every few hours.</p></div>
+        <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="login-start">Add account</button></div>
       </header>
       <div class="card login hidden" id="login">
         <h3>Sign in to Kick</h3>

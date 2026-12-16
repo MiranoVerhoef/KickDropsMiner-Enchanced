@@ -13,6 +13,7 @@ public sealed partial class AboutPage : Page
     private readonly ObservableCollection<CampaignItem> _campaigns = [];
     private readonly ObservableCollection<CampaignItem> _expiredCampaigns = [];
     private readonly ObservableCollection<CampaignItem> _upcomingCampaigns = [];
+    private readonly ObservableCollection<UpcomingGroup> _upcomingGroups = [];
     private readonly ObservableCollection<string> _series = [];
     private readonly DispatcherQueue _dispatcherQueue;
 
@@ -22,7 +23,7 @@ public sealed partial class AboutPage : Page
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         CampaignList.ItemsSource = _campaigns;
         ExpiredCampaignList.ItemsSource = _expiredCampaigns;
-        UpcomingCampaignList.ItemsSource = _upcomingCampaigns;
+        UpcomingCampaignList.ItemsSource = _upcomingGroups;
         SeriesPicker.ItemsSource = _series;
         AccountPicker.ItemsSource = AppServices.State.Accounts;
         if (AppServices.State.Accounts.Count > 0)
@@ -437,8 +438,42 @@ public sealed partial class AboutPage : Page
         RefreshSeries();
     }
 
+    /// <summary>Upcoming rewards grouped per game (soonest first), so a whole game can be added at once.</summary>
+    private void RebuildUpcomingGroups()
+    {
+        _upcomingGroups.Clear();
+        foreach (var group in _upcomingCampaigns
+                     .GroupBy(c => string.IsNullOrWhiteSpace(c.Game) ? c.Name : c.Game, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(g => g.Min(c => c.StartsAtSort), StringComparer.Ordinal))
+        {
+            var campaigns = group.OrderBy(c => c.StartsAtSort, StringComparer.Ordinal).ToArray();
+            var rows = campaigns.SelectMany(c => c.RewardRows).ToArray();
+            var count = Math.Max(rows.Length, campaigns.Length);
+            var names = string.Join(", ", campaigns.Select(c => c.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct());
+            _upcomingGroups.Add(new UpcomingGroup
+            {
+                Game = group.Key,
+                GameImage = campaigns.Select(c => c.GameImage).FirstOrDefault(i => !string.IsNullOrWhiteSpace(i)) ?? "",
+                Summary = $"{count} reward{(count == 1 ? "" : "s")} · {names} · {campaigns[0].StartsText}",
+                AddText = $"+ Add all {group.Key}",
+                Rows = rows,
+                Campaigns = campaigns,
+            });
+        }
+    }
+
+    private async void AddUpcomingGroup_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.Tag is not UpcomingGroup group || group.Campaigns.Count == 0)
+        {
+            return;
+        }
+        await AddCampaignsAsync(group.Campaigns.ToArray(), $"all {group.Game} drops");
+    }
+
     private void UpdateCampaignCounts()
     {
+        RebuildUpcomingGroups();
         UpcomingHeaderText.Text = $"Upcoming drops ({_upcomingCampaigns.Sum(c => Math.Max(1, c.RewardRows.Count))})";
         UpcomingExpander.Visibility = _upcomingCampaigns.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ExpiredHeaderText.Text = $"Expired drops ({_expiredCampaigns.Count})";

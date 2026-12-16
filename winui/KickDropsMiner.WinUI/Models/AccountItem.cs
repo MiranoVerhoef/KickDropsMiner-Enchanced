@@ -7,6 +7,11 @@ public sealed class AccountItem : INotifyPropertyChanged
 {
     private string _name = "";
     private bool _cookiesValid;
+    private string _loginStatus = "unknown";
+    private int? _streak;
+    private int? _level;
+    private double? _levelProgress;
+    private string _levelBadge = "";
 
     public string Id { get; set; } = "";
 
@@ -28,7 +33,59 @@ public sealed class AccountItem : INotifyPropertyChanged
         }
     }
 
-    public string CookieStatus => CookiesValid ? "Valid" : "Login needed";
+    /// <summary>"ok", "expired" or "unknown": Kick's answer when the backend last checked the login.</summary>
+    public string LoginStatus
+    {
+        get => _loginStatus;
+        set
+        {
+            if (SetField(ref _loginStatus, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CookieStatus)));
+            }
+        }
+    }
+
+    public string CookieStatus => LoginStatus switch
+    {
+        "expired" => "Login expired, sign in again",
+        "ok" => "Valid (checked with Kick)",
+        _ => CookiesValid ? "Valid" : "Login needed",
+    };
+
+    public int? Streak
+    {
+        get => _streak;
+        set { if (SetField(ref _streak, value)) { Notify(nameof(StreakText)); Notify(nameof(HasProfile)); } }
+    }
+
+    public int? Level
+    {
+        get => _level;
+        set { if (SetField(ref _level, value)) { Notify(nameof(LevelText)); Notify(nameof(HasProfile)); } }
+    }
+
+    public double? LevelProgress
+    {
+        get => _levelProgress;
+        set { if (SetField(ref _levelProgress, value)) { Notify(nameof(LevelPercent)); Notify(nameof(LevelText)); } }
+    }
+
+    public string LevelBadge
+    {
+        get => _levelBadge;
+        set => SetField(ref _levelBadge, value);
+    }
+
+    public string StreakText => Streak is int days ? $"{days}-day streak" : "";
+    public string LevelText => Level is int level
+        ? LevelProgress is double progress ? $"Level {level} · {Math.Round(progress * 100)}% to {level + 1}" : $"Level {level}"
+        : "";
+    public double LevelPercent => (LevelProgress ?? 0) * 100;
+    public Microsoft.UI.Xaml.Visibility HasProfile =>
+        Streak is not null || Level is not null ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

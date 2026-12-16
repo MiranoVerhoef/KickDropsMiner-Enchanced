@@ -27,6 +27,8 @@ from core.api import (
     claimable_rewards,
     kick_live_status_by_api,
     claim_reward_cases,
+    check_kick_login,
+    fetch_kick_profile,
     reward_challenge_remaining,
     reward_challenge_title,
     fetch_top_live_channels,
@@ -86,6 +88,7 @@ class WinUIBackend:
         self._last_login_notice = {}
         self._reward_next_check = {}  # account id -> monotonic time of the next reward-case check
         self._reward_checked = set()  # accounts checked at least once since start
+        self._account_checks = {}  # account id -> login status, streak and level from Kick's API
         self._reward_running = set()
         self._started_at = time.monotonic()
         self._reward_pending = {}  # account id -> True (cases left), False (all claimed); missing = unknown
@@ -108,6 +111,7 @@ class WinUIBackend:
         threading.Thread(target=self._startup_progress_sync, daemon=True).start()
         threading.Thread(target=self._auto_start_queue, daemon=True).start()
         threading.Thread(target=self._reward_case_loop, daemon=True).start()
+        threading.Thread(target=self._account_check_loop, daemon=True).start()
         threading.Thread(target=self._farm_loop, daemon=True).start()
 
     def handle(self, command, payload=None):
@@ -134,6 +138,7 @@ class WinUIBackend:
             "cancel_login": self.cancel_login,
             "update_settings": self.update_settings,
             "sync_progress": self.sync_progress,
+            "check_accounts": self.check_accounts,
             "reward_history": self.reward_history,
             "shutdown": self.shutdown,
         }
@@ -155,7 +160,9 @@ class WinUIBackend:
                 "accounts": [
                     {
                         **account,
-                        "cookies_valid": self._cookies_valid(account.get("id")),
+                        "cookies_valid": self._cookies_valid(account.get("id"))
+                        and (getattr(self, "_account_checks", {}).get(account.get("id")) or {}).get("login") != "expired",
+                        **self._account_check_fields(account.get("id")),
                     }
                     for account in self.config.accounts
                 ],
@@ -544,6 +551,7 @@ class WinUIBackend:
                 CookieManager.save_cookies(driver, "kick.com", account_id)
             self._login_drivers.pop(login_id, None)
             self._log(f"Cookies saved for {account_name}", "Accounts", account_name)
+            threading.Thread(target=self._check_accounts, kwargs={"only": account_id}, daemon=True).start()
             return {"ok": True, "account_id": account_id, "account_name": account_name, **self.state()}
         except Exception as exc:
             return {"ok": False, "error": f"Could not save cookies: {exc}"}
@@ -919,6 +927,7 @@ class WinUIBackend:
                 force_160p=bool(self.config.force_160p),
                 stream_quality=self.config.stream_quality,
                 required_category_id=item.get("required_category_id"),
+                campaign_id=item.get("campaign_id"),
                 account_id=account_id,
                 profile_dir=chrome_profile_for_account(account_id),
             )
@@ -1006,6 +1015,7 @@ class WinUIBackend:
             worker = self.workers.get(item_id)
             ended_offline = bool(worker and getattr(worker, "ended_because_offline", False))
             ended_wrong_category = bool(worker and getattr(worker, "ended_because_wrong_category", False))
+            ended_not_counting = bool(worker and getattr(worker, "ended_because_not_counting", False))
             item = self.config.items[idx]
             if worker:
                 self._commit_worker_elapsed(item, worker)
@@ -1029,8 +1039,9 @@ class WinUIBackend:
                 self._log_item(item, f"Finished watching {self._drop_title_for_item(item)} at {self._progress_text_for_seconds(item, 0)}")
                 if campaign_id:
                     threading.Thread(target=self._sync_claimed, args=(campaign_id, item.get("account_id")), daemon=True).start()
-            elif ended_offline or ended_wrong_category:
-                reason = "wrong category" if ended_wrong_category else "streamer went offline"
+            elif ended_offline or ended_wrong_category or ended_not_counting:
+                reason = ("Kick says this stream does not count for the drop" if ended_not_counting
+                          else "wrong category" if ended_wrong_category else "streamer went offline")
                 self._log_item(item, f"{reason.capitalize()} for {self._streamer_name_from_url(item['url'])}")
                 self.config.save()
                 self._emit_state()
@@ -1569,6 +1580,64 @@ class WinUIBackend:
     def reward_history(self, _payload=None):
         with self._lock:
             return {"ok": True, "history": list(self._reward_history)}
+
+    # --- Account checks through Kick's API: login still valid, streak and level ---
+
+    ACCOUNT_CHECK_SECONDS = 3 * 60 * 60
+
+    def _account_check_fields(self, account_id):
+        check = getattr(self, "_account_checks", {}).get(account_id) or {}
+        return {
+            "login_status": check.get("login") or "unknown",
+            "streak": check.get("streak"),
+            "level": check.get("level"),
+            "level_progress": check.get("level_progress"),
+            "level_badge": check.get("level_badge") or "",
+        }
+
+    def check_accounts(self, _payload=None):
+        """Check every account's login (and read streak and level) right away."""
+        self._check_accounts()
+        return {"ok": True, **self.state()}
+
+    def _check_accounts(self, only=None):
+        with self._lock:
+            accounts = [(a.get("id"), a.get("name") or a.get("id")) for a in self.config.accounts if a.get("id")]
+        changed = False
+        for account_id, name in accounts:
+            if only and account_id != only:
+                continue
+            login = check_kick_login(account_id)
+            status = "ok" if login is True else "expired" if login is False else "unknown"
+            entry = {"login": status, "checked": time.time()}
+            if login is True:
+                try:
+                    entry.update(fetch_kick_profile(account_id))
+                except Exception as exc:
+                    debug_print(f"DEBUG: Reading streak and level failed: {exc}")
+            with self._lock:
+                before = (self._account_checks.get(account_id) or {}).get("login")
+                self._account_checks[account_id] = entry
+            changed = True
+            if status == "expired" and before != "expired":
+                self._log(f"Kick no longer accepts the login of {name}; sign in again on the Accounts page", "Accounts", name)
+                self._notify("Kick login needed", f"Sign in again for {name}.")
+            elif status == "ok" and before == "expired":
+                self._log(f"Login of {name} works again", "Accounts", name)
+        if changed:
+            self._emit_state()
+
+    def _account_check_loop(self):
+        time.sleep(5)
+        while self._running and not self._shutting_down:
+            try:
+                self._check_accounts()
+            except Exception as exc:
+                debug_print(f"DEBUG: Account check failed: {exc}")
+            for _ in range(int(self.ACCOUNT_CHECK_SECONDS / 5)):
+                if self._shutting_down or not self._running:
+                    return
+                time.sleep(5)
 
     def _reward_case_loop(self):
         while self._running and not self._shutting_down:

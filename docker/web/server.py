@@ -45,7 +45,7 @@ VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 # Commands the web interface may run. "shutdown" stays with the container.
 ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
-    "add_campaigns", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
+    "add_campaigns", "check_accounts", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",

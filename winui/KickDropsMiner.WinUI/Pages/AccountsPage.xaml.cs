@@ -13,6 +13,23 @@ public sealed partial class AccountsPage : Page
         _ = State.RefreshFromBridgeAsync();
     }
 
+    private async void CheckLogins_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        CheckLoginsButton.IsEnabled = false;
+        try
+        {
+            var result = await AppServices.Bridge.SendCommandAsync("check_accounts");
+            if (result.HasValue)
+            {
+                State.ApplyBackendState(result.Value);
+            }
+        }
+        finally
+        {
+            CheckLoginsButton.IsEnabled = true;
+        }
+    }
+
     private async void AddAccount_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         await RunLoginFlowAsync(null);

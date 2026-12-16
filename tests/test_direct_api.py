@@ -99,6 +99,79 @@ class DirectApiTests(unittest.TestCase):
                 mock.patch.object(api.urllib.request, "urlopen", side_effect=AssertionError("request sent")):
             self.assertEqual(api.kick_api_request(api.DROPS_PROGRESS_URL, auth=True), (401, None))
 
+    def test_login_check(self):
+        with mock.patch.object(api, "_account_session", return_value=("tok", "")):
+            with mock.patch.object(api, "kick_api_request", return_value=(200, {"data": []})):
+                self.assertTrue(api.check_kick_login("a"))
+            with mock.patch.object(api, "kick_api_request", return_value=(403, {"data": {"type": "Forbidden"}})):
+                self.assertFalse(api.check_kick_login("a"))
+            with mock.patch.object(api, "kick_api_request", return_value=(403, None)):  # Cloudflare page
+                self.assertIsNone(api.check_kick_login("a"))
+        with mock.patch.object(api, "_account_session", return_value=("", "")):
+            self.assertFalse(api.check_kick_login("a"))
+
+    def test_profile(self):
+        answers = {
+            f"{api.KICK_API}/gamification/streak": (200, {"data": {"current_streak": 6}}),
+            f"{api.KICK_API}/gamification/user/level": (200, {"data": {"level": 24, "progress_xp": 1956, "xp_to_next_level": 157,
+                                                                           "badge": {"image_url": "https://x/b.png"}}}),
+        }
+        with mock.patch.object(api, "kick_api_request", side_effect=lambda url, **kw: answers[url]):
+            profile = api.fetch_kick_profile("a")
+        self.assertEqual((profile["streak"], profile["level"], profile["level_badge"]), (6, 24, "https://x/b.png"))
+        self.assertAlmostEqual(profile["level_progress"], 0.926, places=3)
+
+    def test_stream_counts_for_campaign(self):
+        channel = {"id": 5, "livestream": {"is_live": True, "categories": [{"id": 13}]}}
+        with mock.patch.object(api, "kick_channel_info", return_value=channel):
+            with mock.patch.object(api, "kick_api_request", return_value=(200, {"data": [{"id": "c1"}]})) as request:
+                self.assertTrue(api.stream_counts_for_campaign("https://kick.com/x", "c1", "a"))
+                self.assertIn("channel_id=5&category_id=13", request.call_args[0][0])
+            with mock.patch.object(api, "kick_api_request", return_value=(200, {"data": []})):
+                self.assertFalse(api.stream_counts_for_campaign("https://kick.com/x", "c1", "a"))
+            with mock.patch.object(api, "kick_api_request", return_value=(0, None)):
+                self.assertIsNone(api.stream_counts_for_campaign("https://kick.com/x", "c1", "a"))
+        with mock.patch.object(api, "kick_channel_info", return_value={"id": 5, "livestream": None}):
+            self.assertIsNone(api.stream_counts_for_campaign("https://kick.com/x", "c1", "a"))
+
+
+class WorkerApiTests(unittest.TestCase):
+    def _worker(self):
+        from core.worker import StreamWorker
+        worker = StreamWorker.__new__(StreamWorker)
+        worker.url = "https://kick.com/streamer"
+        worker.driver = mock.Mock()
+        worker._last_live_check = 0.0
+        worker._live_check_interval = 30
+        worker._last_live_value = True
+        worker._last_live_source = ""
+        return worker
+
+    def test_live_check_uses_the_api_not_the_page(self):
+        worker = self._worker()
+        with mock.patch.object(api, "kick_live_status_by_api", return_value=False):
+            self.assertFalse(worker.is_stream_live())
+        worker.driver.execute_async_script.assert_not_called()
+        self.assertEqual(worker._last_live_source, "api")
+
+    def test_category_uses_the_api_not_the_page(self):
+        worker = self._worker()
+        with mock.patch.object(api, "kick_channel_category_id", return_value=13):
+            self.assertEqual(worker.get_streamer_category_id(), 13)
+        worker.driver.execute_async_script.assert_not_called()
+
+    def test_switches_only_after_kick_says_no_twice(self):
+        worker = self._worker()
+        worker.campaign_id, worker.account_id = "c1", "a"
+        worker._last_counts_check, worker._counts_check_interval, worker._not_counting_checks = 0.0, 300, 0
+        with mock.patch.object(api, "stream_counts_for_campaign", return_value=False):
+            self.assertFalse(worker._stream_stopped_counting())
+            worker._last_counts_check = 0.0
+            self.assertTrue(worker._stream_stopped_counting())
+        worker._not_counting_checks, worker._last_counts_check = 1, 0.0
+        with mock.patch.object(api, "stream_counts_for_campaign", return_value=None):
+            self.assertFalse(worker._stream_stopped_counting())
+
 
 if __name__ == "__main__":
     unittest.main()

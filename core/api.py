@@ -68,6 +68,56 @@ def kick_live_status_by_api(url: str, use_cache=True):
     return status
 
 
+def kick_channel_info(url):
+    """Kick's channel record (id, livestream, ...) through its API, or None."""
+    username = _kick_username_from_url(url)
+    if not username:
+        return None
+    try:
+        request = urllib.request.Request(f"https://kick.com/api/v2/channels/{username}", headers=_LIVE_HEADERS)
+        with urllib.request.urlopen(request, timeout=6) as response:
+            data = json.load(response)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _live_category_id(channel):
+    livestream = channel.get("livestream") if isinstance(channel, dict) else None
+    if livestream and livestream.get("is_live"):
+        categories = livestream.get("categories") or []
+        if categories and isinstance(categories[0], dict):
+            return categories[0].get("id")
+    return None
+
+
+def kick_channel_category_id(url):
+    """Category id of a channel's current livestream through Kick's API; None when offline or unknown."""
+    return _live_category_id(kick_channel_info(url))
+
+
+def stream_counts_for_campaign(url, campaign_id, account_id=None):
+    """Ask Kick whether watching this live stream now earns progress for the campaign.
+
+    True or False when Kick says so; None when it cannot be told (offline, network,
+    no login), so callers keep watching rather than switch on a guess.
+    """
+    if not campaign_id:
+        return None
+    channel = kick_channel_info(url)
+    category_id = _live_category_id(channel)
+    if not channel or not channel.get("id") or category_id is None:
+        return None
+    query = urllib.parse.urlencode({"channel_id": channel["id"], "category_id": category_id})
+    status, payload = kick_api_request(f"{KICK_API}/drops/campaigns/livestream?{query}", account_id=account_id, auth=True)
+    if status == 401:
+        status, payload = kick_api_request(f"{KICK_API}/drops/campaigns/livestream?{query}")
+    campaigns = _api_data_list(status, payload)
+    if campaigns is None:
+        return None
+    return any(isinstance(c, dict) and str(c.get("id")) == str(campaign_id) for c in campaigns)
+
+
 def kick_live_statuses(urls, max_workers=8):
     """Check many channels at once. Returns {url: True | False | None} in input order."""
     unique = [u for i, u in enumerate(urls) if u and u not in urls[:i]]
@@ -926,6 +976,38 @@ def reward_challenge_remaining(challenge):
         return max(0.0, float(condition.get("threshold") or 0) - float(condition.get("progress") or 0))
     except (TypeError, ValueError):
         return None
+
+
+def check_kick_login(account_id=None):
+    """Is the account's saved Kick login still accepted? True, False, or None when unknown."""
+    if not _account_session(account_id)[0]:
+        return False
+    status, payload = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
+    if status == 200:
+        return True
+    # Kick answers a dead login with JSON "Forbidden"; a Cloudflare block is an HTML page.
+    if status in (401, 403) and isinstance(payload, dict):
+        return False
+    return None
+
+
+def fetch_kick_profile(account_id=None):
+    """The account's watch streak and level from Kick's API (keys are None when unknown)."""
+    profile = {"streak": None, "level": None, "level_progress": None, "level_badge": ""}
+    status, payload = kick_api_request(f"{KICK_API}/gamification/streak", account_id=account_id, auth=True)
+    data = payload.get("data") if status == 200 and isinstance(payload, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("current_streak"), int):
+        profile["streak"] = data["current_streak"]
+    status, payload = kick_api_request(f"{KICK_API}/gamification/user/level", account_id=account_id, auth=True)
+    data = payload.get("data") if status == 200 and isinstance(payload, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("level"), int):
+        profile["level"] = data["level"]
+        done, left = data.get("progress_xp"), data.get("xp_to_next_level")
+        if isinstance(done, (int, float)) and isinstance(left, (int, float)) and done + left > 0:
+            profile["level_progress"] = round(done / (done + left), 3)
+        badge = data.get("badge") if isinstance(data.get("badge"), dict) else {}
+        profile["level_badge"] = badge.get("image_url") or ""
+    return profile
 
 
 def _finish_reward_result(result, challenges):

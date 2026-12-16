@@ -40,9 +40,12 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock FontSize="30" FontWeight="SemiBold" Text="Accounts" />
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Kick login cookies and account bindings." />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Kick logins, checked with Kick every few hours." />
             </StackPanel>
-            <Button Grid.Column="1" Click="AddAccount_Click" Content="Add account" Style="{StaticResource AccentButtonStyle}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                <Button x:Name="CheckLoginsButton" Click="CheckLogins_Click" Content="Check logins" />
+                <Button Click="AddAccount_Click" Content="Add account" Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1" Padding="12,0" Height="38" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" ColumnSpacing="12">

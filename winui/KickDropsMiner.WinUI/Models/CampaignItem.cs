@@ -25,6 +25,17 @@ public sealed class CampaignItem
     public string RawJson { get; set; } = "";
 }
 
+/// <summary>All upcoming rewards of one game, with one button to add them all.</summary>
+public sealed class UpcomingGroup
+{
+    public string Game { get; init; } = "";
+    public string GameImage { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public string AddText { get; init; } = "";
+    public IReadOnlyList<UpcomingReward> Rows { get; init; } = [];
+    public IReadOnlyList<CampaignItem> Campaigns { get; init; } = [];
+}
+
 /// <summary>A single reward of an upcoming campaign, shown as its own row.</summary>
 public sealed class UpcomingReward
 {

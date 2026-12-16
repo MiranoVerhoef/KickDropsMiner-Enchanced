@@ -417,6 +417,7 @@ public sealed class PythonBridgeClient
             "start_login" => TimeSpan.FromSeconds(90),
             "fetch_drops" => TimeSpan.FromMinutes(3),
             "sync_progress" => TimeSpan.FromMinutes(3),
+            "check_accounts" => TimeSpan.FromMinutes(2),
             _ => TimeSpan.FromSeconds(30),
         };
     }
