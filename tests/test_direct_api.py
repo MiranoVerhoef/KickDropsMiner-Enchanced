@@ -149,6 +149,64 @@ class DirectApiTests(unittest.TestCase):
         self.assertFalse(kick_login._signed_in(driver))
 
 
+class AccountNameTests(unittest.TestCase):
+    def make_backend(self, accounts):
+        from core.winui_service import WinUIBackend
+        backend = WinUIBackend.__new__(WinUIBackend)
+        backend.config = mock.Mock()
+        backend.config.accounts = accounts
+        backend._login_drivers = {"L": mock.Mock()}
+        backend._login_users = {"L": "someone@example.com"}
+        backend._log = mock.Mock()
+        backend.state = mock.Mock(return_value={})
+        backend._check_accounts = mock.Mock()
+        return backend
+
+    def test_username_from_kick_api(self):
+        from core import winui_service
+        backend = self.make_backend([])
+        backend.config.add_account.return_value = "mr_snuggle"
+        with mock.patch.object(winui_service.kick_login, "_session_token", return_value="tok"), \
+             mock.patch.object(winui_service, "fetch_kick_username", return_value="Mr_Snuggle"), \
+             mock.patch.object(winui_service.CookieManager, "save_cookies"):
+            result = backend.finish_login({"login_id": "L"})
+        self.assertTrue(result["ok"])
+        backend.config.add_account.assert_called_with("Mr_Snuggle", kick_username="Mr_Snuggle")
+
+    def test_typed_name_when_kick_does_not_say(self):
+        from core import winui_service
+        backend = self.make_backend([])
+        backend.config.add_account.return_value = "someone"
+        backend._detect_logged_in_kick_name = mock.Mock(return_value=None)
+        with mock.patch.object(winui_service.kick_login, "_session_token", return_value="tok"), \
+             mock.patch.object(winui_service, "fetch_kick_username", return_value=None), \
+             mock.patch.object(winui_service.CookieManager, "save_cookies"):
+            result = backend.finish_login({"login_id": "L"})
+        self.assertTrue(result["ok"])
+        backend.config.add_account.assert_called_with("someone", kick_username=None)
+
+    def test_relogin_keeps_a_chosen_name(self):
+        from core import winui_service
+        backend = self.make_backend([{"id": "mr_snuggle", "name": "Main account", "kick_username": "Mr_Snuggle"}])
+        with mock.patch.object(winui_service.kick_login, "_session_token", return_value="tok"), \
+             mock.patch.object(winui_service, "fetch_kick_username", return_value="Mr_Snuggle"), \
+             mock.patch.object(winui_service.CookieManager, "save_cookies"):
+            result = backend.finish_login({"login_id": "L", "account_id": "mr_snuggle"})
+        self.assertEqual(result["account_name"], "Main account")
+        backend.config.update_account_name.assert_not_called()
+
+    def test_config_keeps_username_and_chosen_name(self):
+        import tempfile
+        from core.config import Config
+        cfg = Config.__new__(Config)
+        cfg.accounts = [{"id": "a", "name": "Old_Name", "kick_username": "Old_Name"}, {"id": "b", "name": "Friendly", "kick_username": "B"}]
+        cfg.save = mock.Mock()
+        cfg.set_kick_username("a", "New_Name")
+        cfg.set_kick_username("b", "B2")
+        self.assertEqual(cfg.accounts[0]["name"], "New_Name")  # was never renamed: follows Kick
+        self.assertEqual(cfg.accounts[1]["name"], "Friendly")  # renamed by hand: stays
+
+
 class WorkerApiTests(unittest.TestCase):
     def _worker(self):
         from core.worker import StreamWorker

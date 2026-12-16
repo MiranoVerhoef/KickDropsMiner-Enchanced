@@ -15,13 +15,15 @@
                     <ColumnDefinition Width="1.2*" />
                     <ColumnDefinition Width="100" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Name}" />
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Id}" TextTrimming="CharacterEllipsis" />
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding KickUserText}" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding CookieStatus}" />
-                <Button Grid.Column="3" Click="LoginAccount_Click" Content="Login" Tag="{Binding Id}" />
-                <Button Grid.Column="4" Click="RemoveAccount_Click" Content="Remove" Tag="{Binding Id}" />
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
+                    <Button Click="RenameAccount_Click" Content="Rename" Tag="{Binding Id}" />
+                    <Button Click="LoginAccount_Click" Content="Login" Tag="{Binding Id}" />
+                    <Button Click="RemoveAccount_Click" Content="Remove" Tag="{Binding Id}" />
+                </StackPanel>
             </Grid>
         </DataTemplate>
     </Page.Resources>
@@ -54,13 +56,10 @@
                 <ColumnDefinition Width="1.2*" />
                 <ColumnDefinition Width="100" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Account" />
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Id" />
-            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Cookies" />
-            <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Login" />
-            <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Remove" />
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Kick user" />
+            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Login" />
         </Grid>
 
         <ListView

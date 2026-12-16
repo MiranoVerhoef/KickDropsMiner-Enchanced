@@ -357,14 +357,16 @@ def _account_session(account_id=None):
     return urllib.parse.unquote(token), jar
 
 
-def kick_api_request(url, method="GET", account_id=None, auth=False, body=None, timeout=15):
+def kick_api_request(url, method="GET", account_id=None, auth=False, body=None, timeout=15, token=None):
     """Call Kick's web API directly, without Chrome.
 
     Returns (status, parsed JSON or None). Status 0 means a network error,
     401 without a request means the account has no saved login.
     """
     headers = {**_LIVE_HEADERS, "Accept": "application/json", "Origin": "https://kick.com"}
-    if auth:
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif auth:
         token, jar = _account_session(account_id)
         if not token:
             return 401, None
@@ -390,6 +392,22 @@ def kick_api_request(url, method="GET", account_id=None, auth=False, body=None, 
         return status, json.loads(raw.decode("utf-8")) if raw else None
     except ValueError:
         return status, None  # e.g. a Cloudflare page instead of JSON
+
+
+KICK_USER_URL = "https://kick.com/api/v1/user"
+
+
+def fetch_kick_username(account_id=None, token=None):
+    """The Kick user name of a saved account, or of a session token; None when Kick does not say."""
+    if token:
+        status, payload = kick_api_request(KICK_USER_URL, token=token, timeout=10)
+    else:
+        status, payload = kick_api_request(KICK_USER_URL, account_id=account_id, auth=True, timeout=10)
+    if status != 200 or not isinstance(payload, dict):
+        return None
+    user = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    name = user.get("username")
+    return name.strip() if isinstance(name, str) and name.strip() else None
 
 
 def _api_data_list(status, payload):

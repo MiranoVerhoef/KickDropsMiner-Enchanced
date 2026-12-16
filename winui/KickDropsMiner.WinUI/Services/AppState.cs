@@ -373,6 +373,7 @@ public sealed class AppState : INotifyPropertyChanged
             }
 
             existing.Name = ReadString(data, "name");
+            existing.KickUsername = ReadString(data, "kick_username");
             existing.CookiesValid = ReadBool(data, "cookies_valid");
             existing.LoginStatus = ReadString(data, "login_status") is { Length: > 0 } login ? login : "unknown";
             existing.Streak = ReadNullableInt(data, "streak");

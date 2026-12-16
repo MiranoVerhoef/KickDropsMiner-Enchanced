@@ -29,6 +29,7 @@ from core.api import (
     claim_reward_cases,
     check_kick_login,
     fetch_kick_profile,
+    fetch_kick_username,
     reward_challenge_remaining,
     reward_challenge_title,
     fetch_top_live_channels,
@@ -73,6 +74,7 @@ class WinUIBackend:
         self._last_progress_log = {}
         self._last_progress_sync = {}
         self._login_drivers = {}
+        self._login_users = {}  # what was typed as user name at a web sign-in, for the account name
         self._start_wait_timer = None
         self._status = "Ready"
         self._lock = threading.RLock()
@@ -539,17 +541,27 @@ class WinUIBackend:
         if driver is None:
             return {"ok": False, "error": "No login session is active"}
         try:
-            detected_name = self._detect_logged_in_kick_name(driver)
-            account_name = detected_name or fallback_name
+            # Kick's own API first, then the page; else the name typed at sign-in.
+            token = kick_login._session_token(driver)
+            detected_name = (fetch_kick_username(token=token) if token else None) or self._detect_logged_in_kick_name(driver)
+            typed = (getattr(self, "_login_users", {}).get(login_id) or "").strip()
+            typed_name = typed.split("@", 1)[0] if "@" in typed else typed
+            account_name = detected_name or fallback_name or typed_name
             if not account_name:
                 return {"ok": False, "needs_name": True, "error": "Kick username could not be detected."}
             if account_id:
                 CookieManager.save_cookies(driver, "kick.com", account_id)
-                self.config.update_account_name(account_id, account_name)
+                if detected_name:
+                    self.config.set_kick_username(account_id, detected_name)
+                # A name chosen with Rename stays; only a re-login of an unnamed account sets it.
+                if not self._account_name(account_id) or self._account_name(account_id) == account_id:
+                    self.config.update_account_name(account_id, account_name)
+                account_name = self._account_name(account_id)
             else:
-                account_id = self.config.add_account(account_name)
+                account_id = self.config.add_account(account_name, kick_username=detected_name)
                 CookieManager.save_cookies(driver, "kick.com", account_id)
             self._login_drivers.pop(login_id, None)
+            getattr(self, "_login_users", {}).pop(login_id, None)
             self._log(f"Cookies saved for {account_name}", "Accounts", account_name)
             threading.Thread(target=self._check_accounts, kwargs={"only": account_id}, daemon=True).start()
             return {"ok": True, "account_id": account_id, "account_name": account_name, **self.state()}
@@ -572,6 +584,7 @@ class WinUIBackend:
         password = str(payload.get("password") or "")
         if not user or not password:
             return {"ok": False, "error": "Enter your Kick email or user name and password."}
+        self.__dict__.setdefault("_login_users", {})[login_id] = user
         try:
             result = kick_login.submit_password(driver, user, password)
         except Exception as exc:
@@ -600,6 +613,7 @@ class WinUIBackend:
     def cancel_login(self, payload):
         login_id = payload.get("login_id") or payload.get("account_id")
         driver = self._login_drivers.pop(login_id, None)
+        getattr(self, "_login_users", {}).pop(login_id, None)
         if driver:
             try:
                 driver.quit()
@@ -1615,6 +1629,11 @@ class WinUIBackend:
                     entry.update(fetch_kick_profile(account_id))
                 except Exception as exc:
                     debug_print(f"DEBUG: Reading streak and level failed: {exc}")
+                if not self._kick_username(account_id):
+                    username = fetch_kick_username(account_id)
+                    if username:
+                        with self._lock:
+                            self.config.set_kick_username(account_id, username)
             with self._lock:
                 before = (self._account_checks.get(account_id) or {}).get("login")
                 self._account_checks[account_id] = entry
@@ -2545,6 +2564,12 @@ class WinUIBackend:
             return parsed.path.strip("/").split("/")[0] or url
         except Exception:
             return url
+
+    def _kick_username(self, account_id):
+        for account in self.config.accounts:
+            if account.get("id") == account_id:
+                return account.get("kick_username") or ""
+        return ""
 
     def _account_name(self, account_id):
         if not account_id:

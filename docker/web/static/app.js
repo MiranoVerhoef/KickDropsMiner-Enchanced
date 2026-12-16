@@ -423,14 +423,15 @@ function renderAccounts() {
   const accounts = state.accounts || [];
   $("accounts-empty").classList.toggle("hidden", accounts.length > 0);
   $("accounts").replaceChildren(...accounts.map((a) => h("tr", {},
-    h("td", {}, h("b", {}, a.name || a.id)),
+    h("td", {}, h("b", {}, a.name || a.id),
+      a.kick_username && a.kick_username !== a.name ? h("div", { class: "meta" }, `@${a.kick_username}`) : null),
     h("td", {}, a.login_status === "expired"
       ? h("span", { class: "badge expired" }, "Login expired · sign in again")
       : h("span", { class: `badge ${a.login_status === "ok" ? "active" : ""}` },
         a.login_status === "ok" ? "Signed in · checked with Kick" : a.cookies_valid ? "Signed in" : "Sign in again")),
     h("td", { style: "text-align:right" },
       h("button", { class: "link", onclick: () => startLogin(a.id) }, "Sign in again"),
-      h("button", { class: "link", onclick: () => { const name = prompt("New name", a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
+      h("button", { class: "link", onclick: () => { const name = prompt(`Name shown here${a.kick_username ? ` (the Kick account stays @${a.kick_username})` : ""}`, a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
       h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove")))));
 }
 
