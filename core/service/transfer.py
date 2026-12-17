@@ -63,9 +63,9 @@ class TransferMixin:
             try:
                 data = json.loads(data)
             except ValueError:
-                return {"ok": False, "error": "That is not a Kick Drop Miner export file."}
+                return {"ok": False, "error": "That is not a StreamDrop Miner export file."}
         if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
-            return {"ok": False, "error": "That is not a Kick Drop Miner export file."}
+            return {"ok": False, "error": "That is not a StreamDrop Miner export file."}
         if int(data.get("version") or 0) > EXPORT_VERSION:
             return {"ok": False, "error": "This export comes from a newer version; update this app first."}
 

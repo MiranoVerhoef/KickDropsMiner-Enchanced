@@ -101,7 +101,7 @@ class WebViewerTests(unittest.TestCase):
     def test_only_the_install_files_skip_the_password(self):
         status, body = self.get("/manifest.webmanifest", auth=False)
         self.assertEqual(200, status)
-        self.assertIn(b"Kick Drop Miner", body)
+        self.assertIn(b"StreamDrop Miner", body)
         self.assertEqual(self.get("/icon-192.png", auth=False)[0], 200)
         self.assertEqual(self.get("/index.html", auth=False)[0], 401)
         self.assertEqual(self.get("/app.js", auth=False)[0], 401)

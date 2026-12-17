@@ -93,7 +93,7 @@ public partial class App : Application
         }
 
         _trayHintShown = true;
-        Notifier.Show("Kick Drop Miner is still running", "It keeps watching in the background. Right-click the tray icon to exit.");
+        Notifier.Show("StreamDrop Miner is still running", "It keeps watching in the background. Right-click the tray icon to exit.");
     }
 
     public void ExitApplication()
@@ -117,7 +117,7 @@ public partial class App : Application
     {
         try
         {
-            _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "Kick Drop Miner")
+            _tray = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"), "StreamDrop Miner")
             {
                 IsQueueRunning = () => AppServices.State.QueueRunning
             };
@@ -137,7 +137,7 @@ public partial class App : Application
             {
                 if (e.PropertyName == nameof(AppState.StatusText))
                 {
-                    _tray?.SetTooltip($"Kick Drop Miner - {AppServices.State.StatusText}");
+                    _tray?.SetTooltip($"StreamDrop Miner - {AppServices.State.StatusText}");
                 }
             };
         }

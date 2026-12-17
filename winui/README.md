@@ -1,4 +1,4 @@
-# Kick Drop Miner WinUI 3 Migration
+# StreamDrop Miner WinUI 3 Migration
 
 This folder contains the native Windows UI migration.
 

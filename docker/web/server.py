@@ -1,4 +1,4 @@
-"""Web server for the Docker version of Kick Drop Miner.
+"""Web server for the Docker version of StreamDrop Miner.
 
 Wraps the same backend the Windows app uses (core.winui_service.WinUIBackend):
   POST /api/command/<name>   run a backend command with a JSON payload
@@ -183,7 +183,7 @@ def release_notes(limit=8):
 class UpdateCheck:
     """The newest release on GitHub, checked every 6 hours; notifies once per new version."""
 
-    URL = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest"
+    URL = "https://api.github.com/repos/BlameTheDNS/StreamDropMiner/releases/latest"
     INTERVAL = 6 * 60 * 60
 
     def __init__(self):
@@ -211,7 +211,7 @@ class UpdateCheck:
             self.latest = {"version": version, "url": release.get("html_url", "")}
             if first_time and BACKEND is not None:
                 BACKEND._notify("New version available",
-                                f"Kick Drop Miner {version} is out. Pull the :latest image to update.",
+                                f"StreamDrop Miner {version} is out. Pull the :latest image to update.",
                                 event="update_available")
 
     def loop(self):
@@ -252,7 +252,7 @@ BACKEND = None  # created in main() so the server is listening before Chrome sta
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "KickDropsMiner"
+    server_version = "StreamDropMiner"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # keep the container log for the miner itself
@@ -276,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _deny(self):
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Kick Drop Miner", charset="UTF-8"')
+        self.send_header("WWW-Authenticate", 'Basic realm="StreamDrop Miner", charset="UTF-8"')
         self.send_header("Content-Length", "0")
         self.end_headers()
 
@@ -427,7 +427,7 @@ def main():
     if not PASSWORD:
         print("WARNING: KDM_WEB_PASSWORD is not set; anyone who can reach port "
               f"{PORT} can control the miner and its Kick accounts.", file=sys.stderr)
-    print(f"Kick Drop Miner web interface on http://{HOST}:{PORT}", flush=True)
+    print(f"StreamDrop Miner web interface on http://{HOST}:{PORT}", flush=True)
 
     stopping = threading.Event()
 

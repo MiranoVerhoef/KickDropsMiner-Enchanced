@@ -11,12 +11,12 @@
   <Identity
     Name="CE734259-A2B4-487E-A243-DC5705CC9FA1"
     Publisher="CN=AppPublisher"
-    Version="2.9.0.0" />
+    Version="2.9.1.0" />
 
   <mp:PhoneIdentity PhoneProductId="CE734259-A2B4-487E-A243-DC5705CC9FA1" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>KickDropsMiner.WinUI</DisplayName>
+    <DisplayName>StreamDrop Miner</DisplayName>
     <PublisherDisplayName>AppPublisher</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -35,8 +35,8 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="KickDropsMiner.WinUI"
-        Description="KickDropsMiner.WinUI"
+        DisplayName="StreamDrop Miner"
+        Description="StreamDrop Miner"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

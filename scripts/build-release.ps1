@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Builds the Kick Drop Miner installer: Python backend (PyInstaller), WinUI app and Inno Setup package.
+  Builds the StreamDrop Miner installer: Python backend (PyInstaller), WinUI app and Inno Setup package.
 
 .EXAMPLE
   ./scripts/build-release.ps1 -Version 2.2.0
-  Output: build/release/KickDropsMiner_v2.2.0_Setup.exe
+  Output: build/release/StreamDropMiner_v2.2.0_Setup.exe
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -17,7 +17,7 @@ $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $root
 
 $build = Join-Path $root "build"
-$stage = Join-Path $build "release/KickDropsMiner_v$Version"
+$stage = Join-Path $build "release/StreamDropMiner_v$Version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
@@ -59,6 +59,6 @@ if (-not $Iscc) { throw "Inno Setup (ISCC.exe) not found" }
 & $Iscc "/DMyAppVersion=$Version" "/DSourceDir=$stage" (Join-Path $root "installer/KickDropsMiner.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-$setup = Join-Path $build "release/KickDropsMiner_v${Version}_Setup.exe"
+$setup = Join-Path $build "release/StreamDropMiner_v${Version}_Setup.exe"
 if (-not (Test-Path $setup)) { throw "Installer not produced" }
 Write-Host "Built $setup"

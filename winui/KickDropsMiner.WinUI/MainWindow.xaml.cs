@@ -108,7 +108,7 @@ public sealed partial class MainWindow : Window
             UpdateBar.IsOpen = true;
             if (isNew && !userRequested)
             {
-                Notifier.Show("Update available", $"Kick Drop Miner {update.Version.ToString(3)} is ready to install.");
+                Notifier.Show("Update available", $"StreamDrop Miner {update.Version.ToString(3)} is ready to install.");
             }
         });
         return update;
