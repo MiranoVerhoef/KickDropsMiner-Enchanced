@@ -13,7 +13,7 @@ desktop; nobody can see that screen, so the window is hidden by nature.
 # docker-compose.yml
 services:
   kickdropsminer:
-    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest   # or pin a version, e.g. :2.5.0
+    image: ghcr.io/blamethedns/streamdropminer:latest   # or pin a version, e.g. :2.5.0
     container_name: kickdropsminer
     restart: unless-stopped
     shm_size: 1gb            # Chrome needs more shared memory than Docker's 64 MB default

@@ -6,9 +6,9 @@
 
 **Collects Kick drops and reward cases for you, on your PC or on your server.**
 
-[![Latest release](https://img.shields.io/github/v/release/MiranoVerhoef/KickDropsMiner-Enchanced?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MiranoVerhoef/KickDropsMiner-Enchanced/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/pkgs/container/kickdropsminer-enchanced) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
+[![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/kickdropsminer-enchanced) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
 
-[**Download for Windows**](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest) &nbsp;·&nbsp; [**Run with Docker**](#docker) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [FAQ](#faq)
+[**Download for Windows**](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) &nbsp;·&nbsp; [**Run with Docker**](#docker) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [FAQ](#faq)
 
 </div>
 
@@ -82,7 +82,7 @@ Your email, password and 2FA code are never saved. Only Kick's login cookie is k
 <tr>
 <td valign="top">
 
-1. Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest).
+1. Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest).
 2. Run it. Google Chrome must be installed; Python is not needed.
 3. Add your Kick account under **Accounts**, add drops under **Browse drops** and press **Start queue**.
 
@@ -105,7 +105,7 @@ docker run -d --name kickdropsminer \
   -p 8080:8080 \
   -e KDM_WEB_PASSWORD=change-me \
   -v ./data:/data \
-  ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
+  ghcr.io/blamethedns/streamdropminer:latest
 ```
 
 Open `http://<server>:8080` and sign in as `admin`. Works on any x86-64 server or NAS, including Unraid. All options: [docker/README.md](docker/README.md).

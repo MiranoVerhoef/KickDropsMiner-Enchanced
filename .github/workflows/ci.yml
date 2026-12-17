@@ -1,7 +1,7 @@
 # Checks every pull request and every push to main. Three jobs run side by side.
 # A pull request also gets preview builds to try before it is merged:
 #   - Windows: a test installer, under "Artifacts" on the run's page;
-#   - Docker:  ghcr.io/miranoverhoef/kickdropsminer-enchanced:pr-<number>.
+#   - Docker:  ghcr.io/blamethedns/streamdropminer:pr-<number>.
 # main publishes :edge. Releases (installer, :X.Y.Z, :latest) come only from a
 # v* tag, in release.yml, and only for a commit that passed this workflow.
 name: CI
@@ -23,7 +23,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/kickdropsminer-enchanced
+  IMAGE: ghcr.io/blamethedns/streamdropminer
 
 jobs:
   python-tests:
