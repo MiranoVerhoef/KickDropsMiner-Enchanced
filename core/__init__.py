@@ -1,26 +1,15 @@
-"""Core modules for KickDropsMiner"""
-from .config import Config
+"""The engine: settings, Chrome, the Kick API and the players."""
+from .api import claim_available_drops, fetch_drops_campaigns_and_progress, fetch_drops_progress
 from .browser import CookieManager, make_chrome_driver
-from .api import (
-    kick_is_live_by_api,
-    fetch_drops_campaigns_and_progress,
-    fetch_drops_progress,
-    claim_available_drops,
-    fetch_live_streamers_by_category,
-    is_campaign_expired
-)
+from .config import Config
 from .worker import StreamWorker
 
 __all__ = [
-    'Config',
-    'CookieManager',
-    'make_chrome_driver',
-    'kick_is_live_by_api',
-    'fetch_drops_campaigns_and_progress',
-    'fetch_drops_progress',
-    'claim_available_drops',
-    'fetch_live_streamers_by_category',
-    'is_campaign_expired',
-    'StreamWorker'
+    "Config",
+    "CookieManager",
+    "make_chrome_driver",
+    "fetch_drops_campaigns_and_progress",
+    "fetch_drops_progress",
+    "claim_available_drops",
+    "StreamWorker",
 ]
-

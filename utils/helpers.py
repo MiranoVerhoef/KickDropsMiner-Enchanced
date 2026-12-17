@@ -1,162 +1,154 @@
-"""Helper utility functions"""
+"""Where the app keeps its files, and small URL helpers shared by the engine."""
 import os
-import sys
 import shutil
+import sys
 from urllib.parse import urlparse
 
-# Global debug config reference (set when App initializes)
-_DEBUG_CONFIG = None
+# ---- debug output -------------------------------------------------------------------------
+
+_debug_source = None  # the Config whose `debug` switch decides
+
 
 def set_debug_config(config):
-    """Set the global debug config reference"""
-    global _DEBUG_CONFIG
-    _DEBUG_CONFIG = config
+    global _debug_source
+    _debug_source = config
+
 
 def debug_print(*args, **kwargs):
-    """Print debug messages only if debug mode is enabled"""
-    if _DEBUG_CONFIG and _DEBUG_CONFIG.debug:
+    if getattr(_debug_source, "debug", False):
         print(*args, **kwargs)
 
 
-def _resolve_app_dir():
-    """Directory that contains bundled resources/assets."""
+# ---- folders ----------------------------------------------------------------------------------
+
+
+def _bundle_dir():
+    """Folder of the program's own files: next to this module, or the frozen build's unpack folder."""
     if getattr(sys, "frozen", False):
-        return getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+        return getattr(sys, "_MEIPASS", None) or os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))
 
 
-def _resolve_data_dir(resource_dir):
-    """Writable directory used for config, cookies and persistent Chrome data.
+def _writable_data_dir(bundle_dir):
+    """Folder for settings, logins and Chrome profiles.
 
-    The WinUI app sets KDM_DATA_DIR (normally %LOCALAPPDATA%/KickDropsMiner) so user
-    data survives reinstalls and never lives inside the install folder.
+    KDM_DATA_DIR wins (the Windows app points it at %LOCALAPPDATA%\\KickDropsMiner, Docker at
+    /data). Otherwise a portable layout: next to the frozen program, or next to the sources.
     """
-    override = os.environ.get("KDM_DATA_DIR")
-    if override:
-        os.makedirs(override, exist_ok=True)
-        return override
-    data_dir = resource_dir
-    if getattr(sys, "frozen", False):
-        # Store alongside the executable for a fully portable setup
-        data_dir = os.path.dirname(sys.executable)
+    chosen = os.environ.get("KDM_DATA_DIR")
+    if chosen:
+        os.makedirs(chosen, exist_ok=True)
+        return chosen
+    portable = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else bundle_dir
     try:
-        os.makedirs(data_dir, exist_ok=True)
-    except Exception:
-        # Fallback to a writable location if the portable directory is locked
-        fallback = os.environ.get("APPDATA") or resource_dir
-        data_dir = os.path.join(fallback, "KickDropsMiner") if fallback != resource_dir else resource_dir
-        os.makedirs(data_dir, exist_ok=True)
-    return data_dir
+        os.makedirs(portable, exist_ok=True)
+        return portable
+    except OSError:
+        roaming = os.environ.get("APPDATA")
+        fallback = os.path.join(roaming, "KickDropsMiner") if roaming else bundle_dir
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
 
 
-def _migrate_portable_data(resource_dir, data_dir, folders=("cookies", "chrome_data"), files=("config.json",)):
-    """Copies existing config/cookies from an older data folder on first run.
+def _same_folder(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
-    Data is copied, never moved, so an older version keeps working.
+
+def _folder_has_files(path):
+    try:
+        with os.scandir(path) as entries:
+            return any(True for _ in entries)
+    except OSError:
+        return False
+
+
+def _migrate_portable_data(old_dir, new_dir, folders=("cookies", "chrome_data"), files=("config.json",)):
+    """Bring data from an older install's folder into the new one, the first time only.
+
+    Everything is copied, not moved, so the older version still works. A file is only copied
+    when the new folder lacks it; a folder only when the new one is missing or empty.
     """
-    if not resource_dir or not os.path.isdir(resource_dir):
+    if not old_dir or not os.path.isdir(old_dir) or _same_folder(old_dir, new_dir):
         return
-    if os.path.normcase(os.path.abspath(resource_dir)) == os.path.normcase(os.path.abspath(data_dir)):
-        return
-
-    # Copy files once so prior installs keep their data
     for name in files:
-        src = os.path.join(resource_dir, name)
-        dst = os.path.join(data_dir, name)
-        if os.path.exists(src) and not os.path.exists(dst):
+        source, target = os.path.join(old_dir, name), os.path.join(new_dir, name)
+        if os.path.isfile(source) and not os.path.exists(target):
             try:
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.copy2(src, dst)
-            except Exception:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copy2(source, target)
+            except OSError:
                 pass
-
-    # Copy folders only if the new ones are empty
-    for folder in folders:
-        src = os.path.join(resource_dir, folder)
-        dst = os.path.join(data_dir, folder)
-        if not os.path.isdir(src):
+    for name in folders:
+        source, target = os.path.join(old_dir, name), os.path.join(new_dir, name)
+        if not os.path.isdir(source) or _folder_has_files(target):
             continue
         try:
-            has_existing = False
-            if os.path.isdir(dst):
-                with os.scandir(dst) as entries:
-                    has_existing = any(entries)
-        except Exception:
-            has_existing = False
-        if has_existing:
-            continue
-        try:
-            shutil.copytree(src, dst, dirs_exist_ok=True)
-        except Exception:
+            shutil.copytree(source, target, dirs_exist_ok=True)
+        except (OSError, shutil.Error):
             pass
 
 
-# Initialize paths
-APP_DIR = _resolve_app_dir()
-DATA_DIR = _resolve_data_dir(APP_DIR)
+APP_DIR = _bundle_dir()
+DATA_DIR = _writable_data_dir(APP_DIR)
 if os.environ.get("KDM_DATA_DIR"):
-    # Chrome profiles are not copied: each account now gets its own profile
-    # and cookies are loaded from the cookie files.
-    _migrate_portable_data(
-        os.environ.get("KDM_LEGACY_DATA_DIR"),
-        DATA_DIR,
-        folders=("cookies",),
-        files=("config.json", "winui_drops_cache.json"),
-    )
+    # An install that used to keep its data elsewhere (KDM_LEGACY_DATA_DIR). Chrome profiles
+    # are not brought over: each account has its own and logins come from the cookie files.
+    _migrate_portable_data(os.environ.get("KDM_LEGACY_DATA_DIR"), DATA_DIR,
+                           folders=("cookies",), files=("config.json", "winui_drops_cache.json"))
 else:
     _migrate_portable_data(APP_DIR, DATA_DIR)
-COOKIES_DIR = os.path.join(DATA_DIR, "cookies")
+
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+COOKIES_DIR = os.path.join(DATA_DIR, "cookies")
 CHROME_DATA_DIR = os.path.join(DATA_DIR, "chrome_data")
 CHROME_TEMP_DIR = os.path.join(CHROME_DATA_DIR, "tmp")
 CHROME_ACCOUNTS_DIR = os.path.join(CHROME_DATA_DIR, "accounts")
+for _folder in (COOKIES_DIR, CHROME_DATA_DIR):
+    os.makedirs(_folder, exist_ok=True)
 
-os.makedirs(COOKIES_DIR, exist_ok=True)
-os.makedirs(CHROME_DATA_DIR, exist_ok=True)
 
-
-def _safe_path_part(value):
-    return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in str(value)) or "default"
+def _file_safe(text, keep="-_."):
+    """A name that is safe as one path part (letters, digits and `keep`; anything else becomes _)."""
+    cleaned = "".join(c if c.isalnum() or c in keep else "_" for c in str(text))
+    return cleaned or "default"
 
 
 def chrome_profile_for_account(account_id):
-    """Persistent Chrome profile folder for one Kick account."""
-    path = os.path.join(CHROME_ACCOUNTS_DIR, _safe_path_part(account_id or "default"))
-    os.makedirs(path, exist_ok=True)
-    return path
+    """The Chrome profile folder that belongs to one Kick account (created when missing)."""
+    folder = os.path.join(CHROME_ACCOUNTS_DIR, _file_safe(account_id or "default"))
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+# ---- logins and URLs -----------------------------------------------------------------------------
 
 
 def domain_from_url(url):
-    """Extract domain from URL"""
-    p = urlparse(url)
-    return p.netloc
+    """'kick.com' for 'https://kick.com/xqc'; includes a port when the URL has one."""
+    return urlparse(url).netloc
 
 
 def cookie_file_for_domain(domain):
-    """Get cookie file path for a domain"""
-    safe = domain.replace(":", "_")
-    return os.path.join(COOKIES_DIR, f"{safe}.json")
+    """The shared login file for a site (from before accounts existed)."""
+    return os.path.join(COOKIES_DIR, domain.replace(":", "_") + ".json")
 
 
 def cookie_file_for_account(domain, account_id=None):
-    """Get cookie file path for a domain and optional account."""
+    """The login file for one account on a site; the shared one when no account is given."""
     if not account_id:
         return cookie_file_for_domain(domain)
-    safe_domain = domain.replace(":", "_")
-    safe_account = str(account_id).replace(":", "_").replace("/", "_").replace("\\", "_")
-    account_dir = os.path.join(COOKIES_DIR, "accounts", safe_account)
-    os.makedirs(account_dir, exist_ok=True)
-    return os.path.join(account_dir, f"{safe_domain}.json")
+    folder = os.path.join(COOKIES_DIR, "accounts", str(account_id).translate(str.maketrans(":/\\", "___")))
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, domain.replace(":", "_") + ".json")
 
 
-def _kick_username_from_url(url: str):
-    """Extract Kick username from URL"""
+def _kick_username_from_url(url):
+    """'xqc' for 'https://kick.com/xqc/...'; None for other sites or a bare kick.com."""
     try:
-        p = urlparse(url)
-        if "kick.com" not in p.netloc:
-            return None
-        username = p.path.strip("/").split("/")[0]
-        return username or None
-    except Exception:
+        parts = urlparse(url)
+    except (TypeError, ValueError, AttributeError):
         return None
-
+    if "kick.com" not in (parts.netloc or ""):
+        return None
+    first = parts.path.strip("/").split("/")[0]
+    return first or None

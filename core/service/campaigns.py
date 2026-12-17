@@ -43,12 +43,10 @@ class CampaignsMixin:
                             reward["progress"] = progress_reward.get("progress", 0.0)
                             reward["claimed"] = progress_reward.get("claimed", False)
                             reward["progress_required_units"] = progress_reward.get("required_units", 0)
-                else:
-                    campaign["progress_status"] = "not_started"
-                    campaign["progress_units"] = 0
+                else:  # nothing watched for this campaign yet
+                    campaign.update(progress_status="not_started", progress_units=0)
                     for reward in campaign.get("rewards", []):
-                        reward["progress"] = 0.0
-                        reward["claimed"] = False
+                        reward.update(progress=0.0, claimed=False)
 
                 serialized = self._serialize_campaign(campaign)
                 mapped.append(serialized)
@@ -289,14 +287,13 @@ class CampaignsMixin:
         return max(requirements) if requirements else default
 
     def _campaign_category_id(self, campaign):
-        category = campaign.get("category", {})
-        if isinstance(category, dict) and category.get("id"):
-            return category.get("id")
-        progress_data = campaign.get("progress_data", {})
-        if isinstance(progress_data, dict):
-            progress_category = progress_data.get("category", {})
-            if isinstance(progress_category, dict):
-                return progress_category.get("id")
+        """The game's category id: from the campaign, else from its progress entry, else a stored one."""
+        own = campaign.get("category")
+        if isinstance(own, dict) and own.get("id"):
+            return own["id"]
+        progress = campaign.get("progress_data")
+        if isinstance(progress, dict) and isinstance(progress.get("category", {}), dict):
+            return progress.get("category", {}).get("id")
         return campaign.get("category_id")
 
     def _campaign_reward_minutes(self, campaign):
