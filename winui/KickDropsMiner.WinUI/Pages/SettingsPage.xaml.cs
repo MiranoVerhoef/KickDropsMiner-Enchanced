@@ -11,10 +11,280 @@ public sealed partial class SettingsPage : Page
     public AppState State => AppServices.State;
     private bool _loading = true;
 
+    /// <summary>The tab open last, so Settings opens where you left it.</summary>
+    private static string _lastTab = "general";
+    private List<string> _knownGames = [];
+
     public SettingsPage()
     {
         InitializeComponent();
+        ShowTab(_lastTab);
         _ = LoadAsync();
+    }
+
+    // ---- tabs ---------------------------------------------------------------------------
+
+    private void Tabs_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (sender.SelectedItem?.Tag is string tab)
+        {
+            ShowTab(tab);
+        }
+    }
+
+    private void ShowTab(string tab)
+    {
+        _lastTab = tab;
+        foreach (var item in TabsBar.Items)
+        {
+            if ((item.Tag as string) == tab && !item.IsSelected)
+            {
+                item.IsSelected = true;
+            }
+        }
+        GeneralPanel.Visibility = tab == "general" ? Visibility.Visible : Visibility.Collapsed;
+        QueuePanel.Visibility = tab == "queue" ? Visibility.Visible : Visibility.Collapsed;
+        PlayerPanel.Visibility = tab == "player" ? Visibility.Visible : Visibility.Collapsed;
+        NotificationsPanel.Visibility = tab == "notifications" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "queue" && _knownGames.Count == 0)
+        {
+            _ = LoadGameNamesAsync();
+        }
+    }
+
+    // ---- notifications: what goes where ---------------------------------------------------
+
+    private static readonly (string Key, string Label)[] Channels = [("app", "Windows"), ("discord", "Discord"), ("pushover", "Pushover")];
+
+    private void BuildNotifyGrid()
+    {
+        NotifyGrid.Children.Clear();
+        NotifyGrid.RowDefinitions.Clear();
+        NotifyGrid.ColumnDefinitions.Clear();
+        NotifyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foreach (var _ in Channels)
+        {
+            NotifyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+        }
+
+        var configured = new Dictionary<string, bool> { ["app"] = true, ["discord"] = State.DiscordSet, ["pushover"] = State.PushoverSet };
+        NotifyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        AddCell(new TextBlock { Text = "Event", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, 0, 0);
+        for (var c = 0; c < Channels.Length; c++)
+        {
+            var header = new TextBlock
+            {
+                Text = configured[Channels[c].Key] ? Channels[c].Label : $"{Channels[c].Label} (not set)",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+            };
+            AddCell(header, 0, c + 1);
+        }
+
+        var row = 1;
+        foreach (var (eventKey, label) in State.NotifyEventNames)
+        {
+            NotifyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            AddCell(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.WrapWholeWords }, row, 0);
+            for (var c = 0; c < Channels.Length; c++)
+            {
+                var channel = Channels[c].Key;
+                var box = new CheckBox
+                {
+                    IsChecked = State.NotifyWanted(eventKey, channel),
+                    MinWidth = 0,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, $"{label}: {Channels[c].Label}");
+                box.Click += async (_, _) => await SetRouteAsync(eventKey, channel, box.IsChecked == true);
+                AddCell(box, row, c + 1);
+            }
+            row++;
+        }
+    }
+
+    private void AddCell(FrameworkElement element, int row, int column)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        NotifyGrid.Children.Add(element);
+    }
+
+    private async Task SetRouteAsync(string eventKey, string channel, bool on)
+    {
+        var routes = new Dictionary<string, Dictionary<string, bool>> { [eventKey] = new() { [channel] = on } };
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["notify_events"] = routes });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+    }
+
+    // ---- add drops automatically ------------------------------------------------------------
+
+    private void ShowAutoAdd()
+    {
+        AutoGamesPanel.Children.Clear();
+        foreach (var game in State.AutoAddGames)
+        {
+            var remove = new Button
+            {
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    Children = { new TextBlock { Text = game }, new FontIcon { Glyph = "\uE711", FontSize = 10 } },
+                },
+                Margin = new Thickness(0, 0, 6, 4),
+                Padding = new Thickness(12, 4, 10, 4),
+                CornerRadius = new CornerRadius(14),
+            };
+            ToolTipService.SetToolTip(remove, $"Stop adding {game} drops");
+            remove.Click += async (_, _) => await SaveAutoGamesAsync(State.AutoAddGames.Where(g => g != game).ToList());
+            AutoGamesPanel.Children.Add(remove);
+        }
+        AutoGamesEmpty.Visibility = State.AutoAddGames.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var wasLoading = _loading;
+        _loading = true;
+        AutoAccountBox.Items.Clear();
+        AutoAccountBox.Items.Add(new ComboBoxItem { Content = "First account", Tag = "" });
+        foreach (var account in State.Accounts)
+        {
+            AutoAccountBox.Items.Add(new ComboBoxItem { Content = account.Name, Tag = account.Id });
+        }
+        AutoAccountBox.SelectedItem = AutoAccountBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => (i.Tag as string) == State.AutoAddAccount) ?? AutoAccountBox.Items[0];
+        _loading = wasLoading;
+    }
+
+    private async Task LoadGameNamesAsync()
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("cached_drops");
+        if (result is { } value && value.TryGetProperty("campaigns", out var campaigns) && campaigns.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            _knownGames = campaigns.EnumerateArray()
+                .Select(c => c.ValueKind == System.Text.Json.JsonValueKind.Object && c.TryGetProperty("game", out var g)
+                    && g.ValueKind == System.Text.Json.JsonValueKind.String ? g.GetString() ?? "" : "")
+                .Where(g => g.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
+    private void AutoGame_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            return;
+        }
+        var text = sender.Text.Trim();
+        sender.ItemsSource = text.Length == 0
+            ? _knownGames
+            : _knownGames.Where(g => g.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private async void AutoGame_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) =>
+        await AddAutoGameAsync(args.ChosenSuggestion as string ?? sender.Text);
+
+    private async void AutoGameAdd_Click(object sender, RoutedEventArgs e) => await AddAutoGameAsync(AutoGameBox.Text);
+
+    private async Task AddAutoGameAsync(string game)
+    {
+        game = (game ?? "").Trim();
+        if (game.Length == 0)
+        {
+            return;
+        }
+        if (!State.AutoAddGames.Any(g => string.Equals(g, game, StringComparison.OrdinalIgnoreCase)))
+        {
+            await SaveAutoGamesAsync([.. State.AutoAddGames, game]);
+        }
+        AutoGameBox.Text = "";
+    }
+
+    private async Task SaveAutoGamesAsync(List<string> games)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new { auto_add_games = games });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        ShowAutoAdd();
+    }
+
+    private async void AutoAccount_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || AutoAccountBox.SelectedItem is not ComboBoxItem item)
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new { auto_add_account = item.Tag as string ?? "" });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+    }
+
+    // ---- export and import ----------------------------------------------------------------------
+
+    private async void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileSavePicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = $"kick-drop-miner-export-{DateTime.Now:yyyy-MM-dd}",
+        };
+        picker.FileTypeChoices.Add("Kick Drop Miner export", [".json"]);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow));
+        var file = await picker.PickSaveFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        var result = await AppServices.Bridge.SendCommandAsync("export_data");
+        if (result is not { } value || !value.TryGetProperty("data", out var data))
+        {
+            TransferStatusText.Text = BridgeError(result) ?? "Export failed. See Logging.";
+            return;
+        }
+        var json = System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        await Windows.Storage.FileIO.WriteTextAsync(file, json);
+        var summary = value.TryGetProperty("summary", out var s) ? s.GetString() : "Exported";
+        TransferStatusText.Text = $"{summary} to {file.Name}. Keep it private: it holds your Kick sign-in.";
+    }
+
+    private async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var path = await PickFileAsync([".json"], "Pick an export");
+        if (path is null)
+        {
+            return;
+        }
+
+        var confirm = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Import this file?",
+            Content = "Accounts and drops you already have stay. New ones are added, and the file's saved Kick logins replace older ones for the same account.",
+            PrimaryButtonText = "Import",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var text = await File.ReadAllTextAsync(path);
+        var result = await AppServices.Bridge.SendCommandAsync("import_data", new { data = text });
+        if (BridgeError(result) is { } error)
+        {
+            TransferStatusText.Text = error;
+            return;
+        }
+        if (result is { } value)
+        {
+            State.ApplyBackendState(value);
+            int Count(string name) => value.TryGetProperty(name, out var n) && n.ValueKind == System.Text.Json.JsonValueKind.Number ? n.GetInt32() : 0;
+            TransferStatusText.Text = $"Imported {Count("imported_accounts")} account(s), {Count("imported_items")} drop(s) and {Count("imported_settings")} setting(s).";
+        }
+        await LoadAsync();
     }
 
     private async Task LoadAsync()
@@ -29,6 +299,7 @@ public sealed partial class SettingsPage : Page
         AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
         FarmRewardCasesSwitch.IsOn = State.FarmRewardCases;
         ShowNotifyState();
+        ShowAutoAdd();
         FarmChannelBox.Text = ChannelName(State.FarmChannel);
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
@@ -301,6 +572,7 @@ public sealed partial class SettingsPage : Page
         NotifyStatusText.Text = set.Count > 0
             ? $"Saved: {string.Join(" and ", set)}. Keys are not shown again; enter new ones to replace them."
             : "Nothing set yet.";
+        BuildNotifyGrid();
     }
 
     private static string? BridgeError(System.Text.Json.JsonElement? result) =>

@@ -149,6 +149,70 @@ public sealed class DropItem : INotifyPropertyChanged
 
     public string AccountId { get; set; } = "";
 
+    private string _game = "";
+    private string _gameImage = "";
+    private string _finishNote = "";
+    private bool _wontFinish;
+    private int? _kickCountedMinutes;
+
+    public string Game { get => _game; set { if (SetField(ref _game, value)) OnPropertyChanged(nameof(GameLetter)); } }
+
+    /// <summary>The game's picture in front of the row; a letter when Kick has none.</summary>
+    public string GameImage
+    {
+        get => _gameImage;
+        set
+        {
+            if (SetField(ref _gameImage, value))
+            {
+                OnPropertyChanged(nameof(GameImageSource));
+                OnPropertyChanged(nameof(GameImageVisibility));
+                OnPropertyChanged(nameof(GameLetterVisibility));
+            }
+        }
+    }
+
+    public Microsoft.UI.Xaml.Media.ImageSource? GameImageSource => KickImage.Source(GameImage, 80);
+    public Visibility GameImageVisibility => string.IsNullOrWhiteSpace(GameImage) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility GameLetterVisibility => string.IsNullOrWhiteSpace(GameImage) ? Visibility.Visible : Visibility.Collapsed;
+    public string GameLetter
+    {
+        get
+        {
+            var name = string.IsNullOrWhiteSpace(Game) ? DisplayTitle : Game;
+            return string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
+        }
+    }
+
+    /// <summary>Set when the drop can't finish before its campaign ends.</summary>
+    public bool WontFinish
+    {
+        get => _wontFinish;
+        set { if (SetField(ref _wontFinish, value)) { OnPropertyChanged(nameof(WarningVisibility)); OnPropertyChanged(nameof(NotesVisibility)); } }
+    }
+
+    public string FinishNote { get => _finishNote; set => SetField(ref _finishNote, value); }
+    public Visibility WarningVisibility => WontFinish ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Minutes Kick added to this drop in the last hour (proof watching counts); null when not measured yet.</summary>
+    public int? KickCountedMinutes
+    {
+        get => _kickCountedMinutes;
+        set
+        {
+            if (SetField(ref _kickCountedMinutes, value))
+            {
+                OnPropertyChanged(nameof(KickCountedText));
+                OnPropertyChanged(nameof(KickCountedVisibility));
+                OnPropertyChanged(nameof(NotesVisibility));
+            }
+        }
+    }
+
+    public string KickCountedText => KickCountedMinutes is { } minutes ? $"Kick counted {minutes}m in the last hour" : "";
+    public Visibility KickCountedVisibility => KickCountedMinutes is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility NotesVisibility => WontFinish || KickCountedMinutes is not null ? Visibility.Visible : Visibility.Collapsed;
+
     public bool IsManualLink
     {
         get => _isManualLink;

@@ -148,6 +148,39 @@ public sealed class AppState : INotifyPropertyChanged
     public string PushoverUserHint { get; private set; } = "";
     public string PushoverTokenHint { get; private set; } = "";
 
+    /// <summary>Notification events in display order (key, label), and per event which channels get it.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> NotifyEventNames { get; private set; } = [];
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, bool>> NotifyRoutes { get; private set; } =
+        new Dictionary<string, IReadOnlyDictionary<string, bool>>();
+
+    /// <summary>Games whose new drops are queued automatically, and for which account (empty = first).</summary>
+    public IReadOnlyList<string> AutoAddGames { get; private set; } = [];
+    public string AutoAddAccount { get; private set; } = "";
+
+    public bool NotifyWanted(string eventKey, string channel) =>
+        !NotifyRoutes.TryGetValue(eventKey, out var channels) || !channels.TryGetValue(channel, out var on) || on;
+
+    private void ReadNotifySettings(JsonElement settings)
+    {
+        if (settings.TryGetProperty("notify_event_names", out var names) && names.ValueKind == JsonValueKind.Object)
+        {
+            NotifyEventNames = names.EnumerateObject()
+                .Select(p => new KeyValuePair<string, string>(p.Name, p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? p.Name : p.Name))
+                .ToList();
+        }
+        var routes = new Dictionary<string, IReadOnlyDictionary<string, bool>>();
+        if (settings.TryGetProperty("notify_events", out var table) && table.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var row in table.EnumerateObject().Where(r => r.Value.ValueKind == JsonValueKind.Object))
+            {
+                routes[row.Name] = row.Value.EnumerateObject()
+                    .Where(c => c.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    .ToDictionary(c => c.Name, c => c.Value.GetBoolean());
+            }
+        }
+        NotifyRoutes = routes;
+    }
+
     /// <summary>Accounts that have a level or streak from Kick, for the menu's picker.</summary>
     public ObservableCollection<AccountItem> ProfileAccounts { get; } = new();
 
@@ -270,6 +303,11 @@ public sealed class AppState : INotifyPropertyChanged
             DiscordHint = ReadString(settings, "discord_hint") ?? "";
             PushoverUserHint = ReadString(settings, "pushover_user_hint") ?? "";
             PushoverTokenHint = ReadString(settings, "pushover_token_hint") ?? "";
+            ReadNotifySettings(settings);
+            AutoAddGames = settings.TryGetProperty("auto_add_games", out var games) && games.ValueKind == JsonValueKind.Array
+                ? games.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String).Select(g => g.GetString() ?? "").Where(g => g.Length > 0).ToList()
+                : [];
+            AutoAddAccount = ReadString(settings, "auto_add_account");
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
@@ -355,11 +393,19 @@ public sealed class AppState : INotifyPropertyChanged
                         continue;
                     }
                     var done = ReadBool(line, "done");
-                    var text = done ? "Done" : $"{ReadInt(line, "watched_seconds") / 60}m / {ReadInt(line, "target_seconds") / 60}m";
-                    lines.Add(new RewardLine(ReadString(line, "name"), text, done));
+                    var watched = ReadInt(line, "watched_seconds");
+                    var target = ReadInt(line, "target_seconds");
+                    var text = done ? "Done" : $"{watched / 60}m / {target / 60}m";
+                    var percent = done ? 100 : target > 0 ? Math.Min(100, watched * 100.0 / target) : 0;
+                    lines.Add(new RewardLine(ReadString(line, "name"), text, done, ReadString(line, "image"), percent));
                 }
             }
             drop.SetRewardLines(lines);
+            drop.Game = ReadString(data, "game");
+            drop.GameImage = ReadString(data, "game_image");
+            drop.WontFinish = ReadBool(data, "wont_finish");
+            drop.FinishNote = ReadString(data, "finish_note");
+            drop.KickCountedMinutes = ReadString(data, "status") == "Watching" ? ReadNullableInt(data, "kick_counted_minutes") : null;
             drop.AccountId = ReadString(data, "account_id");
             drop.Account = ReadString(data, "account");
             drop.TargetSeconds = ReadInt(data, "target_seconds");
