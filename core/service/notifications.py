@@ -1,0 +1,69 @@
+"""Notifications (app, Discord, Pushover) and the Docker viewer."""
+from __future__ import annotations
+
+from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+
+
+class NotificationsMixin:
+    """Part of WinUIBackend: notifications (app, Discord, Pushover) and the Docker viewer."""
+
+    def _notify(self, title, message):
+        """Show a notification in the app (when enabled in Settings) and send it to Discord and Pushover when set."""
+        if getattr(self.config, "notifications", True):
+            self.emit({"type": "notify", "title": title, "message": message})
+        try:
+            notify.send_all(self.config, title, message)
+        except Exception as exc:
+            debug_print(f"DEBUG: Sending notification failed: {exc}")
+
+    def _worker_log(self, item_id, message):
+        with self._lock:
+            idx = self._find_item_index(item_id)
+            item = self.config.items[idx] if idx is not None else None
+        if item is not None:
+            self._log_item(item, message)
+        else:
+            self._log(message, "Player", "")
+
+    def _place_in_viewer(self, reposition=False):
+        """Give every player a spot on the viewer's screen (Docker, setting on) or none."""
+        on = self.viewer_layout and bool(getattr(self.config, "show_in_viewer", True))
+        workers = list(self.workers.values()) + list(getattr(self, "farm_workers", {}).values())
+        for index, worker in enumerate(workers):
+            slot = index if on else None
+            if getattr(worker, "viewer_index", None) == slot and not reposition:
+                continue
+            worker.viewer_index = slot
+            if getattr(worker, "driver", None) is not None:
+                # Chrome is already open: move it now (off the lock, it talks to Chrome).
+                threading.Thread(target=worker._position_driver, daemon=True).start()
+
+    def view_session(self, payload=None):
+        """Show the players on the container's screen for the viewer (hidden again after 10 minutes)."""
+        show = bool((payload or {}).get("show", True))
+        with self._lock:
+            workers = list(self.workers.values()) + list(getattr(self, "farm_workers", {}).values())
+            timer = getattr(self, "_view_session_timer", None)
+            if timer is not None:
+                timer.cancel()
+                self._view_session_timer = None
+        shown = sum(1 for index, worker in enumerate(workers) if worker.show_on_screen(show, index))
+        if show and shown:
+            timer = threading.Timer(self.VIEW_SESSION_SECONDS, lambda: self.view_session({"show": False}))
+            timer.daemon = True
+            self._view_session_timer = timer
+            timer.start()
+        if show and not shown:
+            return {"ok": True, "players": 0, "message": "Nothing is playing right now; the viewer shows an empty screen."}
+        return {"ok": True, "players": shown}
+
+    def test_notification(self, _payload=None):
+        """Send a test message to Discord and Pushover and say how each went."""
+        results = notify.send_all(self.config, "Kick Drop Miner", "Test notification: this channel works.", wait=True)
+        if not results:
+            return {"ok": False, "error": "Set a Discord webhook or Pushover keys first."}
+        failed = {name: error for name, error in results.items() if error}
+        if failed:
+            return {"ok": False, "error": "; ".join(f"{name}: {error}" for name, error in failed.items()),
+                    "results": results}
+        return {"ok": True, "message": "Sent to " + " and ".join(results), "results": results}

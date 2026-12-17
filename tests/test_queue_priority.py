@@ -103,7 +103,7 @@ class AddCampaignTests(unittest.TestCase):
         import re
         from core.config import Config
         from core.winui_service import WinUIBackend
-        source = inspect.getsource(WinUIBackend)
+        source = inspect.getsource(WinUIBackend._add_or_update_campaign)
         block = source[source.index('"reward_minutes": self._campaign_reward_minutes(campaign)') - 1500:]
         block = block[:block.index("self.config.add(**values)")]
         keys = set(re.findall(r'^\s*"(\w+)":', block[block.index("values = {"):], re.M))

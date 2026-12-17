@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import core.winui_service as service_module
+from backend_patch import patch_backend
 from core.browser import _build_chrome_options
 from core.winui_service import WinUIBackend
 
@@ -124,7 +125,7 @@ class WorkerFinishTests(unittest.TestCase):
         backend.queue_current_item_id = "a"
         backend.workers["a"] = SimpleNamespace(elapsed_seconds=42, ended_because_offline=True, ended_because_wrong_category=False)
 
-        with patch.object(service_module, "kick_live_status_by_api", side_effect=AssertionError("network under lock")):
+        with patch_backend("kick_live_status_by_api", side_effect=AssertionError("network under lock")):
             backend._on_worker_finish("a", 42, False)
 
         self.assertEqual([("recover", "a")], drain(backend))
@@ -187,21 +188,21 @@ class CreatorSwitchTests(unittest.TestCase):
     def test_switches_to_first_live_creator(self):
         item = self.campaign_item()
         backend = make_backend([item])
-        with patch.object(service_module, "kick_live_status_by_api", side_effect=lambda url: url.endswith("three")):
+        with patch_backend("kick_live_status_by_api", side_effect=lambda url: url.endswith("three")):
             self.assertTrue(backend._switch_to_live_alternative("a"))
         self.assertEqual("https://kick.com/three", item["url"])
 
     def test_rotates_creators_when_kick_api_does_not_answer(self):
         item = self.campaign_item()
         backend = make_backend([item])
-        with patch.object(service_module, "kick_live_status_by_api", return_value=None):
+        with patch_backend("kick_live_status_by_api", return_value=None):
             self.assertTrue(backend._switch_to_live_alternative("a"))
         self.assertEqual("https://kick.com/two", item["url"])
 
     def test_reports_no_alternative_when_all_offline(self):
         item = self.campaign_item()
         backend = make_backend([item])
-        with patch.object(service_module, "kick_live_status_by_api", return_value=False):
+        with patch_backend("kick_live_status_by_api", return_value=False):
             self.assertFalse(backend._switch_to_live_alternative("a"))
         self.assertEqual("https://kick.com/one", item["url"])
 
@@ -378,7 +379,7 @@ class RewardCaseTests(unittest.TestCase):
         backend = self.make()
         backend._reward_running.add("a1")
         result = {"ok": True, "claimed": ["Daily Reward"], "challenges": self.CHALLENGES}
-        with patch.object(service_module, "claim_reward_cases", return_value=result) as claim:
+        with patch_backend("claim_reward_cases", return_value=result) as claim:
             backend._check_reward_cases("a1")
         claim.assert_called_once_with(account_id="a1")
         self.assertIn("a1", backend._reward_checked)
@@ -389,7 +390,7 @@ class RewardCaseTests(unittest.TestCase):
 
     def test_failed_check_retries_later(self):
         backend = self.make()
-        with patch.object(service_module, "claim_reward_cases", return_value={"ok": False, "error": "403"}):
+        with patch_backend("claim_reward_cases", return_value={"ok": False, "error": "403"}):
             backend._check_reward_cases("a1")
         self.assertEqual([], backend.notifications)
         self.assertGreater(backend._reward_next_check["a1"], time.monotonic())
@@ -421,7 +422,7 @@ class RewardFarmTests(unittest.TestCase):
 
     def start(self, backend, account_id, url="https://kick.com/top"):
         backend._farm_starting.add(account_id)
-        with patch.object(service_module, "StreamWorker", FakeFarmWorker),                 patch.object(backend, "_pick_farm_url", return_value=url):
+        with patch_backend("StreamWorker", FakeFarmWorker),                 patch.object(backend, "_pick_farm_url", return_value=url):
             backend._start_farm(account_id)
         return backend.farm_workers.get(account_id)
 
@@ -498,7 +499,7 @@ class RewardFarmTests(unittest.TestCase):
     def test_check_marks_accounts_done(self):
         backend = self.make()
         claimed = [{"id": "d", "name": "Daily Reward", "status": "claimed", "condition": {"progress": 60, "threshold": 60}}]
-        with patch.object(service_module, "claim_reward_cases", return_value={"ok": True, "claimed": [], "challenges": claimed}):
+        with patch_backend("claim_reward_cases", return_value={"ok": True, "claimed": [], "challenges": claimed}):
             backend._check_reward_cases("a1")
         self.assertIs(False, backend._reward_pending["a1"])
         self.assertFalse(backend._farm_wanted("a1"))
@@ -550,7 +551,7 @@ class RewardHistoryTests(unittest.TestCase):
         prize = {"challenge_id": "d", "case": "Daily Reward", "window_start": "w", "item": "GOAT",
                  "rarity": "legendary", "type": "badge", "image": "", "duplicate": False, "watch_minutes": 0}
         result = {"ok": True, "claimed": ["Daily Reward"], "rewards": [prize], "opened": [], "challenges": []}
-        with patch.object(service_module, "claim_reward_cases", return_value=result):
+        with patch_backend("claim_reward_cases", return_value=result):
             backend._check_reward_cases("a1")
         self.assertEqual(1, len(backend._reward_history))
         self.assertIn("GOAT (Legendary badge)", backend.notifications[-1]["message"])
@@ -588,21 +589,21 @@ class GeneralDropTests(unittest.TestCase):
         backend._log_item = lambda *args, **kwargs: None
         streams = [{"url": "https://kick.com/gaules", "username": "gaules", "viewers": 5000},
                    {"url": "https://kick.com/eslcs", "username": "eslcs", "viewers": 3000}]
-        with patch.object(service_module, "fetch_category_live_channels", return_value=streams) as fetch:
+        with patch_backend("fetch_category_live_channels", return_value=streams) as fetch:
             self.assertEqual("https://kick.com/gaules", backend._refresh_general_channels("i1"))
             fetch.assert_called_with(1552, limit=12)
             backend.config.items[0]["tried_channels"] = ["https://kick.com/gaules"]
             self.assertEqual("https://kick.com/eslcs", backend._refresh_general_channels("i1"))
             backend.config.items[0]["tried_channels"] = ["https://kick.com/gaules", "https://kick.com/eslcs"]
             self.assertEqual("https://kick.com/gaules", backend._refresh_general_channels("i1"))
-        with patch.object(service_module, "fetch_category_live_channels", return_value=[]):
+        with patch_backend("fetch_category_live_channels", return_value=[]):
             self.assertIsNone(backend._refresh_general_channels("i1"))
 
     def test_resolves_category_from_slug(self):
         backend = self.make()
         backend._add_or_update_campaign({**self.CAMPAIGN, "category": {}, "game_slug": "counter-strike-2"}, "a1")
         backend._log_item = lambda *args, **kwargs: None
-        with patch.object(service_module, "resolve_category_id", return_value=1552),              patch.object(service_module, "fetch_category_live_channels", return_value=[]) as fetch:
+        with patch_backend("resolve_category_id", return_value=1552),              patch_backend("fetch_category_live_channels", return_value=[]) as fetch:
             backend._refresh_general_channels("i1")
         fetch.assert_called_with(1552, limit=12)
         self.assertEqual(1552, backend.config.items[0]["required_category_id"])
@@ -622,7 +623,7 @@ class OpenRewardCaseTests(unittest.TestCase):
              "condition": {"progress": 30, "threshold": 60}},
         ]
         result = {"ok": True, "claimed": [], "rewards": [], "opened": [], "challenges": challenges}
-        with patch.object(service_module, "claim_reward_cases", return_value=result):
+        with patch_backend("claim_reward_cases", return_value=result):
             backend._check_reward_cases("a1")
         rows = backend._reward_case_rows()
         self.assertEqual(["Daily Reward", "Christmas Reward Case", "Weekly Reward"], [r["name"] for r in rows])
@@ -679,8 +680,9 @@ class PrizeNameTests(unittest.TestCase):
 class AddedDropProgressTests(unittest.TestCase):
     def test_progress_sync_never_uses_headless_chrome(self):
         import pathlib
-        source = pathlib.Path("core/winui_service.py").read_text(encoding="utf-8")
-        self.assertNotIn("headless=True", source)
+        files = [pathlib.Path("core/winui_service.py"), *pathlib.Path("core/service").glob("*.py")]
+        for path in files:
+            self.assertNotIn("headless=True", path.read_text(encoding="utf-8"), path)
 
     def test_added_drop_starts_from_progress_kick_reports(self):
         backend = make_backend([])
