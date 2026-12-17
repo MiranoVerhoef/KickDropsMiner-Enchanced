@@ -24,6 +24,7 @@ class Config:
         self.parallel_accounts = True  # one stream per account at the same time
         self.notifications = True  # Windows notifications for claims and login problems
         self.discord_webhook = ""  # Discord webhook URL for notifications (optional)
+        self.show_in_viewer = True  # Docker: players stay on the virtual screen the viewer shows
         self.pushover_user = ""  # Pushover user key (optional)
         self.pushover_token = ""  # Pushover application token (optional)
         self.profile_account = ""  # account whose level and streak the menu shows; empty = the first
@@ -98,6 +99,7 @@ class Config:
             self.parallel_accounts = bool(data.get("parallel_accounts", True))
             self.notifications = bool(data.get("notifications", True))
             self.discord_webhook = str(data.get("discord_webhook") or "")
+            self.show_in_viewer = bool(data.get("show_in_viewer", True))
             self.pushover_user = str(data.get("pushover_user") or "")
             self.pushover_token = str(data.get("pushover_token") or "")
             self.profile_account = str(data.get("profile_account") or "")
@@ -155,6 +157,7 @@ class Config:
             "parallel_accounts": self.parallel_accounts,
             "notifications": self.notifications,
             "discord_webhook": self.discord_webhook,
+            "show_in_viewer": self.show_in_viewer,
             "pushover_user": self.pushover_user,
             "pushover_token": self.pushover_token,
             "profile_account": self.profile_account,

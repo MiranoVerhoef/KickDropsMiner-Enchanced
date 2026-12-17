@@ -600,6 +600,7 @@ function renderSettings() {
   const settings = state.settings || {};
   document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
   const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
+  renderViewerSetting();
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. The keys are not shown again; enter new ones to replace them.` : "Nothing set yet.";
   if (document.activeElement !== $("farm-channel")) {
     $("farm-channel").value = (settings.farm_channel || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "");
@@ -675,6 +676,14 @@ $("view-session").addEventListener("click", async () => {
   if (!viewer) toast("View session", "Allow pop-ups for this page to open the viewer.");
 });
 $("hide-session").addEventListener("click", () => command("view_session", { show: false }));
+
+function renderViewerSetting() {
+  const visible = state.settings?.show_in_viewer !== false;
+  $("hide-session").classList.toggle("hidden", visible);
+  $("viewer-note").textContent = visible
+    ? "The players stay on the container's screen: View session opens the viewer to watch along. This costs a little CPU and bandwidth only while the viewer is open."
+    : "The players run hidden, off the container's screen. View session puts them on screen for 10 minutes; Hide again hides them now.";
+}
 
 // ---- what's new ---------------------------------------------------------------------
 // Shown once after each update (per browser); the newest version open, older ones folded.

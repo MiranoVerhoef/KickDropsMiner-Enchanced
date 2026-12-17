@@ -113,5 +113,50 @@ class AddCampaignTests(unittest.TestCase):
         self.assertEqual(set(), keys - accepted)
 
 
+class ViewerLayoutTests(unittest.TestCase):
+    def _backend(self, on, docker=True):
+        backend = backend_with([drop("rust"), drop("gta")], playing="gta")
+        backend.config.show_in_viewer = on
+        backend.viewer_layout = docker
+        backend.farm_workers = {}
+        worker = backend.workers["gta"]
+        worker.viewer_index = None
+        worker.driver = None
+        return backend, worker
+
+    def test_docker_puts_players_in_the_viewer_by_default(self):
+        backend, worker = self._backend(True)
+        backend._place_in_viewer()
+        self.assertEqual(0, worker.viewer_index)
+
+    def test_setting_off_or_windows_keeps_them_hidden(self):
+        backend, worker = self._backend(False)
+        backend._place_in_viewer()
+        self.assertIsNone(worker.viewer_index)
+        backend, worker = self._backend(True, docker=False)
+        backend._place_in_viewer()
+        self.assertIsNone(worker.viewer_index)
+
+
+class StaleChromeLockTests(unittest.TestCase):
+    @unittest.skipUnless(hasattr(__import__("os"), "symlink") and __import__("os").name == "posix", "Linux lock links")
+    def test_lock_from_an_old_container_is_removed(self):
+        import os
+        import tempfile
+        from core.browser import clear_stale_profile_lock
+        with tempfile.TemporaryDirectory() as profile:
+            os.symlink("old-container-host-123", os.path.join(profile, "SingletonLock"))
+            open(os.path.join(profile, "SingletonCookie"), "w").close()
+            self.assertTrue(clear_stale_profile_lock(profile))
+            self.assertFalse(os.path.lexists(os.path.join(profile, "SingletonLock")))
+            self.assertFalse(os.path.exists(os.path.join(profile, "SingletonCookie")))
+
+    def test_no_lock_is_left_alone(self):
+        import tempfile
+        from core.browser import clear_stale_profile_lock
+        with tempfile.TemporaryDirectory() as profile:
+            self.assertFalse(clear_stale_profile_lock(profile))
+
+
 if __name__ == "__main__":
     unittest.main()

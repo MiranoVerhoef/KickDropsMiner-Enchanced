@@ -71,6 +71,8 @@ def apply_container_settings(backend):
     """Settings the container always uses, whatever config.json says."""
     config = backend.config
     config.hide_player = True
+    # Players sit on the viewer's screen unless "Show players in the viewer" is off.
+    backend.viewer_layout = True
     config.mini_player = False
     if LOW_BANDWIDTH:
         config.stream_quality = "160"

@@ -48,6 +48,8 @@ class StreamWorker(threading.Thread):
         self.driver_path = driver_path
         self.extension_path = extension_path
         self.hide_player = hide_player
+        # Docker: a slot on the virtual screen the viewer shows (None = normal placement).
+        self.viewer_index = None
         self.mute = mute
         self.mini_player = mini_player
         self.force_160p = force_160p
@@ -86,6 +88,7 @@ class StreamWorker(threading.Thread):
             # hidden player is a real window kept off-screen (see _position_driver).
             use_headless = False
 
+            self._log("Opening Chrome")
             self.driver = make_chrome_driver(
                 headless=use_headless,
                 driver_path=self.driver_path,
@@ -129,6 +132,7 @@ class StreamWorker(threading.Thread):
                     self.driver.get(base)
                     CookieManager.load_cookies(self.driver, domain, self.account_id)
             
+            self._log(f"Chrome is open; loading {self.url}")
             self.driver.get(self.url)
             
             # Wait for page to load (give it time for stream to initialize)
@@ -218,7 +222,8 @@ class StreamWorker(threading.Thread):
                             break
                 time.sleep(1)
         except Exception as e:
-            print("StreamWorker error:", e)
+            print("StreamWorker error:", e, flush=True)
+            self._log(f"Player stopped: {e}")
         finally:
             try:
                 if self.driver:
@@ -240,13 +245,28 @@ class StreamWorker(threading.Thread):
             self.elapsed_seconds += whole_seconds
             self._elapsed_fraction -= whole_seconds
 
+    def _log(self, message):
+        """Report to the app's log (set by the backend as worker.on_log)."""
+        callback = getattr(self, "on_log", None)
+        if callback:
+            try:
+                callback(message)
+            except Exception:
+                pass
+
     @property
     def hidden_window(self):
         return bool(self.hide_player) and not self.mini_player
 
+    def _viewer_rect(self, index):
+        # Side by side when several accounts watch at once.
+        self.driver.set_window_rect(x=20 + (index % 3) * 520, y=20 + (index // 3) * 420, width=500, height=400)
+
     def _position_driver(self):
         try:
-            if self.hidden_window:
+            if self.viewer_index is not None:
+                self._viewer_rect(self.viewer_index)
+            elif self.hidden_window:
                 hidden = hide_window(self.driver)
                 debug_print(f"DEBUG: Hidden player window ({hidden} Chrome window(s) removed from the taskbar)")
             elif self.mini_player:
@@ -264,8 +284,7 @@ class StreamWorker(threading.Thread):
             return False
         try:
             if show:
-                # Side by side when several accounts watch at once.
-                self.driver.set_window_rect(x=20 + (index % 3) * 520, y=20 + (index // 3) * 420, width=500, height=400)
+                self._viewer_rect(index)
             else:
                 self._position_driver()
             return True

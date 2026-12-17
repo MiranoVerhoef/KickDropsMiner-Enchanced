@@ -180,6 +180,7 @@ class WinUIBackend:
                 "reward_cases": self._reward_case_rows(),
                 "settings": {
                     "mute": self.config.mute,
+                    "show_in_viewer": bool(getattr(self.config, "show_in_viewer", True)),
                     "hide_player": self.config.hide_player,
                     "mini_player": self.config.mini_player,
                     "force_160p": self.config.force_160p,
@@ -659,7 +660,11 @@ class WinUIBackend:
                 theme_mode = payload.get("theme_mode")
                 self.config.theme_mode = theme_mode if theme_mode in {"auto", "light", "dark"} else "dark"
                 self.config.dark_mode = self.config.theme_mode == "dark"
+            if "show_in_viewer" in payload:
+                self.config.show_in_viewer = bool(payload["show_in_viewer"])
             self.config.save()
+            if "show_in_viewer" in payload:
+                self._place_in_viewer(reposition=True)
             for worker in list(self.workers.values()):
                 worker.mute = self.config.mute
                 worker.hide_player = self.config.hide_player
@@ -1018,7 +1023,9 @@ class WinUIBackend:
                 profile_dir=chrome_profile_for_account(account_id),
             )
             worker._kdm_saved_seconds = 0
+            worker.on_log = lambda message, key=item_id: self._worker_log(key, message)
             self.workers[item_id] = worker
+            self._place_in_viewer()
             self._offline_until.pop(item_id, None)
             self._last_checkpoint[item_id] = time.monotonic()
             self.queue_current_idx = idx
@@ -1489,6 +1496,31 @@ class WinUIBackend:
 
     VIEW_SESSION_SECONDS = 10 * 60
 
+    def _worker_log(self, item_id, message):
+        with self._lock:
+            idx = self._find_item_index(item_id)
+            item = self.config.items[idx] if idx is not None else None
+        if item is not None:
+            self._log_item(item, message)
+        else:
+            self._log(message, "Player", "")
+
+    # Docker sets this: its players can stay on the virtual screen the viewer shows.
+    viewer_layout = False
+
+    def _place_in_viewer(self, reposition=False):
+        """Give every player a spot on the viewer's screen (Docker, setting on) or none."""
+        on = self.viewer_layout and bool(getattr(self.config, "show_in_viewer", True))
+        workers = list(self.workers.values()) + list(getattr(self, "farm_workers", {}).values())
+        for index, worker in enumerate(workers):
+            slot = index if on else None
+            if getattr(worker, "viewer_index", None) == slot and not reposition:
+                continue
+            worker.viewer_index = slot
+            if getattr(worker, "driver", None) is not None:
+                # Chrome is already open: move it now (off the lock, it talks to Chrome).
+                threading.Thread(target=worker._position_driver, daemon=True).start()
+
     def view_session(self, payload=None):
         """Show the players on the container's screen for the viewer (hidden again after 10 minutes)."""
         show = bool((payload or {}).get("show", True))
@@ -1898,7 +1930,9 @@ class WinUIBackend:
                     profile_dir=chrome_profile_for_account(f"{account_id}-cases"),
                 )
                 holder["w"] = worker
+                worker.on_log = lambda message: self._log(message, "Reward cases", "")
                 self.farm_workers[account_id] = worker
+                self._place_in_viewer()
                 self._farm_urls[account_id] = url
                 self._status = f"Filling reward cases on {self._streamer_name_from_url(url)}"
                 self._log(
