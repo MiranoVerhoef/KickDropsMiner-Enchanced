@@ -96,5 +96,22 @@ class RewardLineTests(unittest.TestCase):
         self.assertEqual([], backend._reward_lines({}, 0))
 
 
+class AddCampaignTests(unittest.TestCase):
+    def test_every_value_is_a_parameter_of_config_add(self):
+        # Regression: reward_minutes was passed to the real Config.add(), which did not accept it.
+        import inspect
+        import re
+        from core.config import Config
+        from core.winui_service import WinUIBackend
+        source = inspect.getsource(WinUIBackend)
+        block = source[source.index('"reward_minutes": self._campaign_reward_minutes(campaign)') - 1500:]
+        block = block[:block.index("self.config.add(**values)")]
+        keys = set(re.findall(r'^\s*"(\w+)":', block[block.index("values = {"):], re.M))
+        keys -= {"is_general_drop", "category_slug"}  # popped into extra before the call
+        accepted = set(inspect.signature(Config.add).parameters)
+        self.assertIn("reward_minutes", keys)
+        self.assertEqual(set(), keys - accepted)
+
+
 if __name__ == "__main__":
     unittest.main()

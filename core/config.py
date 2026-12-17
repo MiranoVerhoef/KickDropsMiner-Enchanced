@@ -195,6 +195,7 @@ class Config:
         drop_name=None,
         campaign_starts_at=None,
         campaign_ends_at=None,
+        reward_minutes=None,
     ):
         """Add item with optional campaign grouping"""
         item = {
@@ -216,6 +217,7 @@ class Config:
             "drop_name": drop_name,
             "campaign_starts_at": campaign_starts_at,
             "campaign_ends_at": campaign_ends_at,
+            "reward_minutes": reward_minutes or [],
             "watched_seconds": 0,
             "tried_channels": [],
         }

@@ -112,6 +112,11 @@ class EventHub:
             return
         if event.get("type") == "notify":
             forward_notification(event.get("title", ""), event.get("message", ""))
+        if event.get("type") == "log" and isinstance(event.get("log"), dict):
+            # Also in `docker logs`, so problems can be read without opening the page.
+            entry = event["log"]
+            where = " · ".join(part for part in (entry.get("drop"), entry.get("creator")) if part)
+            print(f"[{entry.get('time', '')}] {entry.get('message', '')}" + (f" ({where})" if where else ""), flush=True)
         self._broadcast(event)
 
     def _broadcast(self, event):
