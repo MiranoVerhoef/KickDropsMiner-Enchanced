@@ -105,21 +105,48 @@
         <DataTemplate x:Key="DropTemplate">
             <Grid Padding="16,12" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
                     <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="1.2*" />
                     <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="1.1*" />
                     <ColumnDefinition Width="120" />
                 </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Drop}" />
-                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Url}" TextTrimming="CharacterEllipsis" />
+                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Visibility="{Binding OrderVisibility}">
+                    <Border Width="24" Height="24" CornerRadius="12" Margin="0,0,4,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding OrderText}" />
+                    </Border>
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveUp_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move up">
+                        <FontIcon FontSize="12" Glyph="&#xE70E;" />
+                    </Button>
+                    <Button Padding="6,4" Background="Transparent" BorderThickness="0" Click="MoveDown_Click" Tag="{Binding Id}" ToolTipService.ToolTip="Move down">
+                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
+                    </Button>
                 </StackPanel>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" />
-                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Progress}" />
-                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Account}" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding DisplaySubtitle}" TextTrimming="CharacterEllipsis" />
+                    <ItemsControl Margin="0,6,0,0" MaxWidth="420" HorizontalAlignment="Left" ItemsSource="{Binding RewardLines}"
+                                  Visibility="{Binding RewardLinesVisibility}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock FontSize="13" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" FontSize="13" Opacity="{Binding ProgressOpacity}" Text="{Binding ProgressText}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Creator}" />
+                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Progress}" />
+                <TextBlock Grid.Column="4" VerticalAlignment="Center" Text="{Binding Account}" />
                 <Border
-                    Grid.Column="4"
+                    Grid.Column="5"
                     Padding="10,5"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
@@ -229,17 +256,20 @@
                 </Grid.RowDefinitions>
                 <Grid Padding="16,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="96" />
                         <ColumnDefinition Width="2*" />
                         <ColumnDefinition Width="1.2*" />
                         <ColumnDefinition Width="2*" />
                         <ColumnDefinition Width="1.1*" />
                         <ColumnDefinition Width="120" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Drop" />
-                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Current creator" />
-                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Progress" />
-                    <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Account" />
-                    <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Status" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Order"
+                        ToolTipService.ToolTip="The queue watches drops in this order; a drop higher up takes over when it can run." />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Drop" />
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Current creator" />
+                    <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Progress" />
+                    <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Account" />
+                    <TextBlock Grid.Column="5" VerticalAlignment="Center" FontWeight="SemiBold" Text="Status" />
                 </Grid>
                 <ListView
                     x:Name="DropList"

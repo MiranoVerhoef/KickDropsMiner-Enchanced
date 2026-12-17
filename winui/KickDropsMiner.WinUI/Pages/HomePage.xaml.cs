@@ -203,6 +203,24 @@ public sealed partial class HomePage : Page
         await ShowManualLinkDialogAsync(item);
     }
 
+    private async void MoveUp_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => await MoveAsync(sender, "up");
+
+    private async void MoveDown_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => await MoveAsync(sender, "down");
+
+    private async Task MoveAsync(object sender, string direction)
+    {
+        if (sender is not Button { Tag: string itemId } || string.IsNullOrWhiteSpace(itemId))
+        {
+            return;
+        }
+
+        var result = await AppServices.Bridge.SendCommandAsync("move_item", new { item_id = itemId, direction });
+        if (result.HasValue)
+        {
+            State.ApplyBackendState(result.Value);
+        }
+    }
+
     private async void Remove_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         if (DropList.SelectedItem is not DropItem item)

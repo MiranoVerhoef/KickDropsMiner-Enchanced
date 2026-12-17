@@ -68,7 +68,7 @@ function showPage(page) {
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
   if (page === "rewards") loadHistory();
-  if (page === "drops" && !campaigns.length) loadCachedDrops();
+  if (page === "drops") openDrops();
   if (location.hash !== `#${page}`) window.history.replaceState(null, "", `#${page}`);
 }
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
@@ -108,14 +108,39 @@ function renderMain() {
   $("waiting-text").textContent = state.status || "Waiting";
 
   $("queue-empty").classList.toggle("hidden", items.length > 0);
-  $("queue").replaceChildren(...items.map((item) => h("tr", {},
-    h("td", {}, h("div", {}, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")),
+  // The queue watches drops top to bottom; reward-case rows (farm:) are not part of that order.
+  const ordered = items.filter((i) => !String(i.id || "").startsWith("farm:"));
+  const move = (item, direction) => command("move_item", { item_id: item.id, direction });
+  $("queue").replaceChildren(...items.map((item) => {
+    const position = ordered.indexOf(item);
+    return h("tr", {},
+    h("td", { class: "order" }, position < 0 ? "" : h("span", { class: "order-wrap" },
+      h("span", { class: "order-n" }, String(position + 1)),
+      h("button", { class: "link arrow", title: "Move up", "aria-label": "Move up", disabled: position === 0 ? "" : null,
+        onclick: () => move(item, "up") }, "↑"),
+      h("button", { class: "link arrow", title: "Move down", "aria-label": "Move down", disabled: position === ordered.length - 1 ? "" : null,
+        onclick: () => move(item, "down") }, "↓"))),
+    h("td", {}, ...dropCell(item)),
     h("td", {}, item.creator || ""),
     h("td", {}, item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds))),
     h("td", {}, item.account || ""),
     h("td", {}, h("span", { class: "badge" }, item.status || "")),
     h("td", {}, h("button", { class: "link", title: "Remove", onclick: () => command("remove", { item_id: item.id }) }, "✕")),
-  )));
+    );
+  }));
+}
+
+// A drop with several rewards: the campaign as title, then one line per reward with its own progress.
+function dropCell(item) {
+  if (!item.rewards?.length) return [h("div", {}, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
+  const minutes = (s) => `${Math.floor((s || 0) / 60)}m`;
+  return [
+    h("div", { class: "drop-title" }, item.title || item.drop || "Drop"),
+    item.subtitle ? h("div", { class: "url" }, item.subtitle) : null,
+    h("ul", { class: "reward-lines" }, ...item.rewards.map((r) => h("li", { class: r.done ? "done" : "" },
+      h("span", { class: "reward-name" }, r.name),
+      h("span", { class: "reward-progress" }, r.done ? "Done" : `${minutes(r.watched_seconds)} / ${minutes(r.target_seconds)}`)))),
+  ];
 }
 
 function watchCard(item) {
@@ -184,15 +209,32 @@ async function loadCachedDrops() {
   $("drops-status").textContent = campaigns.length ? `${campaigns.length} campaigns (saved list). Refresh to load the latest from Kick.` : "No saved list yet. Refresh to load drops from Kick.";
 }
 
-$("drops-refresh").onclick = async () => {
+// Opening Browse drops shows the saved list at once and fetches the latest from Kick
+// (a direct API call), unless that was done less than a minute ago.
+let lastDropsFetch = 0;
+let fetchingDrops = false;
+
+async function refreshDrops() {
+  if (fetchingDrops) return;
+  fetchingDrops = true;
   $("drops-refresh").disabled = true;
-  campaigns = [];
-  renderCampaigns();
-  $("drops-status").textContent = "Loading Kick drops… (Chrome opens on the container's screen)";
-  const result = await command("fetch_drops");
-  $("drops-refresh").disabled = false;
-  if (result.ok) { campaigns = result.campaigns || []; renderCampaigns(); $("drops-status").textContent = `${campaigns.length} campaigns.`; }
-};
+  $("drops-status").textContent = campaigns.length ? `${campaigns.length} campaigns. Updating from Kick…` : "Loading Kick drops…";
+  try {
+    const result = await command("fetch_drops");
+    lastDropsFetch = Date.now();
+    if (result.ok) { campaigns = result.campaigns || []; renderCampaigns(); $("drops-status").textContent = `${campaigns.length} campaigns.`; }
+  } finally {
+    fetchingDrops = false;
+    $("drops-refresh").disabled = false;
+  }
+}
+
+async function openDrops() {
+  if (!campaigns.length) await loadCachedDrops();
+  if (Date.now() - lastDropsFetch > 60_000) refreshDrops();
+}
+
+$("drops-refresh").onclick = refreshDrops;
 
 // Kick gives some images as a path on its image server.
 const imageUrl = (url) => (!url ? "" : /^https?:/.test(url) ? url : `https://ext.cdn.kick.com/${url.replace(/^\/+/, "")}`);
@@ -354,16 +396,26 @@ $("accounts-check").onclick = async () => {
 };
 
 // Kick watch streak and level per account, read from Kick's API.
+// Level and streak of one account, in the menu above Settings; a picker when there are several.
 function renderProfiles() {
   const accounts = (state.accounts || []).filter((a) => a.level != null || a.streak != null);
-  $("profiles").replaceChildren(...accounts.map((a) => h("div", { class: "card profile" },
+  const box = $("nav-profile");
+  if (!accounts.length) { box.replaceChildren(); return; }
+  const chosen = accounts.find((a) => a.id === state.settings?.profile_account) || accounts[0];
+  const a = chosen;
+  const picker = accounts.length > 1
+    ? h("select", { class: "profile-pick", title: "Account shown here",
+        onchange: (e) => command("update_settings", { profile_account: e.target.value }) },
+      ...accounts.map((x) => h("option", { value: x.id, selected: x.id === a.id ? "" : null }, x.name || x.id)))
+    : h("b", { class: "profile-name" }, a.name || a.id);
+  box.replaceChildren(h("div", { class: "profile" },
     a.level_badge ? h("img", { src: a.level_badge, alt: "", referrerpolicy: "no-referrer" }) : null,
     h("div", { class: "profile-main" },
-      h("b", {}, a.name || a.id),
+      picker,
       a.level != null ? h("div", { class: "meta" }, `Level ${a.level}`) : null,
       a.level_progress != null ? h("div", { class: "bar", title: `${Math.round(a.level_progress * 100)}% to level ${a.level + 1}` },
         h("span", { style: `width:${Math.round(a.level_progress * 100)}%` })) : null),
-    a.streak != null ? h("div", { class: "streak" }, h("b", {}, String(a.streak)), h("span", { class: "muted small" }, "day streak")) : null)));
+    a.streak != null ? h("div", { class: "streak" }, h("b", {}, String(a.streak)), h("span", { class: "muted small" }, "day streak")) : null));
 }
 
 function renderCases() {
@@ -443,6 +495,7 @@ fetch("api/info").then((r) => r.json()).then((data) => {
   $("quality-note").textContent = info.low_bandwidth
     ? "Fixed at 160p, the lowest bandwidth. Set KDM_LOW_BANDWIDTH=0 on the container to choose."
     : "";
+  showWhatsNew();
 }).catch(() => {});
 
 function vncUrl() {
@@ -546,6 +599,13 @@ $("login-finish").onclick = async () => {
 function renderSettings() {
   const settings = state.settings || {};
   document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
+  const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
+  // Saved keys show as their first three characters, e.g. "uQi***".
+  $("discord-webhook").placeholder = settings.discord_hint ? `Saved: …/webhooks/${settings.discord_hint}` : "https://discord.com/api/webhooks/...";
+  $("pushover-user").placeholder = settings.pushover_user_hint ? `Saved: ${settings.pushover_user_hint}` : "Your user key from pushover.net";
+  $("pushover-token").placeholder = settings.pushover_token_hint ? `Saved: ${settings.pushover_token_hint}` : "Create an application on pushover.net";
+  renderViewerSetting();
+  $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. The keys are not shown again; enter new ones to replace them.` : "Nothing set yet.";
   if (document.activeElement !== $("farm-channel")) {
     $("farm-channel").value = (settings.farm_channel || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "");
   }
@@ -572,9 +632,8 @@ function connect() {
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
       case "drops_campaign":
-        campaigns.push(event.campaign);
+        // The shown list stays until the new one is complete (refreshDrops replaces it).
         $("drops-status").textContent = `Loading Kick drops… ${event.loaded} of ${event.total}`;
-        if (event.loaded % 6 === 0 || event.loaded === event.total) renderCampaigns();
         break;
       case "drops_error": toast("Could not load drops", event.message); break;
     }
@@ -584,3 +643,89 @@ function connect() {
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyState({}));
 connect();
 showPage((location.hash || "#main").slice(1) || "main");
+
+// ---- notifications (Discord, Pushover) and the session viewer ----------------------
+
+$("notify-save").addEventListener("click", async () => {
+  const payload = {};
+  const webhook = $("discord-webhook").value.trim();
+  const user = $("pushover-user").value.trim();
+  const token = $("pushover-token").value.trim();
+  if (webhook) payload.discord_webhook = webhook;
+  if (user || token) {
+    if (!user || !token) { toast("Pushover", "Enter both the user key and the application token."); return; }
+    payload.pushover_user = user; payload.pushover_token = token;
+  }
+  if (!Object.keys(payload).length) { toast("Notifications", "Enter a Discord webhook or Pushover keys first."); return; }
+  const result = await command("update_settings", payload);
+  if (result?.ok) {
+    for (const id of ["discord-webhook", "pushover-user", "pushover-token"]) $(id).value = "";
+    toast("Notifications", "Saved. Use Send test to check it.");
+  }
+});
+$("notify-test").addEventListener("click", async () => {
+  const result = await command("test_notification", {});
+  if (result?.ok) toast("Notifications", result.message || "Sent");
+});
+$("notify-clear").addEventListener("click", async () => {
+  if (!confirm("Remove the Discord webhook and Pushover keys?")) return;
+  const result = await command("update_settings", { discord_webhook: "", pushover_user: "", pushover_token: "" });
+  if (result?.ok) toast("Notifications", "Cleared");
+});
+$("view-session").addEventListener("click", async () => {
+  if (!info.vnc) { toast("View session", "The browser viewer is turned off (KDM_VNC=0)."); return; }
+  const viewer = window.open(vncUrl(), "_blank");
+  const result = await command("view_session", { show: true });
+  if (result?.message) toast("View session", result.message);
+  if (!viewer) toast("View session", "Allow pop-ups for this page to open the viewer.");
+});
+$("hide-session").addEventListener("click", () => command("view_session", { show: false }));
+
+function renderViewerSetting() {
+  const visible = state.settings?.show_in_viewer !== false;
+  $("hide-session").classList.toggle("hidden", visible);
+  $("viewer-note").textContent = visible
+    ? "The players stay on the container's screen: View session opens the viewer to watch along. This costs a little CPU and bandwidth only while the viewer is open."
+    : "The players run hidden, off the container's screen. View session puts them on screen for 10 minutes; Hide again hides them now.";
+}
+
+// ---- what's new ---------------------------------------------------------------------
+// Shown once after each update (per browser); the newest version open, older ones folded.
+
+function markdownBlock(text) {
+  const box = h("div", { class: "notes" });
+  let list = null;
+  const inline = (line) => {
+    const span = h("span");
+    for (const part of line.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+      if (/^\*\*.+\*\*$/.test(part)) span.append(h("b", {}, part.slice(2, -2)));
+      else if (/^`.+`$/.test(part)) span.append(h("code", {}, part.slice(1, -1)));
+      else if (part) span.append(part);
+    }
+    return span;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (/^#{1,3} /.test(line)) { list = null; box.append(h("h4", {}, line.replace(/^#+ /, ""))); }
+    else if (/^\s*- /.test(line)) { if (!list) { list = h("ul"); box.append(list); } list.append(h("li", {}, inline(line.replace(/^\s*- /, "")))); }
+    else if (line.trim()) { list = null; box.append(h("p", {}, inline(line))); }
+  }
+  return box;
+}
+
+async function showWhatsNew(force = false) {
+  const current = String(info.version || "").split("-")[0];
+  if (!force && (!current || current === "dev" || localStorage.getItem("kdm-whats-new") === current)) return;
+  let notes = [];
+  try { notes = (await (await fetch("api/release-notes")).json()).notes || []; } catch { return; }
+  if (!notes.length) return;
+  $("whats-new-body").replaceChildren(...notes.map((note, i) => h("details", { open: i === 0 ? "" : null },
+    h("summary", {}, `Version ${note.version}${note.version === current ? " (this version)" : ""}`),
+    markdownBlock(note.text))));
+  $("whats-new").classList.remove("hidden");
+  localStorage.setItem("kdm-whats-new", current);
+}
+$("whats-new-close").addEventListener("click", () => $("whats-new").classList.add("hidden"));
+$("whats-new").addEventListener("click", (e) => { if (e.target.id === "whats-new") $("whats-new").classList.add("hidden"); });
+$("nav-version").title = "What's new";
+$("nav-version").addEventListener("click", (e) => { e.stopPropagation(); showWhatsNew(true); });

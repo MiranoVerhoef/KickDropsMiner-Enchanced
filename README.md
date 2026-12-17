@@ -91,22 +91,7 @@ Your data lives in `%LOCALAPPDATA%\KickDropsMiner`.
 </td>
 <td valign="top">
 
-With Docker Compose ([`docker-compose.yml`](docker/docker-compose.yml)):
-
-```yaml
-services:
-  kickdropsminer:
-    image: ghcr.io/miranoverhoef/kickdropsminer-enchanced:latest
-    restart: unless-stopped
-    shm_size: 1gb
-    ports:
-      - "8080:8080"   # web interface
-    environment:
-      KDM_WEB_PASSWORD: change-me
-      TZ: Europe/Amsterdam
-    volumes:
-      - ./data:/data
-```
+Download the example [`docker-compose.yml`](docker/docker-compose.yml) (every setting is explained in it), set `KDM_WEB_PASSWORD`, and start it:
 
 ```sh
 docker compose up -d

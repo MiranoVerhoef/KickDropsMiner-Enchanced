@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -252,6 +253,38 @@ def cleanup_temp_profiles(max_age_seconds=6 * 60 * 60):
             pass
 
 
+def clear_stale_profile_lock(user_data_dir):
+    """Remove a Chrome profile lock left by a Chrome that no longer runs.
+
+    On Linux Chrome locks its profile with a SingletonLock link to "<hostname>-<pid>".
+    A Docker container gets a new hostname when it is recreated (an image update), so
+    Chrome then believes another computer uses the profile and will not start
+    ("cannot connect to chrome"). Returns True when a stale lock was removed.
+    """
+    lock = os.path.join(user_data_dir, "SingletonLock")
+    try:
+        target = os.readlink(lock)
+    except (OSError, AttributeError, NotImplementedError):
+        return False  # no lock (or Windows, where the OS releases it)
+    host, _, pid = target.rpartition("-")
+    stale = host != socket.gethostname()
+    if not stale:
+        try:
+            os.kill(int(pid), 0)
+        except (ValueError, ProcessLookupError):
+            stale = True
+        except PermissionError:
+            stale = False
+    if not stale:
+        return False
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        try:
+            os.remove(os.path.join(user_data_dir, name))
+        except OSError:
+            pass
+    return True
+
+
 def _build_chrome_options(headless, visible_width, visible_height, user_data_dir, extension_path):
     # undetected-chromedriver refuses to reuse a ChromeOptions object, so every
     # start attempt needs a fresh one.
@@ -321,6 +354,8 @@ def make_chrome_driver(
     else:
         user_data_dir = profile_dir or CHROME_DATA_DIR
     os.makedirs(user_data_dir, exist_ok=True)
+    if not temporary_profile and clear_stale_profile_lock(user_data_dir):
+        print(f"Removed a stale Chrome profile lock in {user_data_dir}", flush=True)
 
     chrome_major, chrome_executable = _detect_chrome()
     local_driver_path = driver_path if driver_path and os.path.isfile(driver_path) else _bundled_chromedriver()

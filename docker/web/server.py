@@ -53,7 +53,7 @@ VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 # Commands the web interface may run. "shutdown" stays with the container.
 ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
-    "add_campaigns", "check_accounts", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
+    "add_campaigns", "check_accounts", "move_item", "test_notification", "view_session", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
@@ -71,6 +71,8 @@ def apply_container_settings(backend):
     """Settings the container always uses, whatever config.json says."""
     config = backend.config
     config.hide_player = True
+    # Players sit on the viewer's screen unless "Show players in the viewer" is off.
+    backend.viewer_layout = True
     config.mini_player = False
     if LOW_BANDWIDTH:
         config.stream_quality = "160"
@@ -112,6 +114,11 @@ class EventHub:
             return
         if event.get("type") == "notify":
             forward_notification(event.get("title", ""), event.get("message", ""))
+        if event.get("type") == "log" and isinstance(event.get("log"), dict):
+            # Also in `docker logs`, so problems can be read without opening the page.
+            entry = event["log"]
+            where = " · ".join(part for part in (entry.get("drop"), entry.get("creator")) if part)
+            print(f"[{entry.get('time', '')}] {entry.get('message', '')}" + (f" ({where})" if where else ""), flush=True)
         self._broadcast(event)
 
     def _broadcast(self, event):
@@ -130,6 +137,30 @@ class EventHub:
                 state, self._pending_state = self._pending_state, None
             if state is not None:
                 self._broadcast({"type": "state", "state": state})
+
+
+NOTES_DIR = os.path.join(APP_DIR, "docs", "release-notes")
+
+
+def release_notes(limit=8):
+    """The newest release notes, newest first: [{"version": "2.6.0", "text": markdown}]."""
+    notes = []
+    try:
+        names = os.listdir(NOTES_DIR)
+    except OSError:
+        return []
+    for name in names:
+        if not (name.startswith("v") and name.endswith(".md")):
+            continue
+        version = name[1:-3]
+        try:
+            key = tuple(int(part) for part in version.split("."))
+        except ValueError:
+            continue
+        with open(os.path.join(NOTES_DIR, name), encoding="utf-8") as file:
+            notes.append((key, {"version": version, "text": file.read()}))
+    notes.sort(key=lambda entry: entry[0], reverse=True)
+    return [note for _, note in notes[:limit]]
 
 
 def forward_notification(title, message):
@@ -213,6 +244,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._static(path[len("/vnc"):], NOVNC_DIR)
         if path == "/api/events":
             return self._events()
+        if path == "/api/release-notes":
+            return self._send_json(200, {"notes": release_notes()})
         if path == "/api/info":
             return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,

@@ -53,33 +53,6 @@
                 Content="Refresh" />
         </Grid>
 
-        <!-- Kick watch streak and level per account, from Kick's API -->
-        <ItemsRepeater Grid.Row="1" ItemsSource="{x:Bind State.Accounts}">
-            <ItemsRepeater.Layout>
-                <UniformGridLayout MinItemWidth="300" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" />
-            </ItemsRepeater.Layout>
-            <ItemsRepeater.ItemTemplate>
-                <DataTemplate x:DataType="models:AccountItem">
-                    <Border Style="{StaticResource StatCard}" Visibility="{x:Bind HasProfile, Mode=OneWay}">
-                        <Grid ColumnSpacing="14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Image Width="32" Height="32" VerticalAlignment="Center" Source="{Binding LevelBadge}" />
-                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                <TextBlock FontWeight="SemiBold" Text="{x:Bind Name, Mode=OneWay}" />
-                                <TextBlock Style="{StaticResource StatLabel}" Text="{x:Bind LevelText, Mode=OneWay}" />
-                                <ProgressBar Maximum="100" Value="{x:Bind LevelPercent, Mode=OneWay}" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="{x:Bind StreakText, Mode=OneWay}" />
-                        </Grid>
-                    </Border>
-                </DataTemplate>
-            </ItemsRepeater.ItemTemplate>
-        </ItemsRepeater>
-
         <Grid Grid.Row="2" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

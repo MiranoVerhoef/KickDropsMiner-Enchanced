@@ -32,10 +32,41 @@ public sealed partial class AboutPage : Page
         }
         AppServices.Bridge.EventReceived += Bridge_EventReceived;
         Unloaded += (_, _) => AppServices.Bridge.EventReceived -= Bridge_EventReceived;
-        _ = LoadCachedDropsAsync();
+        _ = AutoRefreshAsync();
+    }
+
+    // Opening Browse drops shows the saved list at once and fetches the latest from Kick
+    // (a direct API call), unless that was done less than a minute ago.
+    private static DateTime _lastFetch = DateTime.MinValue;
+    private static bool _fetching;
+
+    private async Task AutoRefreshAsync()
+    {
+        await LoadCachedDropsAsync();
+        if (!_fetching && DateTime.UtcNow - _lastFetch > TimeSpan.FromMinutes(1))
+        {
+            Refresh_Click(this, new Microsoft.UI.Xaml.RoutedEventArgs());
+        }
     }
 
     private async void Refresh_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (_fetching)
+        {
+            return;
+        }
+        _fetching = true;
+        try
+        {
+            await RefreshAsync();
+        }
+        finally
+        {
+            _fetching = false;
+        }
+    }
+
+    private async Task RefreshAsync()
     {
         await LoadCachedDropsAsync();
         StatusText.Text = _campaigns.Count + _expiredCampaigns.Count > 0
@@ -47,6 +78,7 @@ public sealed partial class AboutPage : Page
         LoadBar.Visibility = Visibility.Visible;
 
         var result = await AppServices.Bridge.SendCommandAsync("fetch_drops");
+        _lastFetch = DateTime.UtcNow;
         LoadProgress.IsActive = false;
         LoadProgress.Visibility = Visibility.Collapsed;
         LoadBar.Visibility = Visibility.Collapsed;
