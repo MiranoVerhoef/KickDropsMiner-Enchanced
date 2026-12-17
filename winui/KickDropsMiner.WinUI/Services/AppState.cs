@@ -143,6 +143,11 @@ public sealed class AppState : INotifyPropertyChanged
     public bool DiscordSet { get => _discordSet; private set => SetField(ref _discordSet, value); }
     public bool PushoverSet { get => _pushoverSet; private set => SetField(ref _pushoverSet, value); }
 
+    /// <summary>First three characters of each saved key ("uQi***"); the keys themselves never reach the app.</summary>
+    public string DiscordHint { get; private set; } = "";
+    public string PushoverUserHint { get; private set; } = "";
+    public string PushoverTokenHint { get; private set; } = "";
+
     /// <summary>Accounts that have a level or streak from Kick, for the menu's picker.</summary>
     public ObservableCollection<AccountItem> ProfileAccounts { get; } = new();
 
@@ -262,6 +267,9 @@ public sealed class AppState : INotifyPropertyChanged
             ProfileAccount = ReadString(settings, "profile_account");
             DiscordSet = ReadBool(settings, "discord_set", false);
             PushoverSet = ReadBool(settings, "pushover_set", false);
+            DiscordHint = ReadString(settings, "discord_hint") ?? "";
+            PushoverUserHint = ReadString(settings, "pushover_user_hint") ?? "";
+            PushoverTokenHint = ReadString(settings, "pushover_token_hint") ?? "";
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)

@@ -600,6 +600,10 @@ function renderSettings() {
   const settings = state.settings || {};
   document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
   const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
+  // Saved keys show as their first three characters, e.g. "uQi***".
+  $("discord-webhook").placeholder = settings.discord_hint ? `Saved: …/webhooks/${settings.discord_hint}` : "https://discord.com/api/webhooks/...";
+  $("pushover-user").placeholder = settings.pushover_user_hint ? `Saved: ${settings.pushover_user_hint}` : "Your user key from pushover.net";
+  $("pushover-token").placeholder = settings.pushover_token_hint ? `Saved: ${settings.pushover_token_hint}` : "Create an application on pushover.net";
   renderViewerSetting();
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. The keys are not shown again; enter new ones to replace them.` : "Nothing set yet.";
   if (document.activeElement !== $("farm-channel")) {

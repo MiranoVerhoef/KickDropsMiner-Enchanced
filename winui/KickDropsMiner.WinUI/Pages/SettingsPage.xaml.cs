@@ -293,6 +293,11 @@ public sealed partial class SettingsPage : Page
         var set = new List<string>();
         if (State.DiscordSet) set.Add("Discord");
         if (State.PushoverSet) set.Add("Pushover");
+        DiscordWebhookBox.PlaceholderText = State.DiscordHint.Length > 0
+            ? $"Saved: .../webhooks/{State.DiscordHint}" : "https://discord.com/api/webhooks/...";
+        PushoverUserBox.PlaceholderText = State.PushoverUserHint.Length > 0 ? $"Saved: {State.PushoverUserHint}" : "From pushover.net";
+        PushoverTokenBox.PlaceholderText = State.PushoverTokenHint.Length > 0
+            ? $"Saved: {State.PushoverTokenHint}" : "Create an application on pushover.net";
         NotifyStatusText.Text = set.Count > 0
             ? $"Saved: {string.Join(" and ", set)}. Keys are not shown again; enter new ones to replace them."
             : "Nothing set yet.";

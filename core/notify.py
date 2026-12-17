@@ -35,6 +35,17 @@ def send_pushover(user_key, app_token, title, message):
     return _post(PUSHOVER_URL, body, "application/x-www-form-urlencoded")
 
 
+def masked(value):
+    """First three characters and ***, so a saved key is recognisable but not readable."""
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    if is_discord_webhook(value):
+        # The start of the URL is the same for every webhook: show the webhook's id.
+        value = value.split("/api/webhooks/", 1)[1]
+    return value[:3] + "***"
+
+
 def channels(config):
     """The configured channels as (name, send function) pairs."""
     found = []

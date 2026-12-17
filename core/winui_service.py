@@ -192,6 +192,10 @@ class WinUIBackend:
                     "discord_set": bool(getattr(self.config, "discord_webhook", "")),
                     "profile_account": getattr(self.config, "profile_account", ""),
                     "pushover_set": bool(getattr(self.config, "pushover_user", "") and getattr(self.config, "pushover_token", "")),
+                    # Only the first three characters, to recognise which key is saved.
+                    "discord_hint": notify.masked(getattr(self.config, "discord_webhook", "")),
+                    "pushover_user_hint": notify.masked(getattr(self.config, "pushover_user", "")),
+                    "pushover_token_hint": notify.masked(getattr(self.config, "pushover_token", "")),
                     "close_to_tray": self.config.close_to_tray,
                     "auto_claim_rewards": self.config.auto_claim_rewards,
                     "farm_reward_cases": self.config.farm_reward_cases,

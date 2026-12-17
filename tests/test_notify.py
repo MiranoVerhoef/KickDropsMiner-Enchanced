@@ -46,5 +46,10 @@ class NotifyTests(unittest.TestCase):
             self.assertNotIn(key, source)
         self.assertIn('"discord_set":', source)
 
+    def test_masked_shows_only_three_characters(self):
+        self.assertEqual("uQi***", notify.masked("uQiRzpo4DXghDmr9QzzfQu1LdGYZ"))
+        self.assertEqual("139***", notify.masked("https://discord.com/api/webhooks/1390000000/abcdefSECRET"))
+        self.assertEqual("", notify.masked(""))
+
 if __name__ == "__main__":
     unittest.main()
