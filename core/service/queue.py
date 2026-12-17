@@ -478,9 +478,10 @@ class QueueMixin:
 
             account_id = item.get("account_id") or self.config.default_account_id
             self._yield_farm_lane(item)
-            worker = StreamWorker(
+            worker = self._new_player(
                 item["url"],
                 remaining_minutes,
+                item_id=item_id,
                 on_update=lambda seconds, live, key=item_id: self._on_worker_update(key, seconds, live),
                 on_finish=lambda elapsed, completed, key=item_id: self._on_worker_finish(key, elapsed, completed),
                 stop_event=threading.Event(),
@@ -509,6 +510,36 @@ class QueueMixin:
             self._notify_watch_started(item)
             self._emit_state()
             worker.start()
+
+    def _new_player(self, url, minutes, item_id=None, account_id=None, **settings):
+        """A player for one stream: the light player (no Chrome) when it can be used, else Chrome."""
+        if self._light_mode_for(url, account_id, item_id):
+            settings.pop("profile_dir", None)
+            return LightStreamWorker(url, minutes, account_id=account_id, **settings)
+        return StreamWorker(url, minutes, account_id=account_id, **settings)
+
+    def _light_mode_for(self, url, account_id, item_id=None):
+        """Light mode needs the setting, curl_cffi, a Kick URL and the account's saved Kick login.
+
+        A drop whose light player Kick stopped counting stays on Chrome until the app restarts.
+        """
+        if not getattr(self.config, "light_mode", False) or not kick_viewer.available():
+            return False
+        if "kick.com" not in (domain_from_url(url) or ""):
+            return False
+        if item_id in self.__dict__.get("_chrome_only", set()):
+            return False
+        return bool(kick_viewer._account_session(account_id)[0])
+
+    def _fall_back_to_chrome(self, item, worker):
+        """Called when Kick stopped counting a light player (lock held): restart the drop with Chrome."""
+        if not getattr(worker, "light", False) or getattr(worker, "switch_to_chrome", False):
+            return False
+        self.__dict__.setdefault("_chrome_only", set()).add(item.get("id"))
+        self._log_item(item, "Kick isn't counting light mode for this drop; switching to the Chrome player")
+        worker.switch_to_chrome = True
+        threading.Thread(target=worker.stop, daemon=True).start()
+        return True
 
     def _notify_watch_started(self, item):
         """'Watching xqc for Rustmas 2026', once per streamer change: a restart of the same stream stays quiet."""
@@ -590,6 +621,17 @@ class QueueMixin:
             if self._complete_manual_skip(idx):
                 return
             worker = self.workers.get(item_id)
+            if worker is not None and getattr(worker, "switch_to_chrome", False) and not completed:
+                # Kick stopped counting the light player: same drop again, now with Chrome.
+                item = self.config.items[idx]
+                self._commit_worker_elapsed(item, worker)
+                self.workers.pop(item_id, None)
+                self._last_checkpoint.pop(item_id, None)
+                self.config.save()
+                self._emit_state()
+                if self.queue_running:
+                    self._actions.put(("start_item", item_id))
+                return
             ended_offline = bool(worker and getattr(worker, "ended_because_offline", False))
             ended_wrong_category = bool(worker and getattr(worker, "ended_because_wrong_category", False))
             ended_not_counting = bool(worker and getattr(worker, "ended_because_not_counting", False))

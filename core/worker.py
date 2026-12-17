@@ -371,6 +371,9 @@ class StreamWorker(threading.Thread):
             debug_print("DEBUG: the video did not start playing yet; counting starts when it does")
         accept_kick_cookies(self.driver)  # the banner can appear late
 
+    def _between_checks(self):
+        """Work a player kind does on every tick (the light player keeps its connection here)."""
+
     def _reason_to_switch(self, live, fresh_answer):
         """Set the matching ended_because_* flag and return True when this stream should be left."""
         if fresh_answer and live is True:
@@ -409,6 +412,7 @@ class StreamWorker(threading.Thread):
             tick, last_tick = now - last_tick, now
             checked_before = self._last_live_check
             live = self.is_stream_live()
+            self._between_checks()
             playing = self.ensure_player_state()
             self.apply_stream_quality()
             if self._reason_to_switch(live, self._last_live_check != checked_before):

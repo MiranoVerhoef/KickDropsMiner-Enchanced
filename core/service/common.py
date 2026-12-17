@@ -22,6 +22,8 @@ from core import (
     fetch_drops_progress,
 )
 from core import kick_login
+from core import kick_viewer
+from core.light_worker import LightStreamWorker
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
 from core import notify
 from core.api import (

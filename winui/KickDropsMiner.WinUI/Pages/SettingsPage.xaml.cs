@@ -291,6 +291,7 @@ public sealed partial class SettingsPage : Page
     {
         _loading = true;
         await State.RefreshFromBridgeAsync();
+        LightModeSwitch.IsOn = State.LightMode;
         MuteSwitch.IsOn = State.Mute;
         HidePlayerSwitch.IsOn = State.HidePlayer;
         MiniPlayerSwitch.IsOn = State.MiniPlayer;
@@ -633,6 +634,7 @@ public sealed partial class SettingsPage : Page
     {
         var result = await AppServices.Bridge.SendCommandAsync("update_settings", new
         {
+            light_mode = LightModeSwitch.IsOn,
             mute = MuteSwitch.IsOn,
             hide_player = HidePlayerSwitch.IsOn,
             mini_player = MiniPlayerSwitch.IsOn,

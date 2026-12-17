@@ -229,7 +229,7 @@ class ProgressMixin:
             driver = getattr(worker, "driver", None) if worker else None
             if not campaign_id:
                 return
-            if not driver:
+            if not driver and not getattr(worker, "light", False):
                 self._log_item(item, "Timing check skipped: active browser session is not ready")
                 return
 
@@ -314,6 +314,9 @@ class ProgressMixin:
             return
         stood_still = int(kick_seconds) <= first[1]
         watched = samples[-1][2] - first[2] >= self.NOT_COUNTING_SECONDS * 2 // 3
+        if stood_still and watched and item.get("id") not in alerted and self._fall_back_to_chrome(item, worker):
+            self.__dict__["_kick_samples"].pop(item.get("id"), None)  # Chrome gets its own 15 minutes
+            return
         if stood_still and watched and item.get("id") not in alerted:
             alerted.add(item.get("id"))
             self._log_item(item, "Kick has not counted any watch time for 15 minutes")

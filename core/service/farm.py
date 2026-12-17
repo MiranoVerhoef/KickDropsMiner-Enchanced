@@ -105,7 +105,7 @@ class FarmMixin:
                 if self._account_lane(account_id) in self._busy_lanes():
                     return
                 holder = {}
-                worker = StreamWorker(
+                worker = self._new_player(
                     url,
                     0,
                     on_update=lambda seconds, live, acc=account_id: self._on_farm_update(acc, holder.get("w"), live),
