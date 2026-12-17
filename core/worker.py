@@ -258,6 +258,20 @@ class StreamWorker(threading.Thread):
         except Exception:
             pass
 
+    def show_on_screen(self, show, index=0):
+        """Put the player on the (virtual) screen so the viewer can see it, or hide it again."""
+        if not self.driver:
+            return False
+        try:
+            if show:
+                # Side by side when several accounts watch at once.
+                self.driver.set_window_rect(x=20 + (index % 3) * 520, y=20 + (index // 3) * 420, width=500, height=400)
+            else:
+                self._position_driver()
+            return True
+        except Exception:
+            return False
+
     def _driver_has_window(self):
         try:
             return bool(self.driver and self.driver.window_handles)

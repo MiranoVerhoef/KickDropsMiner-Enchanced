@@ -14,6 +14,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -129,7 +130,34 @@
                 </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <Button x:Name="CheckUpdatesButton" MinWidth="170" Click="CheckUpdates_Click" Content="Check for updates" />
+                    <Button Click="WhatsNew_Click" Content="What's new" />
                     <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Discord and Pushover: the keys are saved by the backend and never shown again -->
+        <Border Grid.Row="4" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
+            <StackPanel Spacing="8">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Discord and Pushover" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                           Text="Also send notifications (drop or case claimed, queue finished, login needed) to Discord or your phone with Pushover." />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <PasswordBox x:Name="DiscordWebhookBox" Header="Discord webhook URL" PlaceholderText="https://discord.com/api/webhooks/..."
+                                 ToolTipService.ToolTip="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL." />
+                    <PasswordBox x:Name="PushoverUserBox" Grid.Column="1" Header="Pushover user key" PlaceholderText="From pushover.net" />
+                    <PasswordBox x:Name="PushoverTokenBox" Grid.Column="2" Header="Pushover application token" PlaceholderText="Create an application on pushover.net" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Click="NotifySave_Click" Content="Save" Style="{StaticResource AccentButtonStyle}" />
+                    <Button Click="NotifyTest_Click" Content="Send test" />
+                    <Button Click="NotifyClear_Click" Content="Clear" />
+                    <TextBlock x:Name="NotifyStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
                 </StackPanel>
             </StackPanel>
         </Border>

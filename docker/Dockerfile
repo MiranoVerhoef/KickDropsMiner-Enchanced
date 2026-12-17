@@ -38,6 +38,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY core ./core
 COPY utils ./utils
 COPY docker ./docker
+COPY docs/release-notes ./docs/release-notes
 
 # Shown in the web interface; the workflow passes the app version.
 ARG KDM_VERSION=dev

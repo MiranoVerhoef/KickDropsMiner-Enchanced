@@ -12,6 +12,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Id { get; set; } = "";
 
     private int _index;
+    private int _order;
     private string _drop = "";
     private string _creator = "";
     private string _account = "";
@@ -37,10 +38,28 @@ public sealed class DropItem : INotifyPropertyChanged
         set => SetField(ref _index, value);
     }
 
+    /// <summary>Place in the queue order (1 = watched first); 0 for reward-case rows, which are not ordered.</summary>
+    public int Order
+    {
+        get => _order;
+        set
+        {
+            if (SetField(ref _order, value))
+            {
+                OnPropertyChanged(nameof(OrderText));
+                OnPropertyChanged(nameof(OrderVisibility));
+            }
+        }
+    }
+
+    public string OrderText => Order > 0 ? Order.ToString() : "";
+    public Microsoft.UI.Xaml.Visibility OrderVisibility =>
+        Order > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
     public string Drop
     {
         get => _drop;
-        set { if (SetField(ref _drop, value)) OnPropertyChanged(nameof(CardSubtitle)); }
+        set { if (SetField(ref _drop, value)) { OnPropertyChanged(nameof(CardSubtitle)); OnPropertyChanged(nameof(DisplayTitle)); } }
     }
 
     public string Creator
@@ -88,6 +107,45 @@ public sealed class DropItem : INotifyPropertyChanged
     }
 
     public string Url { get; set; } = "";
+
+    private string _title = "";
+    private string _subtitle = "";
+
+    /// <summary>Campaign name, set for a drop with several rewards; the row then lists each reward.</summary>
+    public string Title
+    {
+        get => _title;
+        set { if (SetField(ref _title, value)) OnPropertyChanged(nameof(DisplayTitle)); }
+    }
+
+    public string Subtitle
+    {
+        get => _subtitle;
+        set { if (SetField(ref _subtitle, value)) OnPropertyChanged(nameof(DisplaySubtitle)); }
+    }
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? Drop : Title;
+    public string DisplaySubtitle => string.IsNullOrWhiteSpace(Title) ? Url : Subtitle;
+
+    /// <summary>One line per reward with its own progress (empty for a drop with one reward).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<RewardLine> RewardLines { get; } = new();
+
+    public Microsoft.UI.Xaml.Visibility RewardLinesVisibility =>
+        RewardLines.Count > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public void SetRewardLines(IReadOnlyList<RewardLine> lines)
+    {
+        if (lines.SequenceEqual(RewardLines))
+        {
+            return;
+        }
+        RewardLines.Clear();
+        foreach (var line in lines)
+        {
+            RewardLines.Add(line);
+        }
+        OnPropertyChanged(nameof(RewardLinesVisibility));
+    }
 
     public string AccountId { get; set; } = "";
 

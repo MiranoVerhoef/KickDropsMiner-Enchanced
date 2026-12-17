@@ -23,6 +23,7 @@ from core import (
 )
 from core import kick_login
 from core.browser import accept_kick_cookies, cleanup_temp_profiles
+from core import notify
 from core.api import (
     claimable_rewards,
     kick_live_status_by_api,
@@ -127,6 +128,9 @@ class WinUIBackend:
             "add_campaign": self.add_campaign,
             "add_campaigns": self.add_campaigns,
             "remove": self.remove,
+            "move_item": self.move_item,
+            "test_notification": self.test_notification,
+            "view_session": self.view_session,
             "delete_finished": self.delete_finished,
             "start_queue": self.start_queue,
             "stop_queue": self.stop_queue,
@@ -183,6 +187,10 @@ class WinUIBackend:
                     "auto_start": self.config.auto_start,
                     "parallel_accounts": self.config.parallel_accounts,
                     "notifications": self.config.notifications,
+                    # Keys are never sent back to the screen; only whether they are set.
+                    "discord_set": bool(getattr(self.config, "discord_webhook", "")),
+                    "profile_account": getattr(self.config, "profile_account", ""),
+                    "pushover_set": bool(getattr(self.config, "pushover_user", "") and getattr(self.config, "pushover_token", "")),
                     "close_to_tray": self.config.close_to_tray,
                     "auto_claim_rewards": self.config.auto_claim_rewards,
                     "farm_reward_cases": self.config.farm_reward_cases,
@@ -297,6 +305,7 @@ class WinUIBackend:
                 })
                 time.sleep(0.035)
             self._save_cached_campaigns(mapped)
+            self._fill_reward_minutes(campaigns)
             self.emit({"type": "drops_end", "loaded": len(mapped), "total": total})
             return {"ok": True, "campaigns": mapped}
         except Exception as exc:
@@ -632,6 +641,16 @@ class WinUIBackend:
                     setattr(self.config, key, payload[key])
             if "farm_channel" in payload:
                 self.config.farm_channel = normalize_channel_url(payload.get("farm_channel"))
+            if "discord_webhook" in payload:
+                webhook = str(payload.get("discord_webhook") or "").strip()
+                if webhook and not notify.is_discord_webhook(webhook):
+                    return {"ok": False, "error": "That is not a Discord webhook URL (https://discord.com/api/webhooks/...)."}
+                self.config.discord_webhook = webhook
+            if "profile_account" in payload:
+                self.config.profile_account = str(payload.get("profile_account") or "")
+            for key in ("pushover_user", "pushover_token"):
+                if key in payload:
+                    setattr(self.config, key, str(payload.get(key) or "").strip())
             if "stream_quality" in payload:
                 quality = str(payload.get("stream_quality") or "160")
                 self.config.stream_quality = quality if quality in {"160", "320", "480", "720", "1080"} else "160"
@@ -692,6 +711,28 @@ class WinUIBackend:
         self._running = False
         return {"ok": True}
 
+    def move_item(self, payload):
+        """Move a drop one place up or down in the queue; the queue watches drops in this order."""
+        direction = payload.get("direction")
+        with self._lock:
+            idx = self._resolve_item_index(payload.get("item_id"))
+            if idx is None or direction not in ("up", "down"):
+                return {"ok": False, "error": "Unknown drop or direction"}
+            # Claimed drops are not listed; step over them to the next listed drop.
+            step = -1 if direction == "up" else 1
+            other = idx + step
+            while 0 <= other < len(self.config.items) and self.config.items[other].get("claimed"):
+                other += step
+            if not 0 <= other < len(self.config.items):
+                return {"ok": True, **self.state()}
+            items = self.config.items
+            items[idx], items[other] = items[other], items[idx]
+            self.config.save()
+            if self.queue_running:
+                # A drop moved above the one playing takes over its lane when it can run.
+                self._actions.put(("run_from", 0))
+            return {"ok": True, **self.state()}
+
     def _action_loop(self):
         while self._running:
             try:
@@ -702,7 +743,7 @@ class WinUIBackend:
                 continue
             try:
                 if action == "run_from":
-                    self._run_queue_from(int(value))
+                    self._run_queue_from(int(value), preempt=True)
                 elif action == "run_after":
                     self._run_after(value)
                 elif action == "start_item":
@@ -723,8 +764,13 @@ class WinUIBackend:
             idx = self._find_item_index(item_id)
         self._run_queue_from(0 if idx is None else idx + 1)
 
-    def _run_queue_from(self, start_idx):
+    def _run_queue_from(self, start_idx, preempt=False):
         """Start the next runnable drop for every free lane, wrapping around the queue.
+
+        With preempt (a reorder, a drop's start time, a queue start), a drop that
+        can run takes the lane of a drop lower in the queue: that one's progress is
+        saved and it continues later. After a drop ends the queue moves on without
+        preempting, so a drop that just stopped cannot take its lane straight back.
 
         A lane is one Kick account when parallel accounts are on, otherwise the whole
         app: each lane watches at most one stream. Drops whose creators were all
@@ -743,6 +789,13 @@ class WinUIBackend:
             waiting_for_live = False
             next_start = None
             started = []
+            lane_workers = {}  # lane -> (queue position, item id) of the drop watching in it
+            if preempt:
+                for worker_item_id in self.workers:
+                    worker_idx = self._find_item_index(worker_item_id)
+                    if worker_idx is not None:
+                        lane_workers[self._lane(self.config.items[worker_idx])] = (worker_idx, worker_item_id)
+            preempted = []
             for idx in order:
                 item = self.config.items[idx]
                 if item.get("finished") or item.get("claimed"):
@@ -764,10 +817,29 @@ class WinUIBackend:
                     continue
                 lane = self._lane(item)
                 if lane in busy:
-                    continue
+                    playing = lane_workers.get(lane)
+                    if not (playing and playing[0] > idx and lane not in self._starting_lanes):
+                        continue
+                    preempted.append(playing[1])
+                    lane_workers.pop(lane, None)
                 busy.add(lane)
                 self._starting_lanes[lane] = item.get("id")
                 started.append((idx, item))
+
+            for item_id in preempted:
+                playing_idx = self._find_item_index(item_id)
+                if playing_idx is not None:
+                    self._log_item(self.config.items[playing_idx],
+                                   f"Paused {self._drop_title_for_item(self.config.items[playing_idx])}: a drop higher in the queue can run")
+                self._save_worker_progress(item_id, "a drop higher in the queue took over")
+                self._ignored_finishes.add(item_id)
+                worker = self.workers.pop(item_id, None)
+                if worker is not None:
+                    try:
+                        worker.stop()
+                    except Exception:
+                        pass
+                self._last_checkpoint.pop(item_id, None)
 
             if started:
                 idx, item = started[0]
@@ -1407,9 +1479,45 @@ class WinUIBackend:
             debug_print(f"DEBUG: Auto-start failed: {exc}")
 
     def _notify(self, title, message):
-        """Ask the UI to show a Windows notification (when enabled in Settings)."""
+        """Show a notification in the app (when enabled in Settings) and send it to Discord and Pushover when set."""
         if getattr(self.config, "notifications", True):
             self.emit({"type": "notify", "title": title, "message": message})
+        try:
+            notify.send_all(self.config, title, message)
+        except Exception as exc:
+            debug_print(f"DEBUG: Sending notification failed: {exc}")
+
+    VIEW_SESSION_SECONDS = 10 * 60
+
+    def view_session(self, payload=None):
+        """Show the players on the container's screen for the viewer (hidden again after 10 minutes)."""
+        show = bool((payload or {}).get("show", True))
+        with self._lock:
+            workers = list(self.workers.values()) + list(getattr(self, "farm_workers", {}).values())
+            timer = getattr(self, "_view_session_timer", None)
+            if timer is not None:
+                timer.cancel()
+                self._view_session_timer = None
+        shown = sum(1 for index, worker in enumerate(workers) if worker.show_on_screen(show, index))
+        if show and shown:
+            timer = threading.Timer(self.VIEW_SESSION_SECONDS, lambda: self.view_session({"show": False}))
+            timer.daemon = True
+            self._view_session_timer = timer
+            timer.start()
+        if show and not shown:
+            return {"ok": True, "players": 0, "message": "Nothing is playing right now; the viewer shows an empty screen."}
+        return {"ok": True, "players": shown}
+
+    def test_notification(self, _payload=None):
+        """Send a test message to Discord and Pushover and say how each went."""
+        results = notify.send_all(self.config, "Kick Drop Miner", "Test notification: this channel works.", wait=True)
+        if not results:
+            return {"ok": False, "error": "Set a Discord webhook or Pushover keys first."}
+        failed = {name: error for name, error in results.items() if error}
+        if failed:
+            return {"ok": False, "error": "; ".join(f"{name}: {error}" for name, error in failed.items()),
+                    "results": results}
+        return {"ok": True, "message": "Sent to " + " and ".join(results), "results": results}
 
     # --- Reward cases (daily, weekly and event cases on kick.com) ---
 
@@ -2250,11 +2358,48 @@ class WinUIBackend:
         # Kick drop units are minutes for these campaigns.
         return int(max(values) * 60)
 
+    def _fill_reward_minutes(self, campaigns):
+        """Queued drops added before 2.6.0 get their rewards' minutes from fresh campaign data."""
+        by_id = {c.get("id"): c for c in campaigns if c.get("id")}
+        with self._lock:
+            changed = False
+            for item in self.config.items:
+                campaign = by_id.get(item.get("campaign_id"))
+                if campaign and not item.get("reward_minutes"):
+                    item["reward_minutes"] = self._campaign_reward_minutes(campaign)
+                    changed = True
+            if changed:
+                self.config.save()
+                self._emit_state()
+
+    def _reward_lines(self, item, watched_seconds):
+        """Per-reward progress for a drop with several rewards, or [] for one reward."""
+        rewards = [r for r in item.get("reward_minutes") or [] if isinstance(r, dict) and r.get("name")]
+        if len(rewards) < 2:
+            return []
+        lines = []
+        for reward in rewards:
+            minutes = int(reward.get("minutes") or 0)
+            seconds = min(watched_seconds, minutes * 60) if minutes else 0
+            lines.append({
+                "name": reward["name"],
+                "target_seconds": minutes * 60,
+                "watched_seconds": seconds,
+                "done": bool(minutes) and watched_seconds >= minutes * 60,
+            })
+        return lines
+
     def _serialize_item(self, idx, item):
         worker = self.workers.get(item.get("id"))
         elapsed = self._unsaved_elapsed(worker)
         url = item.get("url", "")
+        watched = self._saved_seconds(item) + elapsed
+        rewards = self._reward_lines(item, watched)
         return {
+            # With several rewards the row shows the campaign as its title and one line per reward.
+            "title": item.get("campaign_name") or "" if rewards else "",
+            "subtitle": " · ".join(p for p in (item.get("game"), self._account_name(item.get("account_id")) if item.get("account_id") else "") if p) if rewards else "",
+            "rewards": rewards,
             "index": idx,
             "id": item.get("id", ""),
             "drop": self._drop_title_for_item(item),
@@ -2263,7 +2408,7 @@ class WinUIBackend:
             "account_id": item.get("account_id") or "",
             "account": self._account_name(item.get("account_id")),
             "target_seconds": int(item.get("minutes", 0) or 0) * 60,
-            "watched_seconds": self._saved_seconds(item) + elapsed,
+            "watched_seconds": watched,
             "progress": self._progress_text_for_seconds(item, elapsed),
             "live": bool(worker) and bool(self._live_flags.get(item.get("id"))),
             "status": "Watching" if worker else ("Expired" if item.get("expired") or self._drop_has_ended(item) else ("Finished" if item.get("finished") else "Queued")),
@@ -2355,6 +2500,7 @@ class WinUIBackend:
             "campaign_name": campaign.get("name"),
             "game": campaign.get("game"),
             "reward_names": self._campaign_reward_names(campaign),
+            "reward_minutes": self._campaign_reward_minutes(campaign),
             "progress_units": campaign.get("progress_units", 0),
             "claimed": campaign.get("progress_status") == "claimed",
             "account_id": account_id,
@@ -2418,6 +2564,18 @@ class WinUIBackend:
             if isinstance(progress_category, dict):
                 return progress_category.get("id")
         return campaign.get("category_id")
+
+    def _campaign_reward_minutes(self, campaign):
+        """Each reward with the minutes Kick asks for it, in Kick's order."""
+        rewards = []
+        for reward in campaign.get("rewards", []):
+            try:
+                minutes = int(reward.get("required_units", 0) or 0)
+            except (TypeError, ValueError):
+                minutes = 0
+            if reward.get("name"):
+                rewards.append({"name": reward["name"], "minutes": minutes})
+        return rewards
 
     def _campaign_reward_names(self, campaign):
         return [

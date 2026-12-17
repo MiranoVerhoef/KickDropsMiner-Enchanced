@@ -10,3 +10,5 @@ build
 **/*.pyc
 *.md
 !requirements.txt
+# Release notes for the "What's new" popup
+!docs/release-notes/*.md

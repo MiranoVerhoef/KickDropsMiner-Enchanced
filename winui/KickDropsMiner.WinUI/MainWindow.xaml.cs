@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         NavVersionText.Text = $"v{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)}";
+        ProfileNavItem.DataContext = AppServices.State;
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
@@ -35,6 +36,21 @@ public sealed partial class MainWindow : Window
             };
         }
         NavFrame.Navigate(typeof(HomePage));
+        if (Content is FrameworkElement shown)
+        {
+            // Once after an update: what changed in this version (older versions folded).
+            shown.Loaded += async (_, _) =>
+            {
+                try
+                {
+                    await WhatsNew.ShowAsync(shown.XamlRoot);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"What's new failed: {ex.Message}");
+                }
+            };
+        }
         AppWindow.Closing += AppWindow_Closing;
         // Save watch progress and close every Chrome window before the app exits.
         Closed += (_, _) =>
@@ -133,6 +149,20 @@ public sealed partial class MainWindow : Window
     private void TitleBar_BackRequested(TitleBar sender, object args)
     {
         NavFrame.GoBack();
+    }
+
+    private async void ProfilePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Only a choice made in the picker is saved; updates from the backend set the same account.
+        if (ProfilePicker.SelectedItem is not Models.AccountItem account || account.Id == AppServices.State.Profile?.Id)
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new { profile_account = account.Id });
+        if (result.HasValue)
+        {
+            AppServices.State.ApplyBackendState(result.Value);
+        }
     }
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

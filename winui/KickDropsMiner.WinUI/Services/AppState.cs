@@ -104,6 +104,10 @@ public sealed class AppState : INotifyPropertyChanged
     private bool _autoClaimRewards = true;
     private bool _farmRewardCases = true;
     private string _farmChannel = "";
+    private string _profileAccount = "";
+    private bool _discordSet;
+    private bool _pushoverSet;
+    private AccountItem? _profile;
 
     public bool QueueRunning
     {
@@ -134,6 +138,38 @@ public sealed class AppState : INotifyPropertyChanged
     public bool AutoClaimRewards { get => _autoClaimRewards; private set => SetField(ref _autoClaimRewards, value); }
     public bool FarmRewardCases { get => _farmRewardCases; private set => SetField(ref _farmRewardCases, value); }
     public string FarmChannel { get => _farmChannel; private set => SetField(ref _farmChannel, value); }
+    /// <summary>Account whose level and streak the menu shows (setting); empty = the first with a profile.</summary>
+    public string ProfileAccount { get => _profileAccount; private set => SetField(ref _profileAccount, value); }
+    public bool DiscordSet { get => _discordSet; private set => SetField(ref _discordSet, value); }
+    public bool PushoverSet { get => _pushoverSet; private set => SetField(ref _pushoverSet, value); }
+
+    /// <summary>Accounts that have a level or streak from Kick, for the menu's picker.</summary>
+    public ObservableCollection<AccountItem> ProfileAccounts { get; } = new();
+
+    public AccountItem? Profile { get => _profile; private set => SetField(ref _profile, value); }
+    public Microsoft.UI.Xaml.Visibility ProfileVisibility =>
+        Profile is null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    public Microsoft.UI.Xaml.Visibility ProfilePickerVisibility =>
+        ProfileAccounts.Count > 1 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility ProfileNameVisibility =>
+        ProfileAccounts.Count > 1 ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+
+    private void SyncProfile()
+    {
+        var withProfile = Accounts.Where(a => a.Streak is not null || a.Level is not null).ToList();
+        if (!withProfile.SequenceEqual(ProfileAccounts))
+        {
+            ProfileAccounts.Clear();
+            foreach (var account in withProfile)
+            {
+                ProfileAccounts.Add(account);
+            }
+        }
+        Profile = withProfile.FirstOrDefault(a => a.Id == ProfileAccount) ?? withProfile.FirstOrDefault();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProfileVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProfilePickerVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProfileNameVisibility)));
+    }
     private readonly DispatcherQueue? _dispatcherQueue;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -223,12 +259,16 @@ public sealed class AppState : INotifyPropertyChanged
             AutoClaimRewards = ReadBool(settings, "auto_claim_rewards", true);
             FarmRewardCases = ReadBool(settings, "farm_reward_cases", true);
             FarmChannel = ReadString(settings, "farm_channel");
+            ProfileAccount = ReadString(settings, "profile_account");
+            DiscordSet = ReadBool(settings, "discord_set", false);
+            PushoverSet = ReadBool(settings, "pushover_set", false);
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
         {
             SyncAccounts(accounts);
         }
+        SyncProfile();
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
         {
@@ -261,6 +301,7 @@ public sealed class AppState : INotifyPropertyChanged
             }
         }
 
+        var order = 0;
         for (var position = 0; position < incoming.Count; position++)
         {
             var data = incoming[position];
@@ -294,6 +335,23 @@ public sealed class AppState : INotifyPropertyChanged
             drop.Drop = ReadString(data, "drop");
             drop.Creator = ReadString(data, "creator");
             drop.Url = ReadString(data, "url");
+            drop.Title = ReadString(data, "title");
+            drop.Subtitle = ReadString(data, "subtitle");
+            var lines = new List<RewardLine>();
+            if (data.TryGetProperty("rewards", out var rewardLines) && rewardLines.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var line in rewardLines.EnumerateArray())
+                {
+                    if (line.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    var done = ReadBool(line, "done");
+                    var text = done ? "Done" : $"{ReadInt(line, "watched_seconds") / 60}m / {ReadInt(line, "target_seconds") / 60}m";
+                    lines.Add(new RewardLine(ReadString(line, "name"), text, done));
+                }
+            }
+            drop.SetRewardLines(lines);
             drop.AccountId = ReadString(data, "account_id");
             drop.Account = ReadString(data, "account");
             drop.TargetSeconds = ReadInt(data, "target_seconds");
@@ -302,6 +360,7 @@ public sealed class AppState : INotifyPropertyChanged
             drop.IsManualLink = ReadBool(data, "is_manual_link");
             drop.IsLive = ReadBool(data, "live");
             drop.IsRewardCase = ReadBool(data, "is_reward_case");
+            drop.Order = drop.IsRewardCase || id.StartsWith("farm:", StringComparison.Ordinal) ? 0 : ++order;
             var hadCases = drop.Cases.Count;
             RewardCaseProgress.Sync(drop.Cases, data.TryGetProperty("cases", out var cases) ? cases : default);
             if (hadCases != drop.Cases.Count)

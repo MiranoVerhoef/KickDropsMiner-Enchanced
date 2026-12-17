@@ -81,6 +81,36 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
+                <!-- Level and streak of one Kick account, from Kick's API; a picker when there are several -->
+                <NavigationViewItem x:Name="ProfileNavItem" SelectsOnInvoked="False" Height="Auto" Padding="0,6"
+                                    Visibility="{Binding ProfileVisibility}">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE734;" />
+                    </NavigationViewItem.Icon>
+                    <Grid ColumnSpacing="10" Margin="0,0,8,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Image Width="28" Height="28" VerticalAlignment="Center" Source="{Binding Profile.LevelBadge}" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="{Binding Profile.Name}" TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding ProfileNameVisibility}" />
+                            <ComboBox x:Name="ProfilePicker" MinWidth="0" HorizontalAlignment="Stretch" Padding="8,2"
+                                      ItemsSource="{Binding ProfileAccounts}" DisplayMemberPath="Name"
+                                      SelectedItem="{Binding Profile, Mode=OneWay}" Visibility="{Binding ProfilePickerVisibility}"
+                                      SelectionChanged="ProfilePicker_SelectionChanged" ToolTipService.ToolTip="Account shown here" />
+                            <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Text="{Binding Profile.LevelText}" TextTrimming="CharacterEllipsis" />
+                            <ProgressBar Maximum="100" Value="{Binding Profile.LevelPercent}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="{Binding Profile.Streak}" />
+                            <TextBlock HorizontalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="day streak" />
+                        </StackPanel>
+                    </Grid>
+                </NavigationViewItem>
                 <NavigationViewItem Tag="settings">
                     <NavigationViewItem.Content>
                         <Grid ColumnSpacing="8">

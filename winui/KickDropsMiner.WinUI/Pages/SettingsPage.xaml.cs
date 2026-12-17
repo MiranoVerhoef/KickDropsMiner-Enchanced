@@ -28,6 +28,7 @@ public sealed partial class SettingsPage : Page
         AutoStartSwitch.IsOn = State.AutoStart;
         AutoClaimRewardsSwitch.IsOn = State.AutoClaimRewards;
         FarmRewardCasesSwitch.IsOn = State.FarmRewardCases;
+        ShowNotifyState();
         FarmChannelBox.Text = ChannelName(State.FarmChannel);
         SetThemeSelection(State.ThemeMode);
         SetLanguageSelection(State.Language);
@@ -282,6 +283,73 @@ public sealed partial class SettingsPage : Page
         {
             ManualCheckStatus.Text = "Delete failed. See Logging.";
         }
+    }
+
+    private async void WhatsNew_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) =>
+        await WhatsNew.ShowAsync(XamlRoot, force: true);
+
+    private void ShowNotifyState()
+    {
+        var set = new List<string>();
+        if (State.DiscordSet) set.Add("Discord");
+        if (State.PushoverSet) set.Add("Pushover");
+        NotifyStatusText.Text = set.Count > 0
+            ? $"Saved: {string.Join(" and ", set)}. Keys are not shown again; enter new ones to replace them."
+            : "Nothing set yet.";
+    }
+
+    private static string? BridgeError(System.Text.Json.JsonElement? result) =>
+        result is { } value && value.TryGetProperty("ok", out var ok) && ok.ValueKind == System.Text.Json.JsonValueKind.False
+            ? (value.TryGetProperty("error", out var error) ? error.GetString() : "Failed")
+            : null;
+
+    private async void NotifySave_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        var webhook = DiscordWebhookBox.Password.Trim();
+        var user = PushoverUserBox.Password.Trim();
+        var token = PushoverTokenBox.Password.Trim();
+        var payload = new Dictionary<string, string>();
+        if (webhook.Length > 0) payload["discord_webhook"] = webhook;
+        if (user.Length > 0 || token.Length > 0)
+        {
+            if (user.Length == 0 || token.Length == 0)
+            {
+                NotifyStatusText.Text = "Enter both the Pushover user key and the application token.";
+                return;
+            }
+            payload["pushover_user"] = user;
+            payload["pushover_token"] = token;
+        }
+        if (payload.Count == 0)
+        {
+            NotifyStatusText.Text = "Enter a Discord webhook or Pushover keys first.";
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", payload);
+        if (BridgeError(result) is { } error)
+        {
+            NotifyStatusText.Text = error;
+            return;
+        }
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        DiscordWebhookBox.Password = PushoverUserBox.Password = PushoverTokenBox.Password = "";
+        ShowNotifyState();
+    }
+
+    private async void NotifyTest_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        NotifyStatusText.Text = "Sending...";
+        var result = await AppServices.Bridge.SendCommandAsync("test_notification");
+        NotifyStatusText.Text = BridgeError(result)
+            ?? (result is { } value && value.TryGetProperty("message", out var message) ? message.GetString() : "Sent");
+    }
+
+    private async void NotifyClear_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings",
+            new { discord_webhook = "", pushover_user = "", pushover_token = "" });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        ShowNotifyState();
     }
 
     private async Task SaveSettingsAsync(string? chromedriverPath = null, string? extensionPath = null)

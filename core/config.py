@@ -23,6 +23,10 @@ class Config:
         self.auto_start = False  # Auto-start queue on launch
         self.parallel_accounts = True  # one stream per account at the same time
         self.notifications = True  # Windows notifications for claims and login problems
+        self.discord_webhook = ""  # Discord webhook URL for notifications (optional)
+        self.pushover_user = ""  # Pushover user key (optional)
+        self.pushover_token = ""  # Pushover application token (optional)
+        self.profile_account = ""  # account whose level and streak the menu shows; empty = the first
         self.close_to_tray = True  # closing the window keeps the app running in the tray
         self.auto_claim_rewards = True  # claim Kick's daily/weekly/event reward cases
         self.farm_reward_cases = True  # watch a stream for reward cases when there is no drop to watch
@@ -93,6 +97,10 @@ class Config:
             self.auto_start = data.get("auto_start", False)
             self.parallel_accounts = bool(data.get("parallel_accounts", True))
             self.notifications = bool(data.get("notifications", True))
+            self.discord_webhook = str(data.get("discord_webhook") or "")
+            self.pushover_user = str(data.get("pushover_user") or "")
+            self.pushover_token = str(data.get("pushover_token") or "")
+            self.profile_account = str(data.get("profile_account") or "")
             self.close_to_tray = bool(data.get("close_to_tray", True))
             self.auto_claim_rewards = bool(data.get("auto_claim_rewards", True))
             self.farm_reward_cases = bool(data.get("farm_reward_cases", True))
@@ -146,6 +154,10 @@ class Config:
             "auto_start": self.auto_start,
             "parallel_accounts": self.parallel_accounts,
             "notifications": self.notifications,
+            "discord_webhook": self.discord_webhook,
+            "pushover_user": self.pushover_user,
+            "pushover_token": self.pushover_token,
+            "profile_account": self.profile_account,
             "close_to_tray": self.close_to_tray,
             "auto_claim_rewards": self.auto_claim_rewards,
             "farm_reward_cases": self.farm_reward_cases,

@@ -16,6 +16,7 @@
     <button class="nav-item" data-page="logs">Logging</button>
     <button class="nav-item" data-page="accounts">Accounts</button>
     <div class="nav-spacer"></div>
+    <div class="nav-profile" id="nav-profile"></div>
     <button class="nav-item" data-page="settings">Settings <span class="nav-version" id="nav-version"></span></button>
     <div class="conn" id="conn">Connecting…</div>
   </aside>
@@ -45,7 +46,7 @@
       <div class="grid" id="watching"></div>
       <div class="card table-card">
         <table>
-          <thead><tr><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th title="The queue watches drops in this order; a drop higher up takes over when it can run">Order</th><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
           <tbody id="queue"></tbody>
         </table>
         <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
@@ -67,7 +68,6 @@
         <div><h1>Rewards</h1><p class="muted">What your reward cases gave, newest first.</p></div>
         <button id="rewards-refresh">Refresh</button>
       </header>
-      <div class="profiles" id="profiles"></div>
       <div class="stats">
         <div class="card stat"><span class="muted">Cases opened</span><b id="st-opened">0</b></div>
         <div class="card stat"><span class="muted">New items</span><b id="st-new">0</b></div>
@@ -176,17 +176,42 @@
               <option value="720">720p</option><option value="1080">1080p</option>
             </select></label>
           <p class="muted small" id="quality-note"></p>
-          <p class="muted small">The player runs hidden, off the container's screen; the sign-in viewer shows only the login browser.</p>
+          <p class="muted small">The player runs hidden, off the container's screen, to use the least bandwidth.</p>
+          <div class="row-buttons">
+            <button id="view-session">View session</button>
+            <button id="hide-session">Hide again</button>
+          </div>
+          <p class="muted small">View session opens the container's browser with the players on screen, to see what the miner watches. They hide again by themselves after 10 minutes.</p>
         </div>
         <div class="card">
           <h3>Notifications</h3>
           <label class="switch"><input type="checkbox" data-setting="notifications"><span>Send notifications</span></label>
-          <p class="muted small">Shown in this page, and sent to the KDM_NOTIFY_URL webhook (ntfy or Discord) when the container has one.</p>
+          <p class="muted small">Shown in this page, and sent to Discord and Pushover when set below (and to KDM_NOTIFY_URL when the container has one).</p>
+          <label class="field">Discord webhook URL
+            <input id="discord-webhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
+          <p class="muted small">In Discord: Server settings → Integrations → Webhooks → New webhook → Copy webhook URL.</p>
+          <label class="field">Pushover user key
+            <input id="pushover-user" type="password" autocomplete="off" placeholder="Your user key from pushover.net"></label>
+          <label class="field">Pushover application token
+            <input id="pushover-token" type="password" autocomplete="off" placeholder="Create an application on pushover.net"></label>
+          <div class="row-buttons">
+            <button id="notify-save" class="primary">Save</button>
+            <button id="notify-test">Send test</button>
+            <button id="notify-clear">Clear</button>
+          </div>
+          <p class="muted small" id="notify-state"></p>
         </div>
       </div>
     </section>
   </main>
 
+  <div class="modal-back hidden" id="whats-new">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+      <h2 id="whats-new-title">What's new</h2>
+      <div class="whats-new-body" id="whats-new-body"></div>
+      <div class="row-buttons"><button class="primary" id="whats-new-close">Got it</button></div>
+    </div>
+  </div>
   <div class="toasts" id="toasts"></div>
   <script src="app.js"></script>
 </body>
