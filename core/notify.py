@@ -48,6 +48,7 @@ def masked(value):
 
 # Events the app notifies about, in the order the Settings table shows them.
 EVENTS = {
+    "watch_started": "Started watching a streamer",
     "drop_claimed": "Drop claimed",
     "case_claimed": "Reward case claimed",
     "login_needed": "Login needed",

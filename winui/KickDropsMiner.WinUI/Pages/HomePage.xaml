@@ -179,6 +179,8 @@
                         </ItemsRepeater.ItemTemplate>
                     </ItemsRepeater>
                     <StackPanel Margin="0,6,0,0" Spacing="2" Visibility="{Binding NotesVisibility}">
+                        <TextBlock FontSize="12.5" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding StartsNote}"
+                                   Visibility="{Binding StartsVisibility}" />
                         <TextBlock FontSize="12.5" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Text="{Binding FinishNote}"
                                    TextWrapping="WrapWholeWords" Visibility="{Binding WarningVisibility}" />
                         <TextBlock FontSize="12.5" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding KickCountedText}"
@@ -196,6 +198,8 @@
                     Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
                     CornerRadius="12">
                     <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon FontSize="12" Glyph="&#xE823;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                  Visibility="{Binding StartsVisibility}" ToolTipService.ToolTip="{Binding StartsNote}" />
                         <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Status}" />
                         <FontIcon FontSize="12" Glyph="&#xE7BA;" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                                   Visibility="{Binding WarningVisibility}" ToolTipService.ToolTip="{Binding FinishNote}" />

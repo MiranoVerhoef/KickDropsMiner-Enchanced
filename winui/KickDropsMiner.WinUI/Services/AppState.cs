@@ -405,6 +405,7 @@ public sealed class AppState : INotifyPropertyChanged
             drop.GameImage = ReadString(data, "game_image");
             drop.WontFinish = ReadBool(data, "wont_finish");
             drop.FinishNote = ReadString(data, "finish_note");
+            drop.StartsNote = ReadString(data, "starts_note");
             drop.KickCountedMinutes = ReadString(data, "status") == "Watching" ? ReadNullableInt(data, "kick_counted_minutes") : null;
             drop.AccountId = ReadString(data, "account_id");
             drop.Account = ReadString(data, "account");

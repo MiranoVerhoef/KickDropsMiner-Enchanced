@@ -338,7 +338,8 @@ class WinUIBackend(
             "watched_seconds": watched,
             "progress": self._progress_text_for_seconds(item, elapsed),
             "live": bool(worker) and bool(self._live_flags.get(item.get("id"))),
-            "status": "Watching" if worker else ("Expired" if item.get("expired") or self._drop_has_ended(item) else ("Finished" if item.get("finished") else "Queued")),
+            "status": self._item_status(item, worker),
+            "starts_note": self._starts_note(item),
             "is_manual_link": bool(item.get("is_manual_link")),
         }
 
@@ -377,6 +378,36 @@ class WinUIBackend(
         seconds = max(0, int(seconds or 0))
         minutes, secs = divmod(seconds, 60)
         return f"{minutes}m {secs}s" if minutes else f"{secs}s"
+
+    def _item_status(self, item, worker):
+        if worker:
+            return "Watching"
+        if item.get("expired") or self._drop_has_ended(item):
+            return "Expired"
+        if item.get("finished"):
+            return "Finished"
+        if not self._drop_has_started(item):
+            return "Upcoming"  # waits in the queue until the drop starts
+        return "Queued"
+
+    def _starts_note(self, item, now=None):
+        """'Starts Sat 20 Dec 18:00 (in 3d 4h)' for a drop that has not started; empty otherwise."""
+        if item.get("is_manual_link") or item.get("finished"):
+            return ""
+        start = self._parse_datetime(item.get("campaign_starts_at"))
+        now = now or datetime.now(timezone.utc)
+        if start is None or start <= now:
+            return ""
+        left = int((start - now).total_seconds() // 60)
+        days, hours, minutes = left // 1440, left % 1440 // 60, left % 60
+        if days:
+            wait = f"{days}d {hours}h" if hours else f"{days}d"
+        elif hours:
+            wait = f"{hours}h {minutes}m" if minutes else f"{hours}h"
+        else:
+            wait = f"{max(1, minutes)}m"
+        local = start.astimezone()
+        return f"Starts {local.strftime('%a')} {local.day} {local.strftime('%b %H:%M')} (in {wait})"
 
     def _format_datetime(self, value):
         parsed = self._parse_datetime(value)

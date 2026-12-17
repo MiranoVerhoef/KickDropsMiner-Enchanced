@@ -145,7 +145,7 @@ function renderMain() {
     h("td", { "data-label": "Creator" }, item.creator || ""),
     h("td", { "data-label": "Progress" }, item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds))),
     h("td", { "data-label": "Account" }, item.account || ""),
-    h("td", { "data-label": "Status" }, h("span", { class: `badge${item.wont_finish ? " warn" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || ""))),
+    h("td", { "data-label": "Status" }, h("span", { class: `badge${item.wont_finish ? " warn" : ""}${item.status === "Upcoming" ? " upcoming" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || ""))),
     h("td", {}, h("button", { class: "link", title: "Remove", onclick: () => command("remove", { item_id: item.id }) }, "✕")),
     );
   }));
@@ -162,6 +162,7 @@ function gameIcon(item) {
 
 function dropNotes(item) {
   const notes = [];
+  if (item.starts_note) notes.push(h("div", { class: "note upcoming" }, item.starts_note));
   if (item.wont_finish) notes.push(h("div", { class: "note warn" }, item.finish_note));
   if (item.status === "Watching" && item.kick_counted_minutes !== null && item.kick_counted_minutes !== undefined) {
     notes.push(h("div", { class: "note" }, `Kick counted ${item.kick_counted_minutes}m in the last hour`));

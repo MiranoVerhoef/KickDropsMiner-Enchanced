@@ -192,6 +192,24 @@ public sealed class DropItem : INotifyPropertyChanged
     }
 
     public string FinishNote { get => _finishNote; set => SetField(ref _finishNote, value); }
+
+    private string _startsNote = "";
+
+    /// <summary>"Starts Sat 20 Dec 18:00 (in 3d 4h)" for a drop that has not started yet.</summary>
+    public string StartsNote
+    {
+        get => _startsNote;
+        set
+        {
+            if (SetField(ref _startsNote, value))
+            {
+                OnPropertyChanged(nameof(StartsVisibility));
+                OnPropertyChanged(nameof(NotesVisibility));
+            }
+        }
+    }
+
+    public Visibility StartsVisibility => string.IsNullOrEmpty(StartsNote) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility WarningVisibility => WontFinish ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Minutes Kick added to this drop in the last hour (proof watching counts); null when not measured yet.</summary>
@@ -211,7 +229,8 @@ public sealed class DropItem : INotifyPropertyChanged
 
     public string KickCountedText => KickCountedMinutes is { } minutes ? $"Kick counted {minutes}m in the last hour" : "";
     public Visibility KickCountedVisibility => KickCountedMinutes is null ? Visibility.Collapsed : Visibility.Visible;
-    public Visibility NotesVisibility => WontFinish || KickCountedMinutes is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility NotesVisibility =>
+        WontFinish || KickCountedMinutes is not null || !string.IsNullOrEmpty(StartsNote) ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsManualLink
     {

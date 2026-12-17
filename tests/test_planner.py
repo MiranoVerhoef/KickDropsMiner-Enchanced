@@ -44,6 +44,22 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(["Drop claimed"], [c.args[0]["title"] for c in backend.emit.call_args_list])
 
 
+class WatchStartedTests(unittest.TestCase):
+    def test_notifies_once_per_streamer(self):
+        backend = backend_with([drop("rust")])
+        backend._notify = mock.Mock()
+        backend._drop_title_for_item = lambda item: "Rustmas 2026"
+        item = backend.config.items[0]
+        backend._notify_watch_started(item)
+        backend._notify_watch_started(item)  # the same stream started again
+        self.assertEqual(1, backend._notify.call_count)
+        self.assertEqual(("Started watching", "Watching rust for Rustmas 2026"), backend._notify.call_args.args)
+        self.assertEqual("watch_started", backend._notify.call_args.kwargs["event"])
+        item["url"] = "https://kick.com/otherstreamer"
+        backend._notify_watch_started(item)
+        self.assertEqual(2, backend._notify.call_count)
+
+
 class PlayerAlertTests(unittest.TestCase):
     def test_second_failed_start_in_a_row_alerts_once(self):
         backend = backend_with([drop("rust")])
@@ -124,6 +140,26 @@ class FinishEstimateTests(unittest.TestCase):
         estimate = backend._finish_estimates(now)["rust"]
         self.assertTrue(estimate["wont_finish"])
         self.assertFalse(estimate["in_time_if_moved_up"])
+
+
+class UpcomingTests(unittest.TestCase):
+    def test_drop_that_has_not_started_is_upcoming_with_its_start(self):
+        now = datetime.now(timezone.utc)
+        backend = backend_with([
+            drop("later", campaign_starts_at=iso(now + timedelta(days=3, hours=4, minutes=5))),
+            drop("soon", campaign_starts_at=iso(now + timedelta(minutes=42, seconds=30))),
+            drop("running", campaign_starts_at=iso(now - timedelta(hours=1))),
+            drop("manual", is_manual_link=True, campaign_starts_at=iso(now + timedelta(days=1))),
+        ])
+        later, soon, running, manual = backend.config.items
+        self.assertEqual("Upcoming", backend._item_status(later, None))
+        self.assertIn("(in 3d 4h)", backend._starts_note(later, now))
+        self.assertTrue(backend._starts_note(later, now).startswith("Starts "))
+        self.assertIn("(in 42m)", backend._starts_note(soon, now))
+        self.assertEqual("Queued", backend._item_status(running, None))
+        self.assertEqual("", backend._starts_note(running, now))
+        self.assertEqual("Queued", backend._item_status(manual, None))
+        self.assertEqual("Watching", backend._item_status(later, object()))
 
 
 class AutoAddTests(unittest.TestCase):

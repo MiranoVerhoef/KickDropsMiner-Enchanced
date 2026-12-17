@@ -506,8 +506,18 @@ class QueueMixin:
             self.queue_current_item_id = item_id
             self._status = f"Watching {self._streamer_name_from_url(item['url'])}"
             self._log_item(item, f"Start watching stream: {self._streamer_name_from_url(item['url'])} for {self._drop_title_for_item(item)}")
+            self._notify_watch_started(item)
             self._emit_state()
             worker.start()
+
+    def _notify_watch_started(self, item):
+        """'Watching xqc for Rustmas 2026', once per streamer change: a restart of the same stream stays quiet."""
+        streamer = self._streamer_name_from_url(item.get("url", ""))
+        notified = self.__dict__.setdefault("_watch_notified", {})
+        if notified.get(item.get("id")) == streamer:
+            return
+        notified[item.get("id")] = streamer
+        self._notify("Started watching", f"Watching {streamer} for {self._drop_title_for_item(item)}", event="watch_started")
 
     def _mark_waiting_for_live(self, item_id):
         """No live creator for this drop: park it for a while and move on."""

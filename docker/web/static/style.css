@@ -251,3 +251,5 @@ td.order { width: 1%; white-space: nowrap; }
 }
 .nav-item .short { display: none; }
 @media (max-width: 760px) { .nav-item .full { display: none; } .nav-item .short { display: inline; } }
+.badge.upcoming { border-color: var(--accent); color: var(--accent); }
+.note.upcoming { color: var(--accent); }
