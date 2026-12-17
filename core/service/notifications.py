@@ -59,7 +59,7 @@ class NotificationsMixin:
 
     def test_notification(self, _payload=None):
         """Send a test message to Discord and Pushover and say how each went."""
-        results = notify.send_all(self.config, "Kick Drop Miner", "Test notification: this channel works.", wait=True)
+        results = notify.send_all(self.config, "StreamDrop Miner", "Test notification: this channel works.", wait=True)
         if not results:
             return {"ok": False, "error": "Set a Discord webhook or Pushover keys first."}
         failed = {name: error for name, error in results.items() if error}

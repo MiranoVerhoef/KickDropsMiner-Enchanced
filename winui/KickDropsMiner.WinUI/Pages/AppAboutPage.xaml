@@ -16,7 +16,7 @@
 
         <StackPanel>
             <TextBlock FontSize="30" FontWeight="SemiBold" Text="About" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Kick Drop Miner WinUI fork information." />
+            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="About StreamDrop Miner." />
         </StackPanel>
 
         <Border Grid.Row="1" Padding="18" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
@@ -27,7 +27,7 @@
                 </Grid.ColumnDefinitions>
                 <Image Width="48" Height="48" Source="/Assets/AppIcon.ico" />
                 <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock FontSize="20" FontWeight="SemiBold" Text="Kick Drop Miner" />
+                    <TextBlock FontSize="20" FontWeight="SemiBold" Text="StreamDrop Miner" />
                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="WinUI 3 interface for Kick drops automation." />
                     <TextBlock x:Name="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>

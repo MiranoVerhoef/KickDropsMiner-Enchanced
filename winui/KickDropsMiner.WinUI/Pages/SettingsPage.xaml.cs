@@ -227,9 +227,9 @@ public sealed partial class SettingsPage : Page
         var picker = new FileSavePicker
         {
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            SuggestedFileName = $"kick-drop-miner-export-{DateTime.Now:yyyy-MM-dd}",
+            SuggestedFileName = $"streamdrop-miner-export-{DateTime.Now:yyyy-MM-dd}",
         };
-        picker.FileTypeChoices.Add("Kick Drop Miner export", [".json"]);
+        picker.FileTypeChoices.Add("StreamDrop Miner export", [".json"]);
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow));
         var file = await picker.PickSaveFileAsync();
         if (file is null)

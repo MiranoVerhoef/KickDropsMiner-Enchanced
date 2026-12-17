@@ -88,8 +88,8 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: KickDropsMiner-test-installer-pr${{ github.event.number }}
-          path: build/release/KickDropsMiner_v${{ env.VERSION }}_Setup.exe
+          name: StreamDropMiner-test-installer-pr${{ github.event.number }}
+          path: build/release/StreamDropMiner_v${{ env.VERSION }}_Setup.exe
           retention-days: 14
 
   docker:
@@ -130,7 +130,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -u someone:smoketest http://localhost:8080/)" = 401
           curl -fsS -u admin:smoketest -X POST -d '{}' http://localhost:8080/api/command/state | grep -q '"queue_running"'
-          curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'Kick Drop Miner'
+          curl -fsS -u admin:smoketest http://localhost:8080/ | grep -q 'StreamDrop Miner'
           curl -fsS -u admin:smoketest http://localhost:8080/api/info | grep -q '"version": *"${{ steps.version.outputs.version }}"'
           docker exec kdm google-chrome --version
           docker exec kdm test -e /opt/novnc/index.html

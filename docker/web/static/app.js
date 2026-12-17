@@ -1,5 +1,5 @@
 "use strict";
-// Kick Drop Miner web interface: talks to docker/web/server.py.
+// StreamDrop Miner web interface: talks to docker/web/server.py.
 
 const $ = (id) => document.getElementById(id);
 let state = { items: [], accounts: [], settings: {}, reward_cases: [] };

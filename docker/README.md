@@ -1,4 +1,4 @@
-# Kick Drop Miner for Docker
+# StreamDrop Miner for Docker
 
 The same miner as the Windows app, for a server or NAS: it watches drops and
 reward cases with your Kick accounts and is controlled from a web page.
@@ -12,9 +12,9 @@ desktop; nobody can see that screen, so the window is hidden by nature.
 ```yaml
 # docker-compose.yml
 services:
-  kickdropsminer:
+  streamdropminer:
     image: ghcr.io/blamethedns/streamdropminer:latest   # or pin a version, e.g. :2.5.0
-    container_name: kickdropsminer
+    container_name: streamdropminer
     restart: unless-stopped
     shm_size: 1gb            # Chrome needs more shared memory than Docker's 64 MB default
     ports:
@@ -99,6 +99,6 @@ that per account. Keep `shm_size: 1gb`, or Chrome pages crash.
 From the repository root:
 
 ```sh
-docker build -f docker/Dockerfile -t kickdropsminer .
-docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data kickdropsminer
+docker build -f docker/Dockerfile -t streamdropminer .
+docker run -d --shm-size=1g -p 8080:8080 -e KDM_WEB_PASSWORD=change-me -v ./data:/data streamdropminer
 ```

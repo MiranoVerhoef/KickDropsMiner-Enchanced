@@ -66,9 +66,9 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          name: Kick Drop Miner ${{ github.ref_name }}
+          name: StreamDrop Miner ${{ github.ref_name }}
           body_path: docs/release-notes/${{ github.ref_name }}.md
-          files: build/release/KickDropsMiner_v${{ needs.check.outputs.version }}_Setup.exe
+          files: build/release/StreamDropMiner_v${{ needs.check.outputs.version }}_Setup.exe
 
   docker:
     name: Docker image

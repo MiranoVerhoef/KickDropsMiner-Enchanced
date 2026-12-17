@@ -137,11 +137,11 @@ public sealed class LoggingPage : Page
     {
         var logs = FilteredLogs().ToArray();
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        var fileName = $"KickDropMiner-logs-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
+        var fileName = $"StreamDropMiner-logs-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
         var path = Path.Combine(desktop, fileName);
 
         var builder = new StringBuilder();
-        builder.AppendLine("Kick Drop Miner logs");
+        builder.AppendLine("StreamDrop Miner logs");
         builder.AppendLine($"Exported: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
         builder.AppendLine($"Drop filter: {_dropFilter.SelectedItem as string ?? "All drops"}");
         builder.AppendLine($"Creator filter: {_creatorFilter.SelectedItem as string ?? "All creators"}");

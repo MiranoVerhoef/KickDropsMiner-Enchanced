@@ -1,5 +1,5 @@
 {
-  "name": "Kick Drop Miner",
+  "name": "StreamDrop Miner",
   "short_name": "Drop Miner",
   "description": "Watches Kick drops and claims them for you.",
   "start_url": "./",

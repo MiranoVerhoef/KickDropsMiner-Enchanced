@@ -10,7 +10,7 @@ public sealed record UpdateInfo(Version Version, string Tag, string PageUrl, str
 /// <summary>Checks GitHub releases for a newer installer and runs it on request.</summary>
 public static class UpdateService
 {
-    private const string LatestReleaseUrl = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest";
+    private const string LatestReleaseUrl = "https://api.github.com/repos/BlameTheDNS/StreamDropMiner/releases/latest";
     private static readonly HttpClient Http = CreateClient();
 
     public static Version CurrentVersion { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0));
@@ -77,7 +77,7 @@ public static class UpdateService
 
         try
         {
-            var target = Path.Combine(Path.GetTempPath(), $"KickDropsMiner_{update.Tag}_Setup.exe");
+            var target = Path.Combine(Path.GetTempPath(), $"StreamDropMiner_{update.Tag}_Setup.exe");
             using (var response = await Http.GetAsync(update.SetupUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
@@ -117,7 +117,7 @@ public static class UpdateService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("KickDropsMiner", "updater"));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("StreamDropMiner", "updater"));
         return client;
     }
 }

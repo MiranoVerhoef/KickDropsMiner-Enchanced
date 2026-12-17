@@ -1,12 +1,17 @@
+> [!NOTE]
+> **Twitch support is coming soon.** That's why Kick Drop Miner is now called StreamDrop Miner: one app for drops on Kick and Twitch.
+
 <div align="center">
 
 <img src="docs/images/logo.svg" alt="" width="72" height="72" />
 
-# Kick Drop Miner
+# StreamDrop Miner
 
 **Collects Kick drops and reward cases for you, on your PC or on your server.**
 
-[![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/kickdropsminer-enchanced) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
+<sub>Formerly Kick Drop Miner.</sub>
+
+[![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/streamdropminer) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
 
 [**Download for Windows**](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) &nbsp;·&nbsp; [**Run with Docker**](#docker) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [FAQ](#faq)
 
@@ -21,7 +26,7 @@
 
 ### Watches for you
 
-Add a drop and start the queue. Kick Drop Miner picks a live creator, switches when they go offline and moves on when the drop is done.
+Add a drop and start the queue. StreamDrop Miner picks a live creator, switches when they go offline and moves on when the drop is done.
 
 Every stream it watches shows up as a live card with its progress and time left. Several accounts can each watch their own stream at the same time.
 
@@ -82,7 +87,7 @@ Your email, password and 2FA code are never saved. Only Kick's login cookie is k
 <tr>
 <td valign="top">
 
-1. Download `KickDropsMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest).
+1. Download `StreamDropMiner_vX.Y.Z_Setup.exe` from the [latest release](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest).
 2. Run it. Google Chrome must be installed; Python is not needed.
 3. Add your Kick account under **Accounts**, add drops under **Browse drops** and press **Start queue**.
 
@@ -100,7 +105,7 @@ docker compose up -d
 Or with `docker run`:
 
 ```sh
-docker run -d --name kickdropsminer \
+docker run -d --name streamdropminer \
   --shm-size=1g \
   -p 8080:8080 \
   -e KDM_WEB_PASSWORD=change-me \
@@ -116,7 +121,7 @@ Open `http://<server>:8080` and sign in as `admin`. Works on any x86-64 server o
 
 ## How it works
 
-Kick Drop Miner drives a real Google Chrome with your Kick login. Kick only counts watch time in a real browser, so the player is a normal Chrome window kept out of sight. In Docker it runs on a virtual screen inside the container.
+StreamDrop Miner drives a real Google Chrome with your Kick login. Kick only counts watch time in a real browser, so the player is a normal Chrome window kept out of sight. In Docker it runs on a virtual screen inside the container.
 
 The Windows app is a WinUI 3 front end; the engine behind both versions is the same Python backend, which uses Selenium and undetected-chromedriver.
 

@@ -13,7 +13,7 @@ PUSHOVER_URL = "https://api.pushover.net/1/messages.json"
 
 def _post(url, body, content_type, timeout=10):
     request = urllib.request.Request(url, data=body, headers={"Content-Type": content_type,
-                                                              "User-Agent": "KickDropsMiner"}, method="POST")
+                                                              "User-Agent": "StreamDropMiner"}, method="POST")
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.status
 
@@ -25,7 +25,7 @@ def is_discord_webhook(url):
 
 
 def send_discord(webhook, title, message):
-    body = json.dumps({"username": "Kick Drop Miner", "content": f"**{title}**\n{message}"[:1900]}).encode("utf-8")
+    body = json.dumps({"username": "StreamDrop Miner", "content": f"**{title}**\n{message}"[:1900]}).encode("utf-8")
     return _post(webhook.strip(), body, "application/json")
 
 

@@ -47,7 +47,7 @@ internal sealed class TrayIcon : IDisposable
             lpszClassName = _className,
         };
         RegisterClassEx(ref wc);
-        _hwnd = CreateWindowEx(0, _className, "Kick Drop Miner tray", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
+        _hwnd = CreateWindowEx(0, _className, "StreamDrop Miner tray", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, hInstance, IntPtr.Zero);
 
         if (File.Exists(iconPath))
         {
@@ -144,7 +144,7 @@ internal sealed class TrayIcon : IDisposable
         try
         {
             var running = IsQueueRunning?.Invoke() ?? false;
-            AppendMenu(menu, MfString, CmdOpen, "Open Kick Drop Miner");
+            AppendMenu(menu, MfString, CmdOpen, "Open StreamDrop Miner");
             AppendMenu(menu, MfString, CmdToggleQueue, running ? "Stop queue" : "Start queue");
             AppendMenu(menu, MfString, CmdCheckUpdates, "Check for updates");
             AppendMenu(menu, MfSeparator, 0, null);

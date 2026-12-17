@@ -1,11 +1,11 @@
-#define MyAppName "Kick Drop Miner"
+#define MyAppName "StreamDrop Miner"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.9.0"
+  #define MyAppVersion "2.9.1"
 #endif
-#define MyAppPublisher "MiranoVerhoef"
+#define MyAppPublisher "BlameTheDNS"
 #define MyAppExeName "KickDropsMiner.WinUI.exe"
 #ifndef SourceDir
-  #define SourceDir "..\build\release\KickDropsMiner_v" + MyAppVersion
+  #define SourceDir "..\build\release\StreamDropMiner_v" + MyAppVersion
 #endif
 
 [Setup]
@@ -13,11 +13,12 @@ AppId={{7D3A4BB1-DAB1-4E3E-BF78-70D87DBF2F5D}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\Kick Drop Miner
-DefaultGroupName=Kick Drop Miner
+DefaultDirName={autopf}\StreamDrop Miner
+DefaultGroupName=StreamDrop Miner
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 OutputDir=..\build\release
-OutputBaseFilename=KickDropsMiner_v{#MyAppVersion}_Setup
+OutputBaseFilename=StreamDropMiner_v{#MyAppVersion}_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -53,13 +54,17 @@ Type: files; Name: "{app}\winui_bridge.py"
 Type: files; Name: "{app}\main.py"
 Type: files; Name: "{app}\run.bat"
 Type: filesandordirs; Name: "{app}\locales"
+; Since 2.9.1 the app is called StreamDrop Miner: remove the old shortcuts.
+Type: filesandordirs; Name: "{autoprograms}\Kick Drop Miner"
+Type: files; Name: "{autoprograms}\Kick Drop Miner.lnk"
+Type: files; Name: "{autodesktop}\Kick Drop Miner.lnk"
 
 [Icons]
-Name: "{group}\Kick Drop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"
-Name: "{autodesktop}\Kick Drop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"; Tasks: desktopicon
+Name: "{group}\StreamDrop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"
+Name: "{autodesktop}\StreamDrop Miner"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\Assets\AppIcon.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Kick Drop Miner}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,StreamDrop Miner}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -105,11 +110,11 @@ procedure InitializeWizard();
 begin
   if FindPreviousVersion(PreviousVersion) then
   begin
-    WizardForm.Caption := 'Update Kick Drop Miner';
-    WizardForm.WelcomeLabel1.Caption := 'Update Kick Drop Miner';
+    WizardForm.Caption := 'Update StreamDrop Miner';
+    WizardForm.WelcomeLabel1.Caption := 'Update StreamDrop Miner';
     WizardForm.WelcomeLabel2.Caption :=
-      'Kick Drop Miner ' + PreviousVersion + ' is already installed.' + #13#10 + #13#10 +
-      'Setup will update it to version {#MyAppVersion}. Your accounts, drops, settings and cookies will be kept.';
+      'Version ' + PreviousVersion + ' is already installed.' + #13#10 + #13#10 +
+      'Setup will update it to version {#MyAppVersion}. Kick Drop Miner is now called StreamDrop Miner; your accounts, drops, settings and cookies are kept.';
     WizardForm.NextButton.Caption := '&Update';
   end;
 end;

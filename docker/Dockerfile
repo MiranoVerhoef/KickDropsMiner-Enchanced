@@ -1,7 +1,7 @@
-# Kick Drop Miner for Docker: the same Python backend as the Windows app, a web
+# StreamDrop Miner for Docker: the same Python backend as the Windows app, a web
 # interface on port 8080, and a real Chrome on a virtual screen (Kick blocks
 # headless Chrome). Build from the repository root:
-#   docker build -f docker/Dockerfile -t kickdropsminer .
+#   docker build -f docker/Dockerfile -t streamdropminer .
 FROM python:3.12-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
