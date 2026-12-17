@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>fakestreamer - Kick</title>
+</head>
+<body style="margin:0;background:#111;color:#eee;font:16px sans-serif">
+  <!-- A stand-in for a Kick stream: a <video> that keeps playing, fed by a canvas. -->
+  <p>fakestreamer is streaming (test page)</p>
+  <canvas id="frames" width="320" height="180" hidden></canvas>
+  <video id="player" muted autoplay playsinline width="640" height="360"></video>
+  <script>
+    const canvas = document.getElementById("frames");
+    const paint = canvas.getContext("2d");
+    let frame = 0;
+    setInterval(() => {
+      paint.fillStyle = `hsl(${(frame += 4) % 360}, 60%, 40%)`;
+      paint.fillRect(0, 0, 320, 180);
+      paint.fillStyle = "#fff";
+      paint.fillText(String(frame), 10, 20);
+    }, 50);
+    const video = document.getElementById("player");
+    video.srcObject = canvas.captureStream(20);
+    video.play().catch(() => {});
+  </script>
+</body>
+</html>

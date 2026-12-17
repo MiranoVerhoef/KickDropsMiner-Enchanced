@@ -46,6 +46,38 @@ def masked(value):
     return value[:3] + "***"
 
 
+# Events the app notifies about, in the order the Settings table shows them.
+EVENTS = {
+    "watch_started": "Started watching a streamer",
+    "drop_claimed": "Drop claimed",
+    "case_claimed": "Reward case claimed",
+    "login_needed": "Login needed",
+    "queue_finished": "Queue finished",
+    "player_problem": "Player can't start or Kick isn't counting",
+    "wont_finish": "Drop can't finish in time",
+    "auto_added": "Drops added automatically",
+    "update_available": "New version available",
+}
+CHANNELS = ("app", "discord", "pushover")
+
+
+def routes(config):
+    """{event: {channel: on}}: every event goes everywhere unless switched off in Settings."""
+    saved = getattr(config, "notify_events", None)
+    saved = saved if isinstance(saved, dict) else {}
+    table = {}
+    for event in EVENTS:
+        row = saved.get(event) if isinstance(saved.get(event), dict) else {}
+        table[event] = {channel: bool(row.get(channel, True)) for channel in CHANNELS}
+    return table
+
+
+def wants(config, event, channel):
+    if not event:
+        return True
+    return routes(config).get(event, {}).get(channel, True)
+
+
 def channels(config):
     """The configured channels as (name, send function) pairs."""
     found = []
@@ -58,8 +90,10 @@ def channels(config):
     return found
 
 
-def send_all(config, title, message, wait=False):
-    """Send to every configured channel. With wait, returns {channel: error or ""}."""
+def send_all(config, title, message, wait=False, event=None):
+    """Send to every configured channel (that this event is switched on for).
+
+    With wait, returns {channel: error or ""}."""
     results = {}
 
     def run(name, send):
@@ -69,7 +103,8 @@ def send_all(config, title, message, wait=False):
         except Exception as exc:  # a failed notification never stops the miner
             results[name] = getattr(exc, "reason", None) and str(exc.reason) or f"{type(exc).__name__}: {exc}"
 
-    threads = [threading.Thread(target=run, args=channel, daemon=True) for channel in channels(config)]
+    picked = [channel for channel in channels(config) if wants(config, event, channel[0].lower())]
+    threads = [threading.Thread(target=run, args=channel, daemon=True) for channel in picked]
     for thread in threads:
         thread.start()
     if wait:

@@ -65,12 +65,33 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 // ---- navigation --------------------------------------------------------------
 
 function showPage(page) {
+  // "settings/notifications" opens a tab of Settings.
+  const [name, tab] = String(page || "main").split("/");
+  page = document.getElementById(`page-${name}`) ? name : "main";
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
   if (page === "rewards") loadHistory();
   if (page === "drops") openDrops();
-  if (location.hash !== `#${page}`) window.history.replaceState(null, "", `#${page}`);
+  if (page === "settings") showSettingsTab(tab || settingsTab);
+  const hash = page === "settings" ? `#settings/${settingsTab}` : `#${page}`;
+  if (location.hash !== hash) window.history.replaceState(null, "", hash);
 }
+
+let settingsTab = "general";
+function showSettingsTab(tab) {
+  if (!document.querySelector(`#settings-tabs [data-tab="${tab}"]`)) tab = "general";
+  settingsTab = tab;
+  document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tab);
+    b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false");
+  });
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
+  if (tab === "queue") fillGameSuggestions();
+  if (location.hash.startsWith("#settings") && location.hash !== `#settings/${tab}`) {
+    window.history.replaceState(null, "", `#settings/${tab}`);
+  }
+}
+document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => b.addEventListener("click", () => showSettingsTab(b.dataset.tab)));
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 
 // ---- state -------------------------------------------------------------------
@@ -120,27 +141,50 @@ function renderMain() {
         onclick: () => move(item, "up") }, "↑"),
       h("button", { class: "link arrow", title: "Move down", "aria-label": "Move down", disabled: position === ordered.length - 1 ? "" : null,
         onclick: () => move(item, "down") }, "↓"))),
-    h("td", {}, ...dropCell(item)),
-    h("td", {}, item.creator || ""),
-    h("td", {}, item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds))),
-    h("td", {}, item.account || ""),
-    h("td", {}, h("span", { class: "badge" }, item.status || "")),
+    h("td", { class: "drop-td" }, ...dropCell(item)),
+    h("td", { "data-label": "Creator" }, item.creator || ""),
+    h("td", { "data-label": "Progress" }, item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds))),
+    h("td", { "data-label": "Account" }, item.account || ""),
+    h("td", { "data-label": "Status" }, h("span", { class: `badge${item.wont_finish ? " warn" : ""}${item.status === "Upcoming" ? " upcoming" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || ""))),
     h("td", {}, h("button", { class: "link", title: "Remove", onclick: () => command("remove", { item_id: item.id }) }, "✕")),
     );
   }));
 }
 
-// A drop with several rewards: the campaign as title, then one line per reward with its own progress.
+// The game's icon, the drop, and for several rewards one tile per reward with its own progress.
+function gameIcon(item) {
+  const name = item.game || item.title || item.drop || "?";
+  return item.game_image
+    ? h("img", { class: "game-icon", src: imageUrl(item.game_image), alt: "", loading: "lazy",
+      onerror: (e) => e.target.replaceWith(h("span", { class: "game-icon letter" }, name.slice(0, 1).toUpperCase())) })
+    : h("span", { class: "game-icon letter", "aria-hidden": "true" }, name.slice(0, 1).toUpperCase());
+}
+
+function dropNotes(item) {
+  const notes = [];
+  if (item.starts_note) notes.push(h("div", { class: "note upcoming" }, item.starts_note));
+  if (item.wont_finish) notes.push(h("div", { class: "note warn" }, item.finish_note));
+  if (item.status === "Watching" && item.kick_counted_minutes !== null && item.kick_counted_minutes !== undefined) {
+    notes.push(h("div", { class: "note" }, `Kick counted ${item.kick_counted_minutes}m in the last hour`));
+  }
+  return notes;
+}
+
 function dropCell(item) {
-  if (!item.rewards?.length) return [h("div", {}, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
   const minutes = (s) => `${Math.floor((s || 0) / 60)}m`;
-  return [
-    h("div", { class: "drop-title" }, item.title || item.drop || "Drop"),
-    item.subtitle ? h("div", { class: "url" }, item.subtitle) : null,
-    h("ul", { class: "reward-lines" }, ...item.rewards.map((r) => h("li", { class: r.done ? "done" : "" },
-      h("span", { class: "reward-name" }, r.name),
-      h("span", { class: "reward-progress" }, r.done ? "Done" : `${minutes(r.watched_seconds)} / ${minutes(r.target_seconds)}`)))),
-  ];
+  const body = item.rewards?.length
+    ? [
+      h("div", { class: "drop-title" }, item.title || item.drop || "Drop"),
+      item.subtitle ? h("div", { class: "url" }, item.subtitle) : null,
+      h("div", { class: "reward-tiles" }, ...item.rewards.map((r) => h("div", { class: `reward-tile${r.done ? " done" : ""}` },
+        r.image ? h("img", { src: imageUrl(r.image), alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : h("span", { class: "tile-img" }),
+        h("div", { class: "tile-text" },
+          h("div", { class: "reward-name", title: r.name }, r.name),
+          h("div", { class: "reward-progress" }, r.done ? "Done" : `${minutes(r.watched_seconds)} / ${minutes(r.target_seconds)}`),
+          bar(r.target_seconds ? r.watched_seconds * 100 / r.target_seconds : 0, cssVar("--drop")))))),
+    ]
+    : [h("div", {}, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
+  return [h("div", { class: "drop-cell" }, gameIcon(item), h("div", { class: "drop-body" }, ...body, ...dropNotes(item)))];
 }
 
 function watchCard(item) {
@@ -467,7 +511,21 @@ function addLog(log) {
   while (box.childNodes.length > 2000) box.firstChild.remove();
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
-$("logs-clear").onclick = () => { logs.length = 0; $("logs").replaceChildren(); };
+// On (re)connecting, the container sends its latest lines; lines cleared here stay hidden.
+let logsClearedAt = "";
+function showLogHistory(history) {
+  logs.length = 0;
+  $("logs").replaceChildren();
+  const start = logsClearedAt ? history.findIndex((l) => logKey(l) === logsClearedAt) + 1 : 0;
+  history.slice(Math.max(0, start)).forEach(addLog);
+  $("logs").scrollTop = $("logs").scrollHeight;
+}
+const logKey = (log) => `${log.time}|${log.message}`;
+$("logs-clear").onclick = () => {
+  if (logs.length) logsClearedAt = logKey(logs[logs.length - 1]);
+  logs.length = 0;
+  $("logs").replaceChildren();
+};
 
 // ---- accounts ------------------------------------------------------------------
 
@@ -495,6 +553,7 @@ fetch("api/info").then((r) => r.json()).then((data) => {
   $("quality-note").textContent = info.low_bandwidth
     ? "Fixed at 160p, the lowest bandwidth. Set KDM_LOW_BANDWIDTH=0 on the container to choose."
     : "";
+  renderVersion();
   showWhatsNew();
 }).catch(() => {});
 
@@ -605,6 +664,8 @@ function renderSettings() {
   $("pushover-user").placeholder = settings.pushover_user_hint ? `Saved: ${settings.pushover_user_hint}` : "Your user key from pushover.net";
   $("pushover-token").placeholder = settings.pushover_token_hint ? `Saved: ${settings.pushover_token_hint}` : "Create an application on pushover.net";
   renderViewerSetting();
+  renderNotifyTable(settings);
+  renderAutoAdd(settings);
   $("notify-state").textContent = set.length ? `Saved: ${set.join(" and ")}. The keys are not shown again; enter new ones to replace them.` : "Nothing set yet.";
   if (document.activeElement !== $("farm-channel")) {
     $("farm-channel").value = (settings.farm_channel || "").replace(/^https?:\/\/(www\.)?kick\.com\//, "");
@@ -629,6 +690,7 @@ function connect() {
     switch (event.type) {
       case "state": applyState(event.state); break;
       case "log": addLog(event.log); break;
+      case "log_history": showLogHistory(event.logs || []); break;
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
       case "drops_campaign":
@@ -642,7 +704,6 @@ function connect() {
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyState({}));
 connect();
-showPage((location.hash || "#main").slice(1) || "main");
 
 // ---- notifications (Discord, Pushover) and the session viewer ----------------------
 
@@ -729,3 +790,102 @@ $("whats-new-close").addEventListener("click", () => $("whats-new").classList.ad
 $("whats-new").addEventListener("click", (e) => { if (e.target.id === "whats-new") $("whats-new").classList.add("hidden"); });
 $("nav-version").title = "What's new";
 $("nav-version").addEventListener("click", (e) => { e.stopPropagation(); showWhatsNew(true); });
+
+// ---- notifications: what goes where -------------------------------------------------
+
+function renderNotifyTable(settings) {
+  const names = settings.notify_event_names || {};
+  const routes = settings.notify_events || {};
+  const channels = [["app", "In app"], ["discord", "Discord"], ["pushover", "Pushover"]];
+  const configured = { app: true, discord: !!settings.discord_set, pushover: !!settings.pushover_set };
+  const head = h("tr", {}, h("th", {}, "Event"), ...channels.map(([key, label]) =>
+    h("th", { title: configured[key] ? "" : "Not set up yet" }, label, configured[key] ? "" : " (not set)")));
+  const rows = Object.entries(names).map(([event, label]) => h("tr", {}, h("td", {}, label),
+    ...channels.map(([channel]) => h("td", {}, h("input", {
+      type: "checkbox", "aria-label": `${label}: ${channel}`, checked: routes[event]?.[channel] !== false,
+      onchange: (e) => command("update_settings", { notify_events: { [event]: { [channel]: e.target.checked } } }),
+    })))));
+  $("notify-table").replaceChildren(h("thead", {}, head), h("tbody", {}, rows));
+}
+
+// ---- add drops automatically --------------------------------------------------------
+
+function renderAutoAdd(settings) {
+  const games = settings.auto_add_games || [];
+  $("auto-games").replaceChildren(...(games.length ? games.map((game) => h("span", { class: "chip" }, game,
+    h("button", { class: "chip-x", "aria-label": `Stop adding ${game}`, title: "Remove",
+      onclick: () => command("update_settings", { auto_add_games: games.filter((g) => g !== game) }) }, "×")))
+    : [h("span", { class: "muted small" }, "No games chosen.")]));
+  const accounts = state.accounts || [];
+  const select = $("auto-account");
+  if (document.activeElement !== select) {
+    select.replaceChildren(h("option", { value: "" }, "First account"),
+      ...accounts.map((a) => h("option", { value: a.id }, a.name || a.id)));
+    select.value = settings.auto_add_account || "";
+  }
+}
+
+let gameSuggestionsLoaded = false;
+async function fillGameSuggestions() {
+  if (gameSuggestionsLoaded) return;
+  gameSuggestionsLoaded = true;
+  const list = campaigns.length ? campaigns : ((await command("cached_drops")).campaigns || []);
+  const games = [...new Set(list.map((c) => c.game).filter(Boolean))].sort();
+  $("auto-game-list").replaceChildren(...games.map((g) => h("option", { value: g })));
+}
+
+async function addAutoGame() {
+  const game = $("auto-game-input").value.trim();
+  if (!game) { toast("Add drops automatically", "Type a game's name first, like Rust."); return; }
+  const games = state.settings?.auto_add_games || [];
+  if (!games.some((g) => g.toLowerCase() === game.toLowerCase())) {
+    await command("update_settings", { auto_add_games: [...games, game] });
+    toast("Add drops automatically", `${game}: its drops are added now and whenever new ones appear.`);
+  }
+  $("auto-game-input").value = "";
+}
+$("auto-game-add").addEventListener("click", addAutoGame);
+$("auto-game-input").addEventListener("keydown", (e) => { if (e.key === "Enter") addAutoGame(); });
+$("auto-account").addEventListener("change", (e) => command("update_settings", { auto_add_account: e.target.value }));
+
+// ---- version, backups --------------------------------------------------------------
+
+function renderVersion() {
+  const version = info.version ? (String(info.version).startsWith("dev") ? info.version : `v${info.version}`) : "unknown";
+  $("version-text").textContent = info.latest
+    ? `This is ${version}. Version ${info.latest.version} is available: pull the :latest image to update.`
+    : `This is ${version}.`;
+  const banner = $("update-banner");
+  if (info.latest) {
+    banner.replaceChildren(h("span", {}, `Version ${info.latest.version} is available. Pull the :latest image and restart the container to update.`),
+      info.latest.url ? h("a", { href: info.latest.url, target: "_blank", rel: "noopener" }, "What's in it") : null,
+      h("button", { class: "link", onclick: () => { banner.classList.add("hidden"); sessionStorage.setItem("kdm-update-hidden", info.latest.version); } }, "Hide"));
+    banner.classList.toggle("hidden", sessionStorage.getItem("kdm-update-hidden") === info.latest.version);
+  }
+}
+$("whats-new-open").addEventListener("click", () => showWhatsNew(true));
+
+$("export-data").addEventListener("click", async () => {
+  const result = await command("export_data");
+  if (!result.ok) return;
+  const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: "application/json" });
+  const link = h("a", { href: URL.createObjectURL(blob), download: `kick-drop-miner-export-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  toast("Exported", `${result.summary}. Keep the file private: it holds your Kick sign-in.`);
+});
+
+$("import-file").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  if (!confirm(`Import ${file.name}? Accounts and drops you already have here stay; new ones are added, and the file's saved Kick logins replace older ones for the same account.`)) return;
+  const result = await command("import_data", { data: await file.text() });
+  if (result.ok) toast("Imported", `${result.imported_accounts} account(s), ${result.imported_items} drop(s), ${result.imported_settings} setting(s).`);
+});
+
+// Last, once everything above is defined.
+showPage((location.hash || "#main").slice(1) || "main");
+// Installable on a phone's home screen (the service worker caches nothing).
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

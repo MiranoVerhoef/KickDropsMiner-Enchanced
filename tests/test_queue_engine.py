@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import core.config as config_module
 import core.winui_service as service_module
+from backend_patch import patch_backend
 from core.config import Config
 from core.winui_service import WinUIBackend
 from core.worker import StreamWorker
@@ -61,7 +62,7 @@ class QueueBackendTests(unittest.TestCase):
         def status(url):
             return url.endswith("/live")
 
-        with patch.object(service_module, "kick_live_status_by_api", side_effect=status):
+        with patch_backend("kick_live_status_by_api", side_effect=status):
             self.assertEqual("https://kick.com/live", self.backend._available_channel_url(item))
 
     def test_campaign_expiry_uses_utc_end_time(self):

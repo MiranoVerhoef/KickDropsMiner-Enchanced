@@ -163,7 +163,7 @@ class AccountNameTests(unittest.TestCase):
         return backend
 
     def test_username_from_kick_api(self):
-        from core import winui_service
+        from core.service import accounts as winui_service  # finish_login lives there
         backend = self.make_backend([])
         backend.config.add_account.return_value = "mr_snuggle"
         with mock.patch.object(winui_service.kick_login, "_session_token", return_value="tok"), \
@@ -174,7 +174,7 @@ class AccountNameTests(unittest.TestCase):
         backend.config.add_account.assert_called_with("Mr_Snuggle", kick_username="Mr_Snuggle")
 
     def test_typed_name_when_kick_does_not_say(self):
-        from core import winui_service
+        from core.service import accounts as winui_service  # finish_login lives there
         backend = self.make_backend([])
         backend.config.add_account.return_value = "someone"
         backend._detect_logged_in_kick_name = mock.Mock(return_value=None)
@@ -186,7 +186,7 @@ class AccountNameTests(unittest.TestCase):
         backend.config.add_account.assert_called_with("someone", kick_username=None)
 
     def test_relogin_keeps_a_chosen_name(self):
-        from core import winui_service
+        from core.service import accounts as winui_service  # finish_login lives there
         backend = self.make_backend([{"id": "mr_snuggle", "name": "Main account", "kick_username": "Mr_Snuggle"}])
         with mock.patch.object(winui_service.kick_login, "_session_token", return_value="tok"), \
              mock.patch.object(winui_service, "fetch_kick_username", return_value="Mr_Snuggle"), \

@@ -12,6 +12,7 @@ Discord webhook.
 from __future__ import annotations
 
 import base64
+import collections
 import hmac
 import json
 import mimetypes
@@ -57,6 +58,7 @@ ALLOWED_COMMANDS = {
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
+    "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
 LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
@@ -65,6 +67,10 @@ LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
 # Settings that point the backend at files on disk are not changeable from the web either.
 BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_player"} | (
     {"stream_quality", "force_160p"} if LOW_BANDWIDTH else set())
+
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+PUBLIC_FILES = {"/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/apple-touch-icon.png"}
 
 
 def apply_container_settings(backend):
@@ -81,6 +87,9 @@ def apply_container_settings(backend):
 STATE_EVENT_INTERVAL = 1.0  # seconds between state pushes per client
 
 
+LOG_HISTORY = 500
+
+
 class EventHub:
     """Fans backend events out to every open /api/events stream.
 
@@ -92,7 +101,13 @@ class EventHub:
         self._lock = threading.Lock()
         self._clients: list[queue.Queue] = []
         self._pending_state = None
+        # The latest log lines, sent to every page that connects: a phone reopens the page often.
+        self._logs = collections.deque(maxlen=LOG_HISTORY)
         threading.Thread(target=self._state_pump, daemon=True).start()
+
+    def log_history(self):
+        with self._lock:
+            return list(self._logs)
 
     def subscribe(self):
         client = queue.Queue(maxsize=500)
@@ -119,6 +134,8 @@ class EventHub:
             entry = event["log"]
             where = " · ".join(part for part in (entry.get("drop"), entry.get("creator")) if part)
             print(f"[{entry.get('time', '')}] {entry.get('message', '')}" + (f" ({where})" if where else ""), flush=True)
+            with self._lock:
+                self._logs.append(entry)
         self._broadcast(event)
 
     def _broadcast(self, event):
@@ -161,6 +178,53 @@ def release_notes(limit=8):
             notes.append((key, {"version": version, "text": file.read()}))
     notes.sort(key=lambda entry: entry[0], reverse=True)
     return [note for _, note in notes[:limit]]
+
+
+class UpdateCheck:
+    """The newest release on GitHub, checked every 6 hours; notifies once per new version."""
+
+    URL = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest"
+    INTERVAL = 6 * 60 * 60
+
+    def __init__(self):
+        self.latest = None  # {"version": "2.7.0", "url": "..."} when newer than this image
+
+    @staticmethod
+    def _key(version):
+        try:
+            return tuple(int(part) for part in str(version).lstrip("v").split("-")[0].split("."))
+        except ValueError:
+            return None
+
+    def check(self):
+        current = self._key(os.environ.get("KDM_VERSION", ""))
+        if current is None:
+            return  # dev or test build (pr-N, edge): nothing to compare with
+        request = urllib.request.Request(self.URL, headers={"Accept": "application/vnd.github+json",
+                                                            "User-Agent": "kick-drop-miner-docker"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            release = json.load(response)
+        newest = self._key(release.get("tag_name", ""))
+        if newest and newest > current:
+            version = release["tag_name"].lstrip("v")
+            first_time = not self.latest or self.latest.get("version") != version
+            self.latest = {"version": version, "url": release.get("html_url", "")}
+            if first_time and BACKEND is not None:
+                BACKEND._notify("New version available",
+                                f"Kick Drop Miner {version} is out. Pull the :latest image to update.",
+                                event="update_available")
+
+    def loop(self):
+        time.sleep(60)
+        while True:
+            try:
+                self.check()
+            except Exception as exc:
+                print(f"Update check failed: {exc}", flush=True)
+            time.sleep(self.INTERVAL)
+
+
+UPDATES = UpdateCheck()
 
 
 def forward_notification(title, message):
@@ -231,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/healthz":  # for Docker's health check; reveals nothing
             return self._send_json(200, {"ok": BACKEND is not None})
+        if path in PUBLIC_FILES:  # phones fetch these without the password when installing the page
+            return self._static(path)
         if path == "/vnc/websockify":
             token = dict(part.partition("=")[::2] for part in (urlparse(self.path).query or "").split("&")).get("token", "")
             if not (self._authorized() or hmac.compare_digest(token.encode(), VNC_TOKEN.encode())):
@@ -249,7 +315,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
-                                          "version": os.environ.get("KDM_VERSION", "dev")})
+                                          "version": os.environ.get("KDM_VERSION", "dev"),
+                                          "latest": UPDATES.latest})
         return self._static(path)
 
     def do_POST(self):
@@ -288,6 +355,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if BACKEND is not None:
                 self._write_event({"type": "state", "state": BACKEND.state()})
+            self._write_event({"type": "log_history", "logs": HUB.log_history()})
             while True:
                 try:
                     event = client.get(timeout=15)
@@ -379,6 +447,8 @@ def main():
 
     BACKEND = WinUIBackend(HUB.publish)
     apply_container_settings(BACKEND)
+    if os.environ.get("KDM_UPDATE_CHECK", "1") != "0":
+        threading.Thread(target=UPDATES.loop, daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

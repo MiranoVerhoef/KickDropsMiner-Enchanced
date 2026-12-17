@@ -5,15 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kick Drop Miner</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2353FC18'/%3E%3Cpath d='M9 7h5v6h2V10h3V7h5v7h-3v4h3v7h-5v-3h-3v-3h-2v6H9z' fill='%23000'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#202020">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Drop Miner">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <aside class="nav">
     <div class="brand"><span class="logo">K</span> Kick Drop Miner</div>
-    <button class="nav-item active" data-page="main">Main menu</button>
-    <button class="nav-item" data-page="drops">Browse drops</button>
+    <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
+    <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
     <button class="nav-item" data-page="rewards">Rewards</button>
-    <button class="nav-item" data-page="logs">Logging</button>
+    <button class="nav-item" data-page="logs"><span class="full">Logging</span><span class="short">Log</span></button>
     <button class="nav-item" data-page="accounts">Accounts</button>
     <div class="nav-spacer"></div>
     <div class="nav-profile" id="nav-profile"></div>
@@ -22,6 +29,7 @@
   </aside>
 
   <main>
+    <div class="banner hidden" id="update-banner" role="status"></div>
     <!-- Main menu -->
     <section class="page" id="page-main">
       <header class="page-head">
@@ -45,7 +53,7 @@
       <h3 id="watching-title" class="hidden">Now watching</h3>
       <div class="grid" id="watching"></div>
       <div class="card table-card">
-        <table>
+        <table class="queue-table">
           <thead><tr><th title="The queue watches drops in this order; a drop higher up takes over when it can run">Order</th><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
           <tbody id="queue"></tbody>
         </table>
@@ -86,7 +94,7 @@
     <!-- Logging -->
     <section class="page hidden" id="page-logs">
       <header class="page-head">
-        <div><h1>Logging</h1><p class="muted">Queue, creator switching and progress history since this page opened.</p></div>
+        <div><h1>Logging</h1><p class="muted">Queue, creator switching and progress: the latest 500 lines.</p></div>
         <button id="logs-clear">Clear</button>
       </header>
       <div class="card logs" id="logs"></div>
@@ -155,9 +163,26 @@
 
     <!-- Settings -->
     <section class="page hidden" id="page-settings">
-      <header class="page-head"><div><h1>Settings</h1><p class="muted">Queue and player options.</p></div></header>
+      <header class="page-head"><div><h1>Settings</h1><p class="muted">Queue, player, notifications and backups.</p></div></header>
+      <div class="tabs" role="tablist" id="settings-tabs">
+        <button role="tab" data-tab="general">General</button>
+        <button role="tab" data-tab="queue">Queue</button>
+        <button role="tab" data-tab="player">Player</button>
+        <button role="tab" data-tab="notifications">Notifications</button>
+      </div>
       <div class="settings">
-        <div class="card">
+        <div class="card" data-panel="general">
+          <h3>Version</h3>
+          <p class="muted small" id="version-text"></p>
+          <div class="row-buttons"><button id="whats-new-open">What's new</button></div>
+          <h3>Move to another install</h3>
+          <p class="muted small">Export your accounts (with their saved Kick login), queue and settings to one file, and import it in the Windows app or another container: no need to sign in again. Keep the file private: it holds your Kick sign-in.</p>
+          <div class="row-buttons">
+            <button id="export-data">Export</button>
+            <label class="button-like">Import<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+          </div>
+        </div>
+        <div class="card" data-panel="queue">
           <h3>Queue</h3>
           <label class="switch"><input type="checkbox" data-setting="auto_start"><span>Auto-start queue</span></label>
           <label class="switch"><input type="checkbox" data-setting="parallel_accounts"><span>Watch with every account at once</span></label>
@@ -167,7 +192,19 @@
             <input id="farm-channel" placeholder="Top live stream"></label>
           <button id="delete-finished">Delete finished drops</button>
         </div>
-        <div class="card">
+        <div class="card" data-panel="queue">
+          <h3>Add drops automatically</h3>
+          <p class="muted small">New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
+          <div class="chips" id="auto-games"></div>
+          <div class="row">
+            <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
+            <datalist id="auto-game-list"></datalist>
+            <button id="auto-game-add">Add game</button>
+          </div>
+          <label class="field">For account
+            <select id="auto-account"></select></label>
+        </div>
+        <div class="card" data-panel="player">
           <h3>Player</h3>
           <label class="switch"><input type="checkbox" data-setting="mute"><span>Mute</span></label>
           <label class="field">Stream resolution
@@ -183,10 +220,14 @@
             <button id="hide-session">Hide again</button>
           </div>
         </div>
-        <div class="card">
-          <h3>Notifications</h3>
-          <label class="switch"><input type="checkbox" data-setting="notifications"><span>Send notifications</span></label>
-          <p class="muted small">Shown in this page, and sent to Discord and Pushover when set below (and to KDM_NOTIFY_URL when the container has one).</p>
+        <div class="card wide" data-panel="notifications">
+          <h3>What goes where</h3>
+          <label class="switch"><input type="checkbox" data-setting="notifications"><span>Notifications on</span></label>
+          <table class="notify-table" id="notify-table"></table>
+          <p class="muted small">In app is this page's pop-up; Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
+        </div>
+        <div class="card" data-panel="notifications">
+          <h3>Discord and Pushover</h3>
           <label class="field">Discord webhook URL
             <input id="discord-webhook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label>
           <p class="muted small">In Discord: Server settings → Integrations → Webhooks → New webhook → Copy webhook URL.</p>

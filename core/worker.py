@@ -1,6 +1,7 @@
 """StreamWorker class for managing individual stream watching"""
 import json
 import threading
+from urllib.parse import urlparse
 import time
 import random
 import re
@@ -55,6 +56,7 @@ class StreamWorker(threading.Thread):
         self.force_160p = force_160p
         self.stream_quality = str(stream_quality or ("160" if force_160p else "160"))
         self.completed = False
+        self.error = None  # why the player stopped, when it stopped on an error
         self.ended_because_offline = False
         self.ended_because_wrong_category = False
         self.required_category_id = required_category_id
@@ -99,7 +101,9 @@ class StreamWorker(threading.Thread):
             if not use_headless:
                 self._position_driver()
 
-            base = f"https://{domain}" if domain else "about:blank"
+            # The stream's own site first (to load its cookies), with the stream URL's scheme.
+            scheme = urlparse(self.url).scheme or "https"
+            base = f"{scheme}://{domain}" if domain else "about:blank"
             if domain:
                 self.driver.get(base)
                 CookieManager.load_cookies(self.driver, domain, self.account_id)
@@ -222,6 +226,7 @@ class StreamWorker(threading.Thread):
                             break
                 time.sleep(1)
         except Exception as e:
+            self.error = str(e) or type(e).__name__
             print("StreamWorker error:", e, flush=True)
             self._log(f"Player stopped: {e}")
         finally:

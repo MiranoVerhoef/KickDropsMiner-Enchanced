@@ -166,6 +166,11 @@ jobs:
           docker cp tests/e2e kdm:/app/tests/e2e
           docker exec kdm python /app/tests/e2e/login_2fa.py
 
+      # The queue really watches: add a drop, start the queue, Chrome opens the stream (a local
+      # stand-in for a Kick stream page) and watch time goes up.
+      - name: Queue watch test
+        run: docker exec -e PYTHONUNBUFFERED=1 kdm timeout 240 python /app/tests/e2e/watch_queue.py
+
       - name: Container log
         if: always()
         run: docker logs kdm || true

@@ -7,12 +7,17 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <ScrollViewer>
-    <Grid Padding="28,24" RowSpacing="14">
+    <Page.Resources>
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+    </Page.Resources>
+
+    <Grid Padding="28,24,28,0" RowSpacing="10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -20,148 +25,205 @@
 
         <StackPanel>
             <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Player, queue, appearance, app and browser options." />
+            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="App, queue, player and notifications." />
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
+            <SelectorBarItem Text="General" Tag="general" IsSelected="True" />
+            <SelectorBarItem Text="Queue" Tag="queue" />
+            <SelectorBarItem Text="Player" Tag="player" />
+            <SelectorBarItem Text="Notifications" Tag="notifications" />
+        </SelectorBar>
 
-            <Border Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-                <StackPanel Spacing="8">
-                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Player" />
-                    <ToggleSwitch x:Name="MuteSwitch" Header="Mute" Toggled="Setting_Toggled" />
-                    <ToggleSwitch x:Name="HidePlayerSwitch" Toggled="Setting_Toggled">
-                        <ToggleSwitch.Header>
-                            <StackPanel>
-                                <TextBlock Text="Hide player" />
-                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Chrome runs off-screen, not in the taskbar" TextWrapping="Wrap" />
+        <ScrollViewer Grid.Row="2">
+            <Grid Padding="0,4,0,24">
+
+                <!-- General -->
+                <StackPanel x:Name="GeneralPanel" Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="2*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel Spacing="8">
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Appearance" />
+                                <ComboBox x:Name="ThemeModeBox" Header="Theme" MinWidth="180" SelectionChanged="ThemeMode_SelectionChanged">
+                                    <ComboBoxItem Content="Auto" Tag="auto" />
+                                    <ComboBoxItem Content="Light" Tag="light" />
+                                    <ComboBoxItem Content="Dark" Tag="dark" />
+                                </ComboBox>
+                                <ComboBox x:Name="LanguageBox" Header="Language" MinWidth="180" SelectionChanged="Language_SelectionChanged">
+                                    <ComboBoxItem Content="English" Tag="en" />
+                                    <ComboBoxItem Content="French" Tag="fr" />
+                                </ComboBox>
                             </StackPanel>
-                        </ToggleSwitch.Header>
-                    </ToggleSwitch>
-                    <ToggleSwitch x:Name="MiniPlayerSwitch" Toggled="Setting_Toggled">
-                        <ToggleSwitch.Header>
-                            <StackPanel>
-                                <TextBlock Text="Mini player" />
-                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Small Chrome window in the top-left corner" TextWrapping="Wrap" />
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource SettingsCard}">
+                            <StackPanel Spacing="8">
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="App" />
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ToggleSwitch x:Name="CloseToTraySwitch" Header="Keep running in tray" Toggled="Setting_Toggled"
+                                        ToolTipService.ToolTip="Closing the window keeps watching in the background." />
+                                    <ToggleSwitch x:Name="StartWithWindowsSwitch" Grid.Column="1" Header="Start with Windows" Toggled="StartWithWindows_Toggled"
+                                        ToolTipService.ToolTip="Start minimized to the tray when you sign in." />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button x:Name="CheckUpdatesButton" MinWidth="170" Click="CheckUpdates_Click" Content="Check for updates" />
+                                    <Button Click="WhatsNew_Click" Content="What's new" />
+                                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
                             </StackPanel>
-                        </ToggleSwitch.Header>
-                    </ToggleSwitch>
-                    <ComboBox x:Name="StreamQualityBox" Header="Stream resolution" MinWidth="160" SelectionChanged="StreamQuality_SelectionChanged">
-                        <ComboBoxItem Content="160p" Tag="160" />
-                        <ComboBoxItem Content="320p" Tag="320" />
-                        <ComboBoxItem Content="480p" Tag="480" />
-                        <ComboBoxItem Content="720p" Tag="720" />
-                        <ComboBoxItem Content="1080p" Tag="1080" />
-                    </ComboBox>
-                </StackPanel>
-            </Border>
+                        </Border>
+                    </Grid>
 
-            <Border Grid.Column="1" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-                <StackPanel Spacing="8">
-                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Queue" />
-                    <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
-                    <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
-                        ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
-                    <ToggleSwitch x:Name="FarmRewardCasesSwitch" Header="Watch for reward cases when idle" Toggled="Setting_Toggled"
-                        ToolTipService.ToolTip="When an account has no drop to watch, it watches a stream until all its reward cases are claimed. Drops always come first." />
-                    <TextBox x:Name="FarmChannelBox" Header="Channel for reward cases" PlaceholderText="Top live stream" MinWidth="170"
-                        LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown"
-                        ToolTipService.ToolTip="Watched while it is live; otherwise the most-watched live stream. Leave empty to always use the top stream." />
-                    <Button MinWidth="170" Click="ManualCheckDrops_Click" Content="Manual check drops" />
-                    <Button MinWidth="170" Click="DeleteFinishedDrops_Click" Content="Delete finished drops" />
-                    <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                </StackPanel>
-            </Border>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Move to another install" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="Export your accounts (with their saved Kick login), queue and settings to one file, and import it in the Docker version or on another PC: no need to sign in again. Keep the file private: it holds your Kick sign-in." />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="Export_Click" Content="Export..." />
+                                <Button Click="Import_Click" Content="Import..." />
+                                <TextBlock x:Name="TransferStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-            <Border Grid.Column="2" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-                <StackPanel Spacing="8">
-                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Appearance" />
-                    <ComboBox x:Name="ThemeModeBox" Header="Theme" MinWidth="180" SelectionChanged="ThemeMode_SelectionChanged">
-                        <ComboBoxItem Content="Auto" Tag="auto" />
-                        <ComboBoxItem Content="Light" Tag="light" />
-                        <ComboBoxItem Content="Dark" Tag="dark" />
-                    </ComboBox>
-                    <ComboBox x:Name="LanguageBox" Header="Language" MinWidth="180" SelectionChanged="Language_SelectionChanged">
-                        <ComboBoxItem Content="English" Tag="en" />
-                        <ComboBoxItem Content="French" Tag="fr" />
-                    </ComboBox>
+                    <Border Style="{StaticResource SettingsCard}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Browser" />
+                                <TextBlock x:Name="BrowserPathsText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Click="Chromedriver_Click" Content="Chromedriver..." />
+                            <Button Grid.Column="2" Click="Extension_Click" Content="Chrome extension..." />
+                        </Grid>
+                    </Border>
                 </StackPanel>
-            </Border>
-        </Grid>
 
-        <Border Grid.Row="2" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Browser" />
-                    <TextBlock x:Name="BrowserPathsText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                <!-- Queue -->
+                <Grid x:Name="QueuePanel" ColumnSpacing="12" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Queue" />
+                            <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
+                            <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch accounts in parallel" Toggled="Setting_Toggled"
+                                ToolTipService.ToolTip="Each account watches its own stream at the same time." />
+                            <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
+                                ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
+                            <ToggleSwitch x:Name="FarmRewardCasesSwitch" Header="Watch for reward cases when idle" Toggled="Setting_Toggled"
+                                ToolTipService.ToolTip="When an account has no drop to watch, it watches a stream until all its reward cases are claimed. Drops always come first." />
+                            <TextBox x:Name="FarmChannelBox" Header="Channel for reward cases" PlaceholderText="Top live stream" MinWidth="170"
+                                LostFocus="FarmChannel_LostFocus" KeyDown="FarmChannel_KeyDown"
+                                ToolTipService.ToolTip="Watched while it is live; otherwise the most-watched live stream. Leave empty to always use the top stream." />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button MinWidth="170" Click="ManualCheckDrops_Click" Content="Manual check drops" />
+                                <Button MinWidth="170" Click="DeleteFinishedDrops_Click" Content="Delete finished drops" />
+                            </StackPanel>
+                            <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Add drops automatically" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again." />
+                            <VariableSizedWrapGrid x:Name="AutoGamesPanel" Orientation="Horizontal" ItemHeight="36" />
+                            <TextBlock x:Name="AutoGamesEmpty" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No games chosen." />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <AutoSuggestBox x:Name="AutoGameBox" MinWidth="220" PlaceholderText="Rust"
+                                                TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
+                                <Button Click="AutoGameAdd_Click" Content="Add game" />
+                            </StackPanel>
+                            <ComboBox x:Name="AutoAccountBox" Header="For account" MinWidth="220" SelectionChanged="AutoAccount_SelectionChanged" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Player -->
+                <Border x:Name="PlayerPanel" Style="{StaticResource SettingsCard}" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Player" />
+                        <ToggleSwitch x:Name="MuteSwitch" Header="Mute" Toggled="Setting_Toggled" />
+                        <ToggleSwitch x:Name="HidePlayerSwitch" Toggled="Setting_Toggled">
+                            <ToggleSwitch.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Hide player" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Chrome runs off-screen, not in the taskbar" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ToggleSwitch.Header>
+                        </ToggleSwitch>
+                        <ToggleSwitch x:Name="MiniPlayerSwitch" Toggled="Setting_Toggled">
+                            <ToggleSwitch.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Mini player" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Small Chrome window in the top-left corner" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ToggleSwitch.Header>
+                        </ToggleSwitch>
+                        <ComboBox x:Name="StreamQualityBox" Header="Stream resolution" MinWidth="160" SelectionChanged="StreamQuality_SelectionChanged">
+                            <ComboBoxItem Content="160p" Tag="160" />
+                            <ComboBoxItem Content="320p" Tag="320" />
+                            <ComboBoxItem Content="480p" Tag="480" />
+                            <ComboBoxItem Content="720p" Tag="720" />
+                            <ComboBoxItem Content="1080p" Tag="1080" />
+                        </ComboBox>
+                    </StackPanel>
+                </Border>
+
+                <!-- Notifications -->
+                <StackPanel x:Name="NotificationsPanel" Spacing="12" Visibility="Collapsed">
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="What goes where" />
+                            <ToggleSwitch x:Name="NotificationsSwitch" Header="Notifications" Toggled="Setting_Toggled"
+                                ToolTipService.ToolTip="Turns every notification on or off." />
+                            <Grid x:Name="NotifyGrid" MaxWidth="640" HorizontalAlignment="Left" ColumnSpacing="8" RowSpacing="2" />
+                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="Windows is a notification from the app; Discord and Pushover need their keys below." />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- The keys are saved by the backend and never shown again -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Discord and Pushover" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <PasswordBox x:Name="DiscordWebhookBox" Header="Discord webhook URL" PlaceholderText="https://discord.com/api/webhooks/..."
+                                             ToolTipService.ToolTip="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL." />
+                                <PasswordBox x:Name="PushoverUserBox" Grid.Column="1" Header="Pushover user key" PlaceholderText="From pushover.net" />
+                                <PasswordBox x:Name="PushoverTokenBox" Grid.Column="2" Header="Pushover application token" PlaceholderText="Create an application on pushover.net" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="NotifySave_Click" Content="Save" Style="{StaticResource AccentButtonStyle}" />
+                                <Button Click="NotifyTest_Click" Content="Send test" />
+                                <Button Click="NotifyClear_Click" Content="Clear" />
+                                <TextBlock x:Name="NotifyStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-                <Button Grid.Column="1" Click="Chromedriver_Click" Content="Chromedriver..." />
-                <Button Grid.Column="2" Click="Extension_Click" Content="Chrome extension..." />
+
             </Grid>
-        </Border>
-
-        <Border Grid.Row="3" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-            <StackPanel Spacing="8">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="App" />
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch accounts in parallel" Toggled="Setting_Toggled"
-                        ToolTipService.ToolTip="Each account watches its own stream at the same time." />
-                    <ToggleSwitch x:Name="NotificationsSwitch" Grid.Column="1" Header="Notifications" Toggled="Setting_Toggled"
-                        ToolTipService.ToolTip="Show a Windows notification when a drop is claimed, the queue finishes or a login is needed." />
-                    <ToggleSwitch x:Name="CloseToTraySwitch" Grid.Column="2" Header="Keep running in tray" Toggled="Setting_Toggled"
-                        ToolTipService.ToolTip="Closing the window keeps watching in the background." />
-                    <ToggleSwitch x:Name="StartWithWindowsSwitch" Grid.Column="3" Header="Start with Windows" Toggled="StartWithWindows_Toggled"
-                        ToolTipService.ToolTip="Start minimized to the tray when you sign in." />
-                </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button x:Name="CheckUpdatesButton" MinWidth="170" Click="CheckUpdates_Click" Content="Check for updates" />
-                    <Button Click="WhatsNew_Click" Content="What's new" />
-                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
-
-        <!-- Discord and Pushover: the keys are saved by the backend and never shown again -->
-        <Border Grid.Row="4" Padding="14" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6">
-            <StackPanel Spacing="8">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Discord and Pushover" />
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                           Text="Also send notifications (drop or case claimed, queue finished, login needed) to Discord or your phone with Pushover." />
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <PasswordBox x:Name="DiscordWebhookBox" Header="Discord webhook URL" PlaceholderText="https://discord.com/api/webhooks/..."
-                                 ToolTipService.ToolTip="In Discord: Server settings, Integrations, Webhooks, New webhook, Copy webhook URL." />
-                    <PasswordBox x:Name="PushoverUserBox" Grid.Column="1" Header="Pushover user key" PlaceholderText="From pushover.net" />
-                    <PasswordBox x:Name="PushoverTokenBox" Grid.Column="2" Header="Pushover application token" PlaceholderText="Create an application on pushover.net" />
-                </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Click="NotifySave_Click" Content="Save" Style="{StaticResource AccentButtonStyle}" />
-                    <Button Click="NotifyTest_Click" Content="Send test" />
-                    <Button Click="NotifyClear_Click" Content="Clear" />
-                    <TextBlock x:Name="NotifyStatusText" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
-
+        </ScrollViewer>
     </Grid>
-    </ScrollViewer>
 </Page>
