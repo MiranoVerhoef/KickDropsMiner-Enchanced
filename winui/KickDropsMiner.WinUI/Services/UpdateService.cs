@@ -10,7 +10,7 @@ public sealed record UpdateInfo(Version Version, string Tag, string PageUrl, str
 /// <summary>Checks GitHub releases for a newer installer and runs it on request.</summary>
 public static class UpdateService
 {
-    private const string LatestReleaseUrl = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest";
+    private const string LatestReleaseUrl = "https://api.github.com/repos/BlameTheDNS/StreamDropMiner/releases/latest";
     private static readonly HttpClient Http = CreateClient();
 
     public static Version CurrentVersion { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0));

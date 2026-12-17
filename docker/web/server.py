@@ -183,7 +183,7 @@ def release_notes(limit=8):
 class UpdateCheck:
     """The newest release on GitHub, checked every 6 hours; notifies once per new version."""
 
-    URL = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest"
+    URL = "https://api.github.com/repos/BlameTheDNS/StreamDropMiner/releases/latest"
     INTERVAL = 6 * 60 * 60
 
     def __init__(self):
