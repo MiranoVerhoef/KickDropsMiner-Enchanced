@@ -228,10 +228,12 @@ td.order { width: 1%; white-space: nowrap; }
 
 /* Phones: the menu becomes a bar at the bottom, queue rows become cards. */
 @media (max-width: 760px) {
-  body { padding-bottom: 64px; }
+  body { padding-bottom: 76px; }
+  .logs { max-height: calc(100vh - 250px); font-size: 11.5px; }
   .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; justify-content: space-around;
     border-top: 1px solid var(--border); background: var(--surface); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
-  .nav .nav-item { flex: 1; min-width: 0; padding: 8px 2px; font-size: 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav .nav-item.active::before { left: 25%; right: 25%; top: 2px; bottom: auto; width: auto; height: 3px; }
+  .nav .nav-item { flex: 1; min-width: 0; min-height: 52px; padding: 12px 1px; font-size: 13px; position: relative; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav .nav-version { display: none; }
   .page-head { flex-wrap: wrap; gap: 10px; }
   h1 { font-size: 24px; }
@@ -246,7 +248,7 @@ td.order { width: 1%; white-space: nowrap; }
   .reward-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-left: -52px; }
   .settings { grid-template-columns: 1fr; }
   .tabs button { padding: 8px 10px; }
-  .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+  .toasts { bottom: calc(84px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
   .notify-table th, .notify-table td { padding: 6px 4px; font-size: 13px; }
 }
 .nav-item .short { display: none; }

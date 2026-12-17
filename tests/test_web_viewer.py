@@ -89,6 +89,15 @@ class WebViewerTests(unittest.TestCase):
         self.assertEqual(self.get("/vnc/vnc.html"), (200, b"noVNC page"))
         self.assertEqual(self.get("/vnc/../server.py")[0], 404)
 
+    def test_the_latest_log_lines_are_kept_for_pages_that_connect_later(self):
+        hub = self.server_module.HUB
+        for n in range(self.server_module.LOG_HISTORY + 5):
+            hub.publish({"type": "log", "log": {"time": "12:00:00", "message": f"line {n}"}})
+        history = hub.log_history()
+        self.assertEqual(self.server_module.LOG_HISTORY, len(history))
+        self.assertEqual(f"line {self.server_module.LOG_HISTORY + 4}", history[-1]["message"])
+        self.assertEqual("line 5", history[0]["message"])
+
     def test_only_the_install_files_skip_the_password(self):
         status, body = self.get("/manifest.webmanifest", auth=False)
         self.assertEqual(200, status)

@@ -12,6 +12,7 @@ Discord webhook.
 from __future__ import annotations
 
 import base64
+import collections
 import hmac
 import json
 import mimetypes
@@ -86,6 +87,9 @@ def apply_container_settings(backend):
 STATE_EVENT_INTERVAL = 1.0  # seconds between state pushes per client
 
 
+LOG_HISTORY = 500
+
+
 class EventHub:
     """Fans backend events out to every open /api/events stream.
 
@@ -97,7 +101,13 @@ class EventHub:
         self._lock = threading.Lock()
         self._clients: list[queue.Queue] = []
         self._pending_state = None
+        # The latest log lines, sent to every page that connects: a phone reopens the page often.
+        self._logs = collections.deque(maxlen=LOG_HISTORY)
         threading.Thread(target=self._state_pump, daemon=True).start()
+
+    def log_history(self):
+        with self._lock:
+            return list(self._logs)
 
     def subscribe(self):
         client = queue.Queue(maxsize=500)
@@ -124,6 +134,8 @@ class EventHub:
             entry = event["log"]
             where = " · ".join(part for part in (entry.get("drop"), entry.get("creator")) if part)
             print(f"[{entry.get('time', '')}] {entry.get('message', '')}" + (f" ({where})" if where else ""), flush=True)
+            with self._lock:
+                self._logs.append(entry)
         self._broadcast(event)
 
     def _broadcast(self, event):
@@ -343,6 +355,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if BACKEND is not None:
                 self._write_event({"type": "state", "state": BACKEND.state()})
+            self._write_event({"type": "log_history", "logs": HUB.log_history()})
             while True:
                 try:
                     event = client.get(timeout=15)

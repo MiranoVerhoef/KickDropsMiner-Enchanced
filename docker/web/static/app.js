@@ -511,7 +511,21 @@ function addLog(log) {
   while (box.childNodes.length > 2000) box.firstChild.remove();
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
-$("logs-clear").onclick = () => { logs.length = 0; $("logs").replaceChildren(); };
+// On (re)connecting, the container sends its latest lines; lines cleared here stay hidden.
+let logsClearedAt = "";
+function showLogHistory(history) {
+  logs.length = 0;
+  $("logs").replaceChildren();
+  const start = logsClearedAt ? history.findIndex((l) => logKey(l) === logsClearedAt) + 1 : 0;
+  history.slice(Math.max(0, start)).forEach(addLog);
+  $("logs").scrollTop = $("logs").scrollHeight;
+}
+const logKey = (log) => `${log.time}|${log.message}`;
+$("logs-clear").onclick = () => {
+  if (logs.length) logsClearedAt = logKey(logs[logs.length - 1]);
+  logs.length = 0;
+  $("logs").replaceChildren();
+};
 
 // ---- accounts ------------------------------------------------------------------
 
@@ -676,6 +690,7 @@ function connect() {
     switch (event.type) {
       case "state": applyState(event.state); break;
       case "log": addLog(event.log); break;
+      case "log_history": showLogHistory(event.logs || []); break;
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
       case "drops_campaign":
