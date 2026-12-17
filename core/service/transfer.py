@@ -124,8 +124,9 @@ class TransferMixin:
             self._log(f"Imported {len(new_accounts)} account(s), {added_items} drop(s) and {changed_settings} setting(s)",
                       "Settings", "")
             self._emit_state()
-            result = {"ok": True, "accounts": len(new_accounts), "logins": logins, "items": added_items,
-                      "settings": changed_settings, **self.state()}
+            # Named apart from state()'s own "accounts", "items" and "settings".
+            result = {**self.state(), "ok": True, "imported_accounts": len(new_accounts), "imported_logins": logins,
+                      "imported_items": added_items, "imported_settings": changed_settings}
         threading.Thread(target=self._check_accounts, daemon=True).start()
         return result
 

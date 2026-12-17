@@ -179,7 +179,7 @@ class TransferTests(unittest.TestCase):
             # Importing again adds nothing twice.
             with mock.patch.object(transfer, "COOKIES_DIR", target_dir):
                 again = target.import_data({"data": bundle})
-            self.assertEqual((0, 0), (again["accounts"], again["items"]))
+            self.assertEqual((0, 0), (again["imported_accounts"], again["imported_items"]))
 
     def test_refuses_other_files(self):
         backend = backend_with([])

@@ -89,6 +89,15 @@ class WebViewerTests(unittest.TestCase):
         self.assertEqual(self.get("/vnc/vnc.html"), (200, b"noVNC page"))
         self.assertEqual(self.get("/vnc/../server.py")[0], 404)
 
+    def test_only_the_install_files_skip_the_password(self):
+        status, body = self.get("/manifest.webmanifest", auth=False)
+        self.assertEqual(200, status)
+        self.assertIn(b"Kick Drop Miner", body)
+        self.assertEqual(self.get("/icon-192.png", auth=False)[0], 200)
+        self.assertEqual(self.get("/index.html", auth=False)[0], 401)
+        self.assertEqual(self.get("/app.js", auth=False)[0], 401)
+        self.assertEqual(self.get("/api/info", auth=False)[0], 401)
+
     def test_socket_needs_the_key_or_the_password(self):
         sock = self.upgrade("/vnc/websockify?token=wrong")
         self.assertIn(b" 401 ", sock.recv(4096))

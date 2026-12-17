@@ -68,6 +68,10 @@ BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_
     {"stream_quality", "force_160p"} if LOW_BANDWIDTH else set())
 
 
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+PUBLIC_FILES = {"/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/apple-touch-icon.png"}
+
+
 def apply_container_settings(backend):
     """Settings the container always uses, whatever config.json says."""
     config = backend.config
@@ -279,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/healthz":  # for Docker's health check; reveals nothing
             return self._send_json(200, {"ok": BACKEND is not None})
+        if path in PUBLIC_FILES:  # phones fetch these without the password when installing the page
+            return self._static(path)
         if path == "/vnc/websockify":
             token = dict(part.partition("=")[::2] for part in (urlparse(self.path).query or "").split("&")).get("token", "")
             if not (self._authorized() or hmac.compare_digest(token.encode(), VNC_TOKEN.encode())):
