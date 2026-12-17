@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Twitch support is coming soon.** That's why Kick Drop Miner is now called StreamDrop Miner: one app for drops on Kick and Twitch.
+
 <div align="center">
 
 <img src="docs/images/logo.svg" alt="" width="72" height="72" />
@@ -6,7 +9,7 @@
 
 **Collects Kick drops and reward cases for you, on your PC or on your server.**
 
-<sub>Formerly Kick Drop Miner. Twitch support is coming soon, hence the new name.</sub>
+<sub>Formerly Kick Drop Miner.</sub>
 
 [![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/streamdropminer) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
 
