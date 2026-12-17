@@ -153,6 +153,8 @@ class WinUIBackend(
                     "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
                     "hide_player": self.config.hide_player,
                     "mini_player": self.config.mini_player,
+                    "light_mode": bool(getattr(self.config, "light_mode", True)),
+                    "light_mode_available": kick_viewer.available(),
                     "force_160p": self.config.force_160p,
                     "stream_quality": self.config.stream_quality,
                     "auto_start": self.config.auto_start,
@@ -180,7 +182,7 @@ class WinUIBackend(
 
     def update_settings(self, payload):
         with self._lock:
-            for key in ("mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
+            for key in ("light_mode", "mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
                         "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))

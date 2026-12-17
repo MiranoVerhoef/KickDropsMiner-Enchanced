@@ -87,6 +87,7 @@ public sealed class AppState : INotifyPropertyChanged
 
     private bool _queueRunning;
     private bool _mute = true;
+    private bool _lightMode = true;
     private bool _hidePlayer;
     private bool _miniPlayer;
     private bool _force160p;
@@ -122,6 +123,7 @@ public sealed class AppState : INotifyPropertyChanged
     }
 
     public bool Mute { get => _mute; private set => SetField(ref _mute, value); }
+    public bool LightMode { get => _lightMode; private set => SetField(ref _lightMode, value); }
     public bool HidePlayer { get => _hidePlayer; private set => SetField(ref _hidePlayer, value); }
     public bool MiniPlayer { get => _miniPlayer; private set => SetField(ref _miniPlayer, value); }
     public bool Force160p { get => _force160p; private set => SetField(ref _force160p, value); }
@@ -279,6 +281,7 @@ public sealed class AppState : INotifyPropertyChanged
         if (root.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Object)
         {
             Mute = ReadBool(settings, "mute");
+            LightMode = ReadBool(settings, "light_mode", true);
             HidePlayer = ReadBool(settings, "hide_player");
             MiniPlayer = ReadBool(settings, "mini_player");
             Force160p = ReadBool(settings, "force_160p");
@@ -517,6 +520,7 @@ public sealed class AppState : INotifyPropertyChanged
             using var document = JsonDocument.Parse(File.ReadAllText(configPath));
             var root = document.RootElement;
             Mute = ReadBool(root, "mute");
+            LightMode = ReadBool(root, "light_mode", true);
             HidePlayer = ReadBool(root, "hide_player");
             MiniPlayer = ReadBool(root, "mini_player");
             Force160p = ReadBool(root, "force_160p");

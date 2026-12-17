@@ -46,6 +46,7 @@ SETTINGS = {
     "mute": (True, _as_is),
     "hide_player": (False, _as_is),
     "mini_player": (False, _as_is),
+    "light_mode": (True, _flag),  # watch Kick without Chrome (falls back to Chrome when Kick stops counting)
     "force_160p": (False, _as_is),
     "stream_quality": ("160", _quality),
     "dark_mode": (True, _as_is),

@@ -158,6 +158,14 @@
                 <Border x:Name="PlayerPanel" Style="{StaticResource SettingsCard}" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
                     <StackPanel Spacing="8">
                         <TextBlock FontSize="18" FontWeight="SemiBold" Text="Player" />
+                        <ToggleSwitch x:Name="LightModeSwitch" Toggled="Setting_Toggled">
+                            <ToggleSwitch.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Light mode (no video)" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Watches Kick without Chrome. Switches a drop to the Chrome player when Kick stops counting it. Kick counts one stream per account: don't watch Kick on the same account elsewhere meanwhile." TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ToggleSwitch.Header>
+                        </ToggleSwitch>
                         <ToggleSwitch x:Name="MuteSwitch" Header="Mute" Toggled="Setting_Toggled" />
                         <ToggleSwitch x:Name="HidePlayerSwitch" Toggled="Setting_Toggled">
                             <ToggleSwitch.Header>

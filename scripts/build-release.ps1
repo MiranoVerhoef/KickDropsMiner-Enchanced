@@ -27,7 +27,7 @@ Write-Host "== Backend (PyInstaller)"
     --distpath (Join-Path $build "backend") `
     --workpath (Join-Path $build "pyi") `
     --specpath (Join-Path $build "pyi") `
-    --hidden-import browser_cookie3 `
+    --collect-all curl_cffi `
     winui_bridge.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
