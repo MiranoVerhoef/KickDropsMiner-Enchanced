@@ -57,6 +57,7 @@ ALLOWED_COMMANDS = {
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history",
+    "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
 LOW_BANDWIDTH = os.environ.get("KDM_LOW_BANDWIDTH", "1") != "0"
@@ -163,6 +164,53 @@ def release_notes(limit=8):
     return [note for _, note in notes[:limit]]
 
 
+class UpdateCheck:
+    """The newest release on GitHub, checked every 6 hours; notifies once per new version."""
+
+    URL = "https://api.github.com/repos/MiranoVerhoef/KickDropsMiner-Enchanced/releases/latest"
+    INTERVAL = 6 * 60 * 60
+
+    def __init__(self):
+        self.latest = None  # {"version": "2.7.0", "url": "..."} when newer than this image
+
+    @staticmethod
+    def _key(version):
+        try:
+            return tuple(int(part) for part in str(version).lstrip("v").split("-")[0].split("."))
+        except ValueError:
+            return None
+
+    def check(self):
+        current = self._key(os.environ.get("KDM_VERSION", ""))
+        if current is None:
+            return  # dev or test build (pr-N, edge): nothing to compare with
+        request = urllib.request.Request(self.URL, headers={"Accept": "application/vnd.github+json",
+                                                            "User-Agent": "kick-drop-miner-docker"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            release = json.load(response)
+        newest = self._key(release.get("tag_name", ""))
+        if newest and newest > current:
+            version = release["tag_name"].lstrip("v")
+            first_time = not self.latest or self.latest.get("version") != version
+            self.latest = {"version": version, "url": release.get("html_url", "")}
+            if first_time and BACKEND is not None:
+                BACKEND._notify("New version available",
+                                f"Kick Drop Miner {version} is out. Pull the :latest image to update.",
+                                event="update_available")
+
+    def loop(self):
+        time.sleep(60)
+        while True:
+            try:
+                self.check()
+            except Exception as exc:
+                print(f"Update check failed: {exc}", flush=True)
+            time.sleep(self.INTERVAL)
+
+
+UPDATES = UpdateCheck()
+
+
 def forward_notification(title, message):
     if not NOTIFY_URL:
         return
@@ -249,7 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/info":
             return self._send_json(200, {"vnc": VNC_ENABLED, "vnc_url": VNC_URL, "vnc_token": VNC_TOKEN, "password": bool(PASSWORD),
                                           "low_bandwidth": LOW_BANDWIDTH,
-                                          "version": os.environ.get("KDM_VERSION", "dev")})
+                                          "version": os.environ.get("KDM_VERSION", "dev"),
+                                          "latest": UPDATES.latest})
         return self._static(path)
 
     def do_POST(self):
@@ -379,6 +428,8 @@ def main():
 
     BACKEND = WinUIBackend(HUB.publish)
     apply_container_settings(BACKEND)
+    if os.environ.get("KDM_UPDATE_CHECK", "1") != "0":
+        threading.Thread(target=UPDATES.loop, daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

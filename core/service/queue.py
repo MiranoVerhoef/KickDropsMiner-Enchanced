@@ -358,7 +358,7 @@ class QueueMixin:
                 self._status = "Ready"
                 self._prune_claimed_items()
                 self._log("Queue finished", "Queue", "")
-                self._notify("Queue finished", "All drops in the queue are done.")
+                self._notify("Queue finished", "All drops in the queue are done.", event="queue_finished")
             self._emit_state()
 
     def _lane(self, item):
@@ -584,6 +584,7 @@ class QueueMixin:
             ended_wrong_category = bool(worker and getattr(worker, "ended_because_wrong_category", False))
             ended_not_counting = bool(worker and getattr(worker, "ended_because_not_counting", False))
             item = self.config.items[idx]
+            self._track_player_failure(item, worker, elapsed)
             if worker:
                 self._commit_worker_elapsed(item, worker)
             self.workers.pop(item_id, None)
@@ -624,6 +625,21 @@ class QueueMixin:
                 self.queue_current_item_id = None
             if self.queue_running:
                 self._actions.put(("run_after", item_id))
+
+    PLAYER_FAILURES_BEFORE_ALERT = 2
+
+    def _track_player_failure(self, item, worker, elapsed):
+        """Alert once when the player stops on an error twice in a row (for example Chrome cannot start)."""
+        failures = self.__dict__.setdefault("_player_failures", {})
+        item_id = item.get("id")
+        error = getattr(worker, "error", None) if worker else None
+        if not error or elapsed:
+            failures.pop(item_id, None)
+            return
+        failures[item_id] = failures.get(item_id, 0) + 1
+        if failures[item_id] == self.PLAYER_FAILURES_BEFORE_ALERT:
+            self._notify("Player can't start",
+                         f"{self._drop_title_for_item(item)}: {error[:300]}", event="player_problem")
 
     def _switch_to_live_alternative(self, item_ref):
         """Point the item at another live creator. Returns True when one was found.

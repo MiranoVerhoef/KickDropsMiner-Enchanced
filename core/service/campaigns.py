@@ -10,10 +10,12 @@ class CampaignsMixin:
     def cached_drops(self, _payload=None):
         return {"ok": True, "campaigns": self._load_cached_campaigns(), "cached": True}
 
-    def fetch_drops(self, _payload=None):
+    def fetch_drops(self, payload=None):
         driver = None
+        # quiet: a background refresh (auto-add) that does not drive the Browse drops page.
+        emit = (lambda _event: None) if (payload or {}).get("quiet") else self.emit
         try:
-            self.emit({"type": "drops_begin", "message": "Loading Kick drops..."})
+            emit({"type": "drops_begin", "message": "Loading Kick drops..."})
             with self._lock:
                 fetch_account_id = self.config.default_account_id or (self.config.accounts[0].get("id") if self.config.accounts else None)
             result = fetch_drops_campaigns_and_progress(account_id=fetch_account_id)
@@ -50,19 +52,23 @@ class CampaignsMixin:
 
                 serialized = self._serialize_campaign(campaign)
                 mapped.append(serialized)
-                self.emit({
+                emit({
                     "type": "drops_campaign",
                     "campaign": serialized,
                     "loaded": len(mapped),
                     "total": total,
                 })
-                time.sleep(0.035)
+                if emit is self.emit:
+                    time.sleep(0.035)
             self._save_cached_campaigns(mapped)
             self._fill_reward_minutes(campaigns)
-            self.emit({"type": "drops_end", "loaded": len(mapped), "total": total})
+            emit({"type": "drops_end", "loaded": len(mapped), "total": total})
+            if not (payload or {}).get("quiet"):
+                # A list the user loaded also feeds auto-add, without a second fetch.
+                threading.Thread(target=self._auto_add_drops, args=(campaigns,), daemon=True).start()
             return {"ok": True, "campaigns": mapped}
         except Exception as exc:
-            self.emit({"type": "drops_error", "message": str(exc)})
+            emit({"type": "drops_error", "message": str(exc)})
             return {"ok": False, "error": str(exc), "campaigns": []}
         finally:
             if driver:
@@ -129,8 +135,14 @@ class CampaignsMixin:
             changed = False
             for item in self.config.items:
                 campaign = by_id.get(item.get("campaign_id"))
-                if campaign and not item.get("reward_minutes"):
+                if not campaign:
+                    continue
+                rewards = item.get("reward_minutes") or []
+                if not rewards or any("image" not in r for r in rewards if isinstance(r, dict)):
                     item["reward_minutes"] = self._campaign_reward_minutes(campaign)
+                    changed = True
+                if not item.get("game_image") and campaign.get("game_image"):
+                    item["game_image"] = campaign.get("game_image")
                     changed = True
             if changed:
                 self.config.save()
@@ -222,6 +234,7 @@ class CampaignsMixin:
             "game": campaign.get("game"),
             "reward_names": self._campaign_reward_names(campaign),
             "reward_minutes": self._campaign_reward_minutes(campaign),
+            "game_image": campaign.get("game_image") or "",
             "progress_units": campaign.get("progress_units", 0),
             "claimed": campaign.get("progress_status") == "claimed",
             "account_id": account_id,
@@ -232,7 +245,7 @@ class CampaignsMixin:
             self.config.items[existing_idx].update(values)
             self.config.save()
             return True
-        extra = {key: values.pop(key) for key in ("is_general_drop", "category_slug")}
+        extra = {key: values.pop(key) for key in ("is_general_drop", "category_slug", "game_image")}
         # Start from the progress Kick already reports instead of 0.
         target = int(values.get("minutes") or 0) * 60
         known = max(0, int(values.get("progress_units") or 0)) * 60
@@ -295,7 +308,9 @@ class CampaignsMixin:
             except (TypeError, ValueError):
                 minutes = 0
             if reward.get("name"):
-                rewards.append({"name": reward["name"], "minutes": minutes})
+                image = (reward.get("image_url") or reward.get("image") or reward.get("icon_url")
+                         or reward.get("reward_image") or "")
+                rewards.append({"name": reward["name"], "minutes": minutes, "image": image})
         return rewards
 
     def _campaign_reward_names(self, campaign):

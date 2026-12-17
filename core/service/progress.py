@@ -61,7 +61,7 @@ class ProgressMixin:
                     item["finished"] = True
                     detail = f"{clicked_claims} claim button(s) clicked" if clicked_claims else "Kick reports claimed"
                     self._log_item(item, f"Drop {self._drop_title_for_item(item)} claimed ({detail})")
-                    self._notify("Drop claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(item.get('account_id'))})")
+                    self._notify("Drop claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(item.get('account_id'))})", event="drop_claimed")
                     if not self.queue_running and not self.workers:
                         self.config.remove(idx)
                     else:
@@ -109,7 +109,7 @@ class ProgressMixin:
                     item = self.config.items[idx] if idx is not None else None
                 if clicked and item is not None:
                     self._log_item(item, f"Claimed {clicked} reward(s) while watching")
-                    self._notify("Reward claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(account_id)})")
+                    self._notify("Reward claimed", f"{item.get('campaign_name') or self._drop_title_for_item(item)} ({self._account_name(account_id)})", event="drop_claimed")
             except Exception as exc:
                 debug_print(f"DEBUG: Claim while watching failed: {exc}")
             finally:
@@ -255,6 +255,7 @@ class ProgressMixin:
                     return
                 if target_seconds:
                     actual_seconds = min(actual_seconds, target_seconds)
+                self._record_kick_progress(item, actual_seconds, worker)
                 displayed_seconds = int(item.get("cumulative_time", 0) or 0) + elapsed
                 drift = actual_seconds - displayed_seconds
                 if abs(drift) < 60:
@@ -293,6 +294,42 @@ class ProgressMixin:
                 idx = self._find_item_index(item_id)
                 if idx is not None:
                     self._log_item(self.config.items[idx], f"Timing check failed: {exc}")
+
+    NOT_COUNTING_SECONDS = 15 * 60
+
+    def _record_kick_progress(self, item, kick_seconds, worker):
+        """Remember what Kick reports while this drop plays (lock held).
+
+        Gives "counted by Kick in the last hour" for the queue, and one alert when Kick's
+        number stands still for 15 minutes of watching a live stream.
+        """
+        samples = self.__dict__.setdefault("_kick_samples", {}).setdefault(item.get("id"), [])
+        now = time.time()
+        samples.append((now, int(kick_seconds), int(getattr(worker, "elapsed_seconds", 0) or 0) if worker else 0))
+        while samples and now - samples[0][0] > 65 * 60:
+            samples.pop(0)
+        first = next((s for s in samples if now - s[0] <= self.NOT_COUNTING_SECONDS + 60), None)
+        alerted = self.__dict__.setdefault("_not_counting_alerted", set())
+        if not first or now - first[0] < self.NOT_COUNTING_SECONDS:
+            return
+        stood_still = int(kick_seconds) <= first[1]
+        watched = samples[-1][2] - first[2] >= self.NOT_COUNTING_SECONDS * 2 // 3
+        if stood_still and watched and item.get("id") not in alerted:
+            alerted.add(item.get("id"))
+            self._log_item(item, "Kick has not counted any watch time for 15 minutes")
+            self._notify("Kick isn't counting",
+                         f"{self._drop_title_for_item(item)}: no progress from Kick for 15 minutes of watching.",
+                         event="player_problem")
+        elif not stood_still:
+            alerted.discard(item.get("id"))
+
+    def _kick_counted_last_hour(self, item_id):
+        """Minutes Kick added to this drop in the last hour while the app watched it (None = not known yet)."""
+        samples = self.__dict__.get("_kick_samples", {}).get(item_id) or []
+        recent = [s for s in samples if time.time() - s[0] <= 60 * 60]
+        if len(recent) < 2:
+            return None
+        return max(0, recent[-1][1] - recent[0][1]) // 60
 
     def _progress_seconds_from_api(self, progress, target_seconds=0):
         status = str(progress.get("status") or "").lower()

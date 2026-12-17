@@ -13,10 +13,13 @@ from core.service.farm import FarmMixin
 from core.service.progress import ProgressMixin
 from core.service.campaigns import CampaignsMixin
 from core.service.notifications import NotificationsMixin
+from core.service.planner import PlannerMixin
+from core.service.transfer import TransferMixin
 
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
+    PlannerMixin, TransferMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -73,6 +76,7 @@ class WinUIBackend(
         threading.Thread(target=self._reward_case_loop, daemon=True).start()
         threading.Thread(target=self._account_check_loop, daemon=True).start()
         threading.Thread(target=self._farm_loop, daemon=True).start()
+        threading.Thread(target=self._planner_loop, daemon=True).start()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -87,6 +91,9 @@ class WinUIBackend(
             "remove": self.remove,
             "move_item": self.move_item,
             "test_notification": self.test_notification,
+            "export_data": self.export_data,
+            "import_data": self.import_data,
+            "add_auto_games_now": self.add_auto_games_now,
             "view_session": self.view_session,
             "delete_finished": self.delete_finished,
             "start_queue": self.start_queue,
@@ -112,6 +119,11 @@ class WinUIBackend(
 
     def state(self, _payload=None):
         with self._lock:
+            try:
+                self._estimates_cache = self._finish_estimates()
+            except Exception as exc:  # an estimate never breaks the screen
+                debug_print(f"DEBUG: finish estimate failed: {exc}")
+                self._estimates_cache = {}
             return {
                 "ok": True,
                 "status": self._status,
@@ -135,6 +147,10 @@ class WinUIBackend(
                 "settings": {
                     "mute": self.config.mute,
                     "show_in_viewer": bool(getattr(self.config, "show_in_viewer", True)),
+                    "notify_events": notify.routes(self.config),
+                    "notify_event_names": notify.EVENTS,
+                    "auto_add_games": list(getattr(self.config, "auto_add_games", []) or []),
+                    "auto_add_account": getattr(self.config, "auto_add_account", "") or "",
                     "hide_player": self.config.hide_player,
                     "mini_player": self.config.mini_player,
                     "force_160p": self.config.force_160p,
@@ -193,6 +209,26 @@ class WinUIBackend(
                 self.config.dark_mode = self.config.theme_mode == "dark"
             if "show_in_viewer" in payload:
                 self.config.show_in_viewer = bool(payload["show_in_viewer"])
+            if isinstance(payload.get("notify_events"), dict):
+                table = notify.routes(self.config)
+                for event, row in payload["notify_events"].items():
+                    if event in table and isinstance(row, dict):
+                        for channel in notify.CHANNELS:
+                            if channel in row:
+                                table[event][channel] = bool(row[channel])
+                self.config.notify_events = table
+            if isinstance(payload.get("auto_add_games"), list):
+                games = []
+                for game in payload["auto_add_games"]:
+                    name = str(game or "").strip()
+                    if name and name.lower() not in {g.lower() for g in games}:
+                        games.append(name)
+                self.config.auto_add_games = games[:30]
+            if "auto_add_account" in payload:
+                self.config.auto_add_account = str(payload.get("auto_add_account") or "")
+            if payload.get("auto_add_games"):
+                # A game just chosen: add its drops now instead of at the next 15-minute round.
+                threading.Thread(target=self._auto_add_drops, daemon=True).start()
             self.config.save()
             if "show_in_viewer" in payload:
                 self._place_in_viewer(reposition=True)
@@ -267,6 +303,7 @@ class WinUIBackend(
             seconds = min(watched_seconds, minutes * 60) if minutes else 0
             lines.append({
                 "name": reward["name"],
+                "image": reward.get("image") or "",
                 "target_seconds": minutes * 60,
                 "watched_seconds": seconds,
                 "done": bool(minutes) and watched_seconds >= minutes * 60,
@@ -279,7 +316,13 @@ class WinUIBackend(
         url = item.get("url", "")
         watched = self._saved_seconds(item) + elapsed
         rewards = self._reward_lines(item, watched)
+        estimate = getattr(self, "_estimates_cache", {}).get(item.get("id"), {})
         return {
+            "game": item.get("game") or "",
+            "game_image": item.get("game_image") or "",
+            "kick_counted_minutes": self._kick_counted_last_hour(item.get("id")),
+            "wont_finish": bool(estimate.get("wont_finish")),
+            "finish_note": estimate.get("note", ""),
             # With several rewards the row shows the campaign as its title and one line per reward.
             "title": item.get("campaign_name") or "" if rewards else "",
             "subtitle": " · ".join(p for p in (item.get("game"), self._account_name(item.get("account_id")) if item.get("account_id") else "") if p) if rewards else "",

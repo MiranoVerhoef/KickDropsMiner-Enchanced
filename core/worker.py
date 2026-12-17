@@ -55,6 +55,7 @@ class StreamWorker(threading.Thread):
         self.force_160p = force_160p
         self.stream_quality = str(stream_quality or ("160" if force_160p else "160"))
         self.completed = False
+        self.error = None  # why the player stopped, when it stopped on an error
         self.ended_because_offline = False
         self.ended_because_wrong_category = False
         self.required_category_id = required_category_id
@@ -222,6 +223,7 @@ class StreamWorker(threading.Thread):
                             break
                 time.sleep(1)
         except Exception as e:
+            self.error = str(e) or type(e).__name__
             print("StreamWorker error:", e, flush=True)
             self._log(f"Player stopped: {e}")
         finally:

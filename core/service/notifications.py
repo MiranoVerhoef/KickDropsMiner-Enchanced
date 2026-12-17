@@ -7,12 +7,12 @@ from core.service.common import *  # noqa: F401,F403  (imports and constants sha
 class NotificationsMixin:
     """Part of WinUIBackend: notifications (app, Discord, Pushover) and the Docker viewer."""
 
-    def _notify(self, title, message):
-        """Show a notification in the app (when enabled in Settings) and send it to Discord and Pushover when set."""
-        if getattr(self.config, "notifications", True):
+    def _notify(self, title, message, event=None):
+        """Show a notification in the app and send it to Discord and Pushover, as Settings routes the event."""
+        if getattr(self.config, "notifications", True) and notify.wants(self.config, event, "app"):
             self.emit({"type": "notify", "title": title, "message": message})
         try:
-            notify.send_all(self.config, title, message)
+            notify.send_all(self.config, title, message, event=event)
         except Exception as exc:
             debug_print(f"DEBUG: Sending notification failed: {exc}")
 

@@ -110,11 +110,11 @@ class RewardCasesMixin:
             for entry in new_prizes:
                 text = f"{entry['case']}: {self._prize_text(entry)}"
                 self._log(f"Claimed reward case {text} ({account_name})", "Reward cases", "")
-                self._notify("Reward case claimed", f"{text} ({account_name})")
+                self._notify("Reward case claimed", f"{text} ({account_name})", event="case_claimed")
             if not result.get("rewards"):
                 for title in result.get("claimed") or []:
                     self._log(f"Claimed reward case: {title} ({account_name})", "Reward cases", "")
-                    self._notify("Reward case claimed", f"{title} ({account_name})")
+                    self._notify("Reward case claimed", f"{title} ({account_name})", event="case_claimed")
         except Exception as exc:
             debug_print(f"DEBUG: Reward case check crashed: {exc}")
         finally:
