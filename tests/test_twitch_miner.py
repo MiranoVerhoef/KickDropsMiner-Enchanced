@@ -2,6 +2,7 @@
 import json
 import socket
 import threading
+import time
 import unittest
 
 from core.twitch import miner as m
@@ -299,7 +300,8 @@ class DropTests(unittest.TestCase):
         miner._sync_drops()
         miner._choose_drop_target()
         first = miner.drop_target[0].login
-        miner._drop_watch["since"] = miner._drop_watch["progress_at"] = 0
+        long_ago = time.monotonic() - m.DROP_STUCK_SECONDS - 60  # the clock may start at boot (CI runners)
+        miner._drop_watch["since"] = miner._drop_watch["progress_at"] = long_ago
         miner._check_drop_stuck()
         miner._choose_drop_target()
         self.assertNotEqual(first, miner.drop_target[0].login)
