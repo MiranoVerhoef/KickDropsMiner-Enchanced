@@ -310,7 +310,7 @@ class ClaimDetectionTests(unittest.TestCase):
     def test_queue_finished_sends_notification(self):
         backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
         backend._run_queue_from(0)
-        self.assertEqual("Queue finished", backend.notifications[0]["title"])
+        self.assertEqual("Kick · Queue finished", backend.notifications[0]["title"])
 
     def test_notifications_can_be_turned_off(self):
         backend = make_backend([{"id": "a", "url": "https://kick.com/a", "finished": True}])
@@ -388,7 +388,7 @@ class RewardCaseTests(unittest.TestCase):
         self.assertIn("a1", backend._reward_checked)
         self.assertNotIn("a1", backend._reward_running)
         self.assertTrue(any("Daily Reward" in line for line in backend.logs))
-        self.assertEqual("Reward case claimed", backend.notifications[0]["title"])
+        self.assertEqual("Kick · Reward case claimed", backend.notifications[0]["title"])
         self.assertGreater(backend._reward_next_check["a1"], time.monotonic() + 50 * 60)
 
     def test_failed_check_retries_later(self):

@@ -120,15 +120,35 @@ function accountOptions(select) {
   if ([...select.options].some((o) => o.value === current)) select.value = current;
 }
 
+// The Twitch channels being watched for a drop: [{login, channel, campaign, drop}].
+function twitchWatching() {
+  const out = [];
+  for (const account of twitchDrops) {
+    for (const c of account.campaigns || []) {
+      if (!c.watching) continue;
+      const open = c.drops.filter(isOpen);
+      out.push({ login: account.login, channel: c.watching, campaign: c,
+        drop: open.find((x) => x.current < x.required) || open[0] || { name: c.name, current: 0, required: 0 } });
+    }
+  }
+  return out;
+}
+
 function renderMain() {
-  $("status").textContent = state.status || "";
-  $("status").title = state.status || "";
+  const twitchNow = twitchWatching();
+  const kickText = state.status || "Ready";
+  const twitchText = twitchNow.length
+    ? twitchNow.map((w) => `${w.channel}: ${w.drop.current} / ${w.drop.required} min`).join(" · ")
+    : (state.twitch_accounts || []).length ? "no drop to watch" : "";
+  $("status").replaceChildren(h("span", { class: "kick-chip" }, "Kick"), kickText,
+    ...(twitchText ? [h("span", { class: "twitch-chip status-gap" }, "Twitch"), twitchText] : []));
+  $("status").title = [kickText, twitchText].filter(Boolean).join("\n");
   document.querySelectorAll(".account-select").forEach(accountOptions);
 
   const items = state.items || [];
   const active = items.filter((i) => i.status === "Watching");
-  $("watching-title").classList.toggle("hidden", !active.length);
-  $("watching").replaceChildren(...active.map(watchCard));
+  $("watching-title").classList.toggle("hidden", !active.length && !twitchNow.length);
+  $("watching").replaceChildren(...active.map(watchCard), ...twitchNow.map(twitchWatchCard));
   const waiting = state.queue_running && !active.length;
   $("waiting").classList.toggle("hidden", !waiting);
   $("waiting-text").textContent = state.status || "Waiting";
@@ -145,7 +165,7 @@ function renderMain() {
     return queueRow(
       position < 0 ? null : orderArrows(position, ordered.length, (direction) => move(item, direction)),
       [...dropCell(item, false), h("div", { class: "qmeta" }, [item.creator, progress, item.account].filter(Boolean).join(" · "))],
-      h("span", { class: `badge${item.wont_finish ? " warn" : ""}${item.status === "Upcoming" ? " upcoming" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || "")),
+      h("span", { class: `badge${item.wont_finish ? " warn" : ""}${item.status === "Upcoming" ? " upcoming" : ""}${item.status === "Watching" ? " active" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || "")),
       h("button", { class: "link", title: "Remove", "aria-label": "Remove", onclick: () => command("remove", { item_id: item.id }) }, "✕"));
   }));
 }
@@ -212,6 +232,7 @@ function watchCard(item) {
   const card = h("div", { class: "card" },
     h("div", { class: "watch-head" },
       h("span", { class: "dot", style: `background:${color}` }),
+      h("span", { class: "kick-chip" }, "Kick"),
       h("b", {}, item.creator || "Starting…"),
       h("span", { class: "pill", style: `color:${color};border-color:${color}` }, pill)),
     h("div", { class: "sub" }, isCase && cases.length ? `${cases.length} open reward case${cases.length === 1 ? "" : "s"} · ${item.account}` : item.drop));
@@ -225,6 +246,21 @@ function watchCard(item) {
     card.append(h("div", { class: "sub" }, `Watching for ${clock(item.watched_seconds)}`));
   }
   return card;
+}
+
+function twitchWatchCard(w) {
+  const color = cssVar("--twitch");
+  const d = w.drop;
+  const many = new Set(twitchDrops.map((a) => a.login)).size > 1;
+  return h("div", { class: "card" },
+    h("div", { class: "watch-head" },
+      h("span", { class: "dot", style: `background:${color}` }),
+      h("span", { class: "twitch-chip" }, "Twitch"),
+      h("b", {}, w.channel),
+      h("span", { class: "pill", style: `color:${color};border-color:${color}` }, "LIVE")),
+    h("div", { class: "sub" }, `${d.name} | ${w.campaign.game}${many ? ` | ${w.login}` : ""}`),
+    bar(d.required ? d.current * 100 / d.required : 0, color),
+    h("div", { class: "sub" }, `${clock(d.current * 60)} of ${clock(d.required * 60)} · ${clock(Math.max(0, d.required - d.current) * 60)} left`));
 }
 
 function caseText(c) {
@@ -335,7 +371,7 @@ function campaignCard(c) {
         h("div", { class: "meta" }, `Channels: ${c.channels || "-"}`))),
     h("div", { class: "actions" },
       h("span", { class: `badge ${kind}` }, status),
-      kind === "ended" ? null : h("button", {
+      kind === "ended" || c.status === "claimed" ? null : h("button", {
         class: "primary", disabled: queued,
         onclick: async (event) => {
           event.target.disabled = true;
@@ -708,9 +744,10 @@ function renderEarning() {
   for (const a of accounts) {
     const target = twitchDrops.find((t) => t.login === a.login)?.target;
     for (const name of a.watching || []) {
+      if (name === target) continue;  // shown under Now watching
       cards.push(h("div", { class: "card earn-card" },
         h("div", {}, h("span", { class: "twitch-chip" }, "Twitch"), h("b", {}, name)),
-        h("div", { class: "meta" }, name === target ? "Watching for a drop, earning points too" : "Earning points"),
+        h("div", { class: "meta" }, "Earning points"),
         accounts.length > 1 ? h("div", { class: "meta" }, a.login) : null));
     }
     const rest = (a.online || 0) - (a.watching || []).length;
@@ -892,7 +929,9 @@ function addLog(log) {
   if (logs.length > 2000) logs.shift();
   const box = $("logs");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] ${log.message}`);
+  const site = log.platform === "twitch" ? h("span", { class: "twitch-chip log-site" }, "Twitch")
+    : log.platform === "kick" ? h("span", { class: "kick-chip log-site" }, "Kick") : null;
+  const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] `, site, log.message);
   line.hidden = !!logTab && log.platform !== logTab;
   box.append(line);
   while (box.childNodes.length > 2000) box.firstChild.remove();
@@ -902,6 +941,7 @@ function addLog(log) {
 let logTab = "";
 function showLogTab(tab) {
   logTab = tab;
+  $("logs").classList.toggle("one-site", !!tab);
   document.querySelectorAll("#log-tabs [data-ltab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.ltab === tab);
     b.setAttribute("aria-selected", b.dataset.ltab === tab ? "true" : "false");
@@ -929,19 +969,33 @@ $("logs-clear").onclick = () => {
 
 // ---- accounts ------------------------------------------------------------------
 
-const TWITCH_STATES = { running: "Earning points", sign_in: "Sign in again", error: "Paused, retrying", off: "Twitch points off" };
+// Kick and Twitch accounts share one row layout: name, site, status with a detail line, and the same buttons.
+function accountRow({ name, handle, site, badge, badgeClass, detail, signIn, rename, remove }) {
+  return h("tr", {},
+    h("td", {}, h("b", {}, name), handle ? h("div", { class: "meta" }, `@${handle}`) : null),
+    h("td", {}, h("span", { class: `rarity platform-${site}` }, site === "twitch" ? "Twitch" : "Kick")),
+    h("td", {}, h("span", { class: `badge ${badgeClass || ""}` }, badge), detail ? h("div", { class: "meta" }, detail) : null),
+    h("td", { style: "text-align:right" },
+      h("button", { class: "link", onclick: signIn }, "Sign in again"),
+      h("button", { class: "link", onclick: rename }, "Rename"),
+      h("button", { class: "link danger", onclick: remove }, "Remove")));
+}
+
+const TWITCH_STATES = { running: "Signed in · earning points", sign_in: "Sign in again", error: "Paused, retrying", off: "Signed in · points off" };
 
 function twitchRow(a) {
+  const watching = twitchWatching().filter((w) => w.login === a.login).map((w) => w.channel);
   const detail = a.state === "running"
-    ? `${a.online} of ${a.channels} channels live${a.watching.length ? ` · watching ${a.watching.join(", ")}` : ""}` : a.error;
-  return h("tr", {},
-    h("td", {}, h("b", {}, a.name), h("div", { class: "meta" }, `@${a.login}`)),
-    h("td", {}, h("span", { class: "rarity platform-twitch" }, "Twitch")),
-    h("td", {}, h("span", { class: `badge ${a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : ""}` }, TWITCH_STATES[a.state] || "Starting"),
-      detail ? h("div", { class: "meta" }, detail) : null),
-    h("td", { style: "text-align:right" },
-      a.state === "sign_in" ? h("button", { class: "link", onclick: startTwitchLogin }, "Sign in again") : null,
-      h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? This signs it out of Twitch here; its points history stays.`)) command("twitch_remove_account", { login: a.login }); } }, "Remove")));
+    ? [`${a.online} of ${a.channels} followed channels live`, a.watching.length ? `watching ${a.watching.join(", ")}` : ""].filter(Boolean).join(" · ")
+    : a.error;
+  return accountRow({
+    name: a.name, handle: a.login, site: "twitch",
+    badge: TWITCH_STATES[a.state] || "Starting", badgeClass: a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : "",
+    detail: detail + (watching.length ? ` · drops on ${watching.join(", ")}` : ""),
+    signIn: startTwitchLogin,
+    rename: () => { const name = prompt(`Name shown here (the Twitch account stays @${a.login})`, a.name); if (name) command("twitch_rename_account", { login: a.login, name }); },
+    remove: () => { if (confirm(`Remove ${a.name}? This signs it out of Twitch here; its points history stays.`)) command("twitch_remove_account", { login: a.login }); },
+  });
 }
 
 let twitchLoginId = "";
@@ -985,19 +1039,19 @@ for (const id of ["twitch-login-copy"]) {
 function renderAccounts() {
   const accounts = state.accounts || [], twitch = state.twitch_accounts || [];
   $("accounts-empty").classList.toggle("hidden", accounts.length + twitch.length > 0);
-  $("accounts").replaceChildren(...accounts.map((a) => h("tr", {},
-    h("td", {}, h("b", {}, a.name || a.id),
-      a.kick_username && a.kick_username !== a.name ? h("div", { class: "meta" }, `@${a.kick_username}`) : null),
-    h("td", {}, h("span", { class: "rarity platform-kick" }, "Kick")),
-    h("td", {}, a.login_status === "expired"
-      ? h("span", { class: "badge expired" }, "Login expired · sign in again")
-      : h("span", { class: `badge ${a.login_status === "ok" ? "active" : ""}` },
-        a.login_status === "ok" ? "Signed in · checked with Kick" : a.cookies_valid ? "Signed in" : "Sign in again")),
-    h("td", { style: "text-align:right" },
-      h("button", { class: "link", onclick: () => startLogin(a.id) }, "Sign in again"),
-      h("button", { class: "link", onclick: () => { const name = prompt(`Name shown here${a.kick_username ? ` (the Kick account stays @${a.kick_username})` : ""}`, a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
-      h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove"))),
-  ), ...twitch.map(twitchRow));
+  $("accounts").replaceChildren(...accounts.map((a) => {
+    const items = (state.items || []).filter((i) => i.account === a.name && !String(i.id || "").startsWith("farm:"));
+    const watching = items.filter((i) => i.status === "Watching").map((i) => i.creator).filter(Boolean);
+    return accountRow({
+      name: a.name || a.id, handle: a.kick_username || "", site: "kick",
+      badge: a.login_status === "expired" ? "Sign in again" : a.login_status === "ok" || a.cookies_valid ? "Signed in · checked with Kick" : "Sign in again",
+      badgeClass: a.login_status === "expired" ? "expired" : a.login_status === "ok" ? "active" : "",
+      detail: [`${items.length} drop${items.length === 1 ? "" : "s"} in the queue`, watching.length ? `watching ${watching.join(", ")}` : ""].filter(Boolean).join(" · "),
+      signIn: () => startLogin(a.id),
+      rename: () => { const name = prompt(`Name shown here${a.kick_username ? ` (the Kick account stays @${a.kick_username})` : ""}`, a.name); if (name) command("rename_account", { account_id: a.id, name }); },
+      remove: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); },
+    });
+  }), ...twitch.map(twitchRow));
 }
 
 let info = { vnc: true, vnc_url: "", vnc_token: "" };
@@ -1121,6 +1175,10 @@ function twitchModeNote() {
     all: "A channel you follow comes first, otherwise the top stream with drops, for every Twitch campaign.",
   }[$("twitch-drops-mode").value] || "";
 }
+$("notify-batch").onchange = async () => {
+  const result = await command("update_settings", { notify_batch_seconds: Number($("notify-batch").value) });
+  if (result.ok) toast("Saved", "Notifications");
+};
 $("twitch-drops-mode").onchange = async () => {
   twitchModeNote();
   const result = await command("update_settings", { twitch_drops_mode: $("twitch-drops-mode").value });
@@ -1129,6 +1187,7 @@ $("twitch-drops-mode").onchange = async () => {
 
 document.querySelectorAll("[data-setting]").forEach((input) => { input.checked = !!settings[input.dataset.setting]; });
   if (document.activeElement !== $("twitch-drops-mode")) $("twitch-drops-mode").value = settings.twitch_drops_mode || "auto";
+  if (document.activeElement !== $("notify-batch")) $("notify-batch").value = String(settings.notify_batch_seconds ?? 60);
   twitchModeNote();
   const set = [settings.discord_set && "Discord", settings.pushover_set && "Pushover"].filter(Boolean);
   // Saved keys show as their first three characters, e.g. "uQi***".

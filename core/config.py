@@ -18,6 +18,13 @@ def _flag(value):
     return bool(value)
 
 
+def _seconds(value):
+    try:
+        return max(0, min(900, int(value)))
+    except (TypeError, ValueError):
+        return 60
+
+
 def _as_is(value):
     return value
 
@@ -85,6 +92,9 @@ SETTINGS = {
     "auto_start": (False, _as_is),
     "parallel_accounts": (True, _flag),  # one stream per account at the same time
     "notifications": (True, _flag),
+    "notify_kick": (True, _flag),  # notifications about Kick
+    "notify_twitch": (True, _flag),  # notifications about Twitch
+    "notify_batch_seconds": (60, _seconds),  # Discord/Pushover: combine messages this long
     "discord_webhook": ("", _text),
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on

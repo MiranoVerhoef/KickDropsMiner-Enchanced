@@ -358,3 +358,6 @@ tr.clickable:hover { background: var(--surface-2); }
 .qbody > .qmeta { margin-left: 52px; }
 .sub-head { margin: 16px 0 4px; }
 #twitch-drops-mode { width: 100%; }
+.status-gap { margin-left: 14px; }
+#logs.one-site .log-site { display: none; }
+.status { max-width: 760px; }

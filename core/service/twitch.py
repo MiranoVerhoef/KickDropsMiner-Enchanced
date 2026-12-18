@@ -90,7 +90,8 @@ class TwitchMixin:
             else:
                 state = status.get("state", "starting")
             rows.append({
-                "id": f"twitch:{login}", "login": login, "name": account.get("name") or login, "platform": "twitch",
+                "id": f"twitch:{login}", "login": login, "name": account.get("label") or account.get("name") or login,
+                "platform": "twitch",
                 "state": state, "error": status.get("error", ""), "channels": status.get("channels", 0),
                 "online": status.get("online", 0), "watching": status.get("watching", []),
             })
@@ -154,6 +155,20 @@ class TwitchMixin:
         self._twitch_sync_miners()
         self._emit_state()
 
+    def twitch_rename_account(self, payload):
+        """The name shown here; the Twitch account itself stays as it is."""
+        login = str((payload or {}).get("login") or "").lower()
+        name = str((payload or {}).get("name") or "").strip()[:60]
+        with self._lock:
+            for account in self._twitch_accounts():
+                if account.get("login") == login:
+                    account["label"] = name
+                    self.config.save()
+                    break
+            else:
+                return {"ok": False, "error": "Missing account"}
+        return {"ok": True, **self.state()}
+
     def twitch_remove_account(self, payload):
         login = str((payload or {}).get("login") or "").lower()
         if not login:
@@ -206,8 +221,8 @@ class TwitchMixin:
                 on_status=self._emit_state,
                 on_drops=self._twitch_drops_changed,
                 on_claimed=self._twitch_drops_claimed,
-                on_watch=lambda channel, text: self._notify("Started watching", f"Watching {channel} on Twitch for {text}",
-                                                            event="watch_started"),
+                on_watch=lambda channel, text: self._notify("Started watching", f"Watching {channel} for {text}",
+                                                            event="watch_started", platform="twitch"),
             )
             self._twitch_miners[login] = miner
             miner.start()
@@ -258,7 +273,8 @@ class TwitchMixin:
         if added and not quiet:
             for entry in entries:
                 try:
-                    self._notify("Drop claimed", f"{entry['reward']} ({entry.get('game') or 'Twitch'})", "drop_claimed")
+                    self._notify("Drop claimed", f"{entry['reward']} ({entry.get('game') or 'Twitch'})", "drop_claimed",
+                                 platform="twitch")
                 except Exception:
                     pass
 

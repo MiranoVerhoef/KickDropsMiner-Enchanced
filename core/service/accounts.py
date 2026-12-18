@@ -211,7 +211,7 @@ class AccountsMixin:
             changed = True
             if status == "expired" and before != "expired":
                 self._log(f"Kick no longer accepts the login of {name}; sign in again on the Accounts page", "Accounts", name)
-                self._notify("Kick login needed", f"Sign in again for {name}.", event="login_needed")
+                self._notify("Login needed", f"Sign in again for {name}.", event="login_needed")
             elif status == "ok" and before == "expired":
                 self._log(f"Login of {name} works again", "Accounts", name)
         if changed:
@@ -234,7 +234,7 @@ class AccountsMixin:
         if now - self._last_login_notice.get(account_id, -10_000) < 3600:
             return
         self._last_login_notice[account_id] = now
-        self._notify("Kick login needed", f"Sign in again for {self._account_name(account_id)} on the Accounts page.", event="login_needed")
+        self._notify("Login needed", f"Sign in again for {self._account_name(account_id)} on the Accounts page.", event="login_needed")
 
     def _detect_logged_in_kick_name(self, driver):
         endpoints = (

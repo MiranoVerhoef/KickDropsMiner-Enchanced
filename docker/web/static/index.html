@@ -415,6 +415,16 @@
         <div class="card wide" data-panel="notifications">
           <h3>What goes where</h3>
           <label class="switch"><input type="checkbox" data-setting="notifications"><span>Notifications on</span></label>
+          <label class="switch"><input type="checkbox" data-setting="notify_kick"><span>About Kick</span></label>
+          <label class="switch"><input type="checkbox" data-setting="notify_twitch"><span>About Twitch</span></label>
+          <label class="field">Discord and Pushover
+            <select id="notify-batch">
+              <option value="0">Send each one at once</option>
+              <option value="60">Combine what comes within 1 minute</option>
+              <option value="300">Combine what comes within 5 minutes</option>
+              <option value="900">Combine what comes within 15 minutes</option>
+            </select>
+          </label>
           <table class="notify-table" id="notify-table"></table>
           <p class="muted small">In app is this page's pop-up; Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
         </div>

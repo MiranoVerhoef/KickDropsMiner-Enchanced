@@ -134,6 +134,7 @@ class WinUIBackend(
             "twitch_drops": self.twitch_drops,
             "twitch_login_cancel": self.twitch_login_cancel,
             "twitch_remove_account": self.twitch_remove_account,
+            "twitch_rename_account": self.twitch_rename_account,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)
@@ -185,6 +186,9 @@ class WinUIBackend(
                     "auto_start": self.config.auto_start,
                     "parallel_accounts": self.config.parallel_accounts,
                     "notifications": self.config.notifications,
+                    "notify_kick": bool(getattr(self.config, "notify_kick", True)),
+                    "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
+                    "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
                     # Keys are never sent back to the screen; only whether they are set.
                     "discord_set": bool(getattr(self.config, "discord_webhook", "")),
                     "profile_account": getattr(self.config, "profile_account", ""),
@@ -213,7 +217,7 @@ class WinUIBackend(
     def update_settings(self, payload):
         with self._lock:
             for key in ("light_mode", "mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
+                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
@@ -254,6 +258,11 @@ class WinUIBackend(
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
+            if "notify_batch_seconds" in payload:
+                try:
+                    self.config.notify_batch_seconds = max(0, min(900, int(payload["notify_batch_seconds"])))
+                except (TypeError, ValueError):
+                    pass
             if isinstance(payload.get("notify_events"), dict):
                 table = notify.routes(self.config)
                 for event, row in payload["notify_events"].items():
