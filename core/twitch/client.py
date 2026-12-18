@@ -336,33 +336,63 @@ class TwitchClient:
 
     # ---- drops -------------------------------------------------------------------------------
 
+    # The drops calls send their query text: Twitch changed the saved (persisted) versions, which
+    # stopped returning the campaign list. These field names are checked against Twitch's schema.
+    _CAMPAIGN_FIELDS = ("id name status startAt endAt imageURL accountLinkURL self{isAccountConnected} "
+                        "game{id displayName slug boxArtURL}")
+    _DASHBOARD = "query{currentUser{id dropCampaigns{" + _CAMPAIGN_FIELDS + "}}}"
+    _DETAILS = ("query($user:ID!,$id:ID!){user(id:$user){dropCampaign(id:$id){" + _CAMPAIGN_FIELDS +
+                " allow{isEnabled channels{id name displayName}} timeBasedDrops{id name requiredMinutesWatched"
+                " requiredSubs startAt endAt benefitEdges{benefit{id name imageAssetURL}}}}}}")
+    _INVENTORY = ("query{currentUser{inventory{dropCampaignsInProgress{id timeBasedDrops{id "
+                  "self{currentMinutesWatched dropInstanceID isClaimed}}} "
+                  "gameEventDrops{id name imageURL lastAwardedAt game{name}}}}}")
+    _CLAIM = "mutation($input:ClaimDropRewardsInput!){claimDropRewards(input:$input){status}}"
+
+    def query_many(self, text, variable_sets):
+        """One query text with several variable sets in one request: their "data" (None where one failed)."""
+        if not variable_sets:
+            return []
+        answer = self._post_gql([{"query": text, "variables": v} for v in variable_sets])
+        if not isinstance(answer, list):
+            answer = [answer]
+        results = []
+        for item in answer:
+            try:
+                results.append(self._data("query", item))
+            except TwitchError:
+                results.append(None)
+        return results + [None] * (len(variable_sets) - len(results))
+
     def drop_campaigns(self):
-        """Active campaigns with their drops: [parse_campaign dicts]."""
-        data = self.gql("ViewerDropsDashboard", {"fetchRewardCampaigns": False})
+        """Running and upcoming campaigns with their drops: [parse_campaign dicts]."""
+        data = self.query(self._DASHBOARD)
         if not isinstance(dig(data, "currentUser", "dropCampaigns"), list):
             # Twitch left the list out: say why instead of showing "no campaigns"
-            reason = "; ".join(data.get("__errors") or []) or f"no campaign list in the answer ({', '.join(sorted(data)) or 'empty'})"
+            reason = "; ".join(data.get("__errors") or []) or (
+                "not signed in for this" if dig(data, "currentUser") is None
+                else f"no campaign list in the answer ({', '.join(sorted(data.get('currentUser') or {})) or 'empty'})")
             raise TwitchError(f"Twitch didn't give the drops list: {reason}")
-        # Running and upcoming ones, like Twitch's own drops page; upcoming drops can't be earned yet.
         every = dig(data, "currentUser", "dropCampaigns")
         self.last_dashboard = {}
         for c in every:
             status = str(c.get("status") or "?").upper()
             self.last_dashboard[status] = self.last_dashboard.get(status, 0) + 1
+        # Running and upcoming ones, like Twitch's own drops page; upcoming drops can't be earned yet.
         listed = [c for c in every if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
         campaigns = []
         for start in range(0, len(listed), 20):
             chunk = listed[start:start + 20]
-            calls = [("DropCampaignDetails", {"dropID": str(c["id"]), "channelLogin": str(self.user_id)}) for c in chunk]
-            for short, data in zip(chunk, self.gql_many(calls)):
-                raw = dig(data, "user", "dropCampaign") or dig(data, "user", "campaign")
+            answers = self.query_many(self._DETAILS, [{"user": str(self.user_id), "id": str(c["id"])} for c in chunk])
+            for short, data in zip(chunk, answers):
+                raw = dig(data, "user", "dropCampaign")
                 # When the details don't come, still show the campaign with what the list says.
                 campaigns.append(parse_campaign(raw if raw and raw.get("id") else short))
         return campaigns
 
     def drop_inventory(self):
         """({drop id: {current, claimed, instance_id}}, [claimed drop {id, name, image, game, at}])."""
-        data = self.gql("Inventory", {"fetchRewardCampaigns": False})
+        data = self.query(self._INVENTORY)
         inventory = dig(data, "currentUser", "inventory") or {}
         progress = {}
         for campaign in inventory.get("dropCampaignsInProgress") or []:
@@ -379,8 +409,10 @@ class TwitchClient:
 
     def claim_drop(self, instance_id):
         """True when the reward is (or already was) claimed."""
-        data = self.gql("DropsPage_ClaimDropRewards", {"input": {"dropInstanceID": instance_id}})
+        data = self.query(self._CLAIM, {"input": {"dropInstanceID": instance_id}})
         status = str(dig(data, "claimDropRewards", "status") or "").upper()
+        if not status and data.get("__errors"):
+            raise TwitchError("; ".join(data["__errors"]))
         return status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED")
 
     def drop_streams(self, game_name, limit=30):

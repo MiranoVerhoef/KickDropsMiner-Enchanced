@@ -22,11 +22,6 @@ def shape(value, depth=0):
     return type(value).__name__
 
 
-def raw(client, name, variables):
-    """Twitch's whole answer for one operation, errors included."""
-    return client._post_gql(client._gql_body(name, variables))
-
-
 def main():
     from core.service.twitch import TWITCH_ACCOUNTS_DIR
     files = sorted(f for f in os.listdir(TWITCH_ACCOUNTS_DIR) if f.endswith(".json")) if os.path.isdir(TWITCH_ACCOUNTS_DIR) else []
@@ -40,36 +35,24 @@ def main():
     client = tw.TwitchClient(saved["access_token"], saved["device_id"], saved["user_id"], saved["login"])
     print(f"Account: {saved['login']} (id {saved['user_id']})")
 
-    for name, variables in (("ViewerDropsDashboard", {"fetchRewardCampaigns": False}),
-                            ("Inventory", {"fetchRewardCampaigns": False})):
+    for name, text, variables in (("drops list", client._DASHBOARD, None), ("inventory", client._INVENTORY, None)):
         print(f"\n== {name}")
         try:
-            answer = raw(client, name, variables)
+            answer = client._post_gql({"query": text, "variables": variables or {}})
         except Exception as exc:
             print(f"failed: {exc}")
             continue
-        if isinstance(answer, dict):
-            for error in answer.get("errors") or []:
-                print(f"error: {error.get('message')} {json.dumps(error.get('path') or '')}")
-            print(json.dumps(shape(answer.get("data")), indent=1)[:3000])
-            if name == "ViewerDropsDashboard":
-                campaigns = tw.dig(answer.get("data") or {}, "currentUser", "dropCampaigns") or []
-                counts = {}
-                for c in campaigns:
-                    counts[c.get("status")] = counts.get(c.get("status"), 0) + 1
-                print(f"campaigns by status: {counts}")
-                for c in campaigns[:8]:
-                    print(f"  - {c.get('status')}: {c.get('name')} ({tw.dig(c, 'game', 'displayName')})")
-                first = next((c for c in campaigns if str(c.get("status")).upper() == "ACTIVE"), None)
-                if first:
-                    print(f"\n== DropCampaignDetails for {first.get('name')}")
-                    detail = raw(client, "DropCampaignDetails", {"dropID": first["id"], "channelLogin": str(client.user_id)})
-                    if isinstance(detail, dict):
-                        for error in detail.get("errors") or []:
-                            print(f"error: {error.get('message')}")
-                        print(json.dumps(shape(detail.get("data")), indent=1)[:3000])
-        else:
-            print(f"unexpected answer: {type(answer).__name__}")
+        for error in answer.get("errors") or []:
+            print(f"error: {error.get('message')} {json.dumps(error.get('path') or '')}")
+        print(json.dumps(shape(answer.get("data")), indent=1)[:3000])
+        if name == "drops list":
+            campaigns = tw.dig(answer.get("data") or {}, "currentUser", "dropCampaigns") or []
+            counts = {}
+            for c in campaigns:
+                counts[c.get("status")] = counts.get(c.get("status"), 0) + 1
+            print(f"campaigns by status: {counts}")
+            for c in campaigns[:8]:
+                print(f"  - {c.get('status')}: {c.get('name')} ({tw.dig(c, 'game', 'displayName')})")
 
     print("\n== Through the app")
     try:

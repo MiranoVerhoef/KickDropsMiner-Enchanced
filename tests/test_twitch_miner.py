@@ -423,6 +423,13 @@ class AddedDropTests(unittest.TestCase):
 
 
 class CampaignListTests(unittest.TestCase):
+    def test_a_missing_list_says_why(self):
+        from core.twitch import client as tw
+        client = tw.TwitchClient.__new__(tw.TwitchClient)
+        client.query = lambda text, variables=None: {"currentUser": {"id": "1"}}
+        with self.assertRaisesRegex(tw.TwitchError, "no campaign list"):
+            client.drop_campaigns()
+
     def test_upcoming_campaigns_show_and_failed_details_fall_back_to_the_list(self):
         from core.twitch import client as tw
         dash = [{"id": "a", "name": "Running", "status": "ACTIVE", "game": {"displayName": "Rust"}},
@@ -431,8 +438,8 @@ class CampaignListTests(unittest.TestCase):
                 {"id": "x", "name": "Gone", "status": "EXPIRED"}]
         client = tw.TwitchClient.__new__(tw.TwitchClient)
         client.user_id = "1"
-        client.gql = lambda name, variables: {"currentUser": {"dropCampaigns": dash}}
-        client.gql_many = lambda calls: [{"user": {"dropCampaign": dict(dash[0], timeBasedDrops=[])}}, None]
+        client.query = lambda text, variables=None: {"currentUser": {"dropCampaigns": dash}}
+        client.query_many = lambda text, sets: [{"user": {"dropCampaign": dict(dash[0], timeBasedDrops=[])}}, None]
         found = client.drop_campaigns()
         self.assertEqual([("a", "Running"), ("u", "Soon")], [(c["id"], c["name"]) for c in found])
         self.assertEqual("Deadlock", found[1]["game"])
