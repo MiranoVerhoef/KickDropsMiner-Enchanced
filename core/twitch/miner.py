@@ -195,7 +195,8 @@ class Channel:
 class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
-    def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None):
+    def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
+                 on_watch=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
@@ -204,6 +205,7 @@ class TwitchMiner:
         self.on_status = on_status or (lambda: None)
         self.on_drops = on_drops or (lambda snapshot: None)  # campaigns and progress, for the pages
         self.on_claimed = on_claimed or (lambda entries, quiet: None)  # drop history entries
+        self.on_watch = on_watch or (lambda channel, text: None)  # started watching a channel for a drop
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
         self._extra = {}  # channel id -> Channel watched for drops but not followed
@@ -976,6 +978,11 @@ class TwitchMiner:
                 self._log(f"📦 [{self.login}] Watching {channel.name}{f' ({why})' if why else ''} for "
                           f"{campaign['game']}: {drop[0]['name'] if drop else campaign['name']}.", channel)
                 self._drop_watch = {"channel": channel.id, "since": time.monotonic(), "progress_at": time.monotonic()}
+                if not old or old[0].id != channel.id:  # a new channel, not just the next campaign on it
+                    try:
+                        self.on_watch(channel.name, f"{campaign['game']}: {drop[0]['name'] if drop else campaign['name']}")
+                    except Exception as exc:
+                        self._log(f"[{self.login}] Couldn't send the watching notification: {exc}")
         self._report_drops()
 
     def _check_drop_stuck(self):

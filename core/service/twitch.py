@@ -206,6 +206,8 @@ class TwitchMixin:
                 on_status=self._emit_state,
                 on_drops=self._twitch_drops_changed,
                 on_claimed=self._twitch_drops_claimed,
+                on_watch=lambda channel, text: self._notify("Started watching", f"Watching {channel} on Twitch for {text}",
+                                                            event="watch_started"),
             )
             self._twitch_miners[login] = miner
             miner.start()

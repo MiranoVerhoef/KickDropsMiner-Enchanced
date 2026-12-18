@@ -457,6 +457,19 @@ class DropTargetTimingTests(unittest.TestCase):
         self.assertEqual(0, miner._target_at)
 
 
+class WatchNotifyTests(unittest.TestCase):
+    def test_a_new_drop_channel_sends_one_started_watching(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        miner, _ = DropTests.miner(DropTests(), DropClient([rust]), {})
+        sent = []
+        miner.on_watch = lambda channel, text: sent.append((channel, text))
+        a, b = m.Channel("1", "oilrats", "Oilrats"), m.Channel("2", "b0aty", "B0aty")
+        miner._set_drop_target(a, rust)
+        miner._set_drop_target(a, rust)
+        miner._set_drop_target(b, rust)
+        self.assertEqual([("Oilrats", "Rust: Hoodie"), ("B0aty", "Rust: Hoodie")], sent)
+
+
 class DropOrderTests(unittest.TestCase):
     def campaigns(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
