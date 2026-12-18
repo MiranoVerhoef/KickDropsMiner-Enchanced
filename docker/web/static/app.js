@@ -4,6 +4,7 @@
 const $ = (id) => document.getElementById(id);
 let state = { items: [], accounts: [], settings: {}, reward_cases: [] };
 let rewardHistory = [];
+let dropHistory = [];
 let campaigns = [];
 let login = null;
 const logs = [];
@@ -70,7 +71,7 @@ function showPage(page) {
   page = document.getElementById(`page-${name}`) ? name : "main";
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
-  if (page === "rewards") loadHistory();
+  if (page === "rewards") { loadHistory(); loadDrops(); }
   if (page === "drops") openDrops();
   if (page === "settings") showSettingsTab(tab || settingsTab);
   const hash = page === "settings" ? `#settings/${settingsTab}` : `#${page}`;
@@ -430,7 +431,80 @@ async function loadHistory() {
   const result = await command("reward_history");
   if (result.history) { rewardHistory = result.history; renderHistory(); }
 }
-$("rewards-refresh").onclick = () => { loadHistory(); command("state"); };
+$("rewards-refresh").onclick = () => { loadHistory(); loadDrops(); command("state"); };
+
+// Rewards has two tabs: Drops (claimed drops, the default) and Reward cases.
+function showRewardsTab(tab) {
+  document.querySelectorAll("#rewards-tabs [data-rtab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.rtab === tab);
+    b.setAttribute("aria-selected", b.dataset.rtab === tab ? "true" : "false");
+  });
+  document.querySelectorAll("[data-rpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.rpanel !== tab));
+  $("rewards-sub").textContent = tab === "drops" ? "Drops the miner claimed for you, newest first." : "What your reward cases gave, newest first.";
+}
+document.querySelectorAll("#rewards-tabs [data-rtab]").forEach((b) => b.addEventListener("click", () => showRewardsTab(b.dataset.rtab)));
+showRewardsTab("drops");
+
+async function loadDrops() {
+  const result = await command("drop_history");
+  if (result.history) { dropHistory = result.history; renderDrops(); }
+}
+["df-platform", "df-game", "df-account"].forEach((id) => $(id).addEventListener("change", renderDropRows));
+$("df-search").addEventListener("input", renderDropRows);
+
+// Fills a filter with "All …" plus every value in the history, keeping the current choice.
+function fillFilter(id, all, values) {
+  const current = $(id).value;
+  const options = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $(id).replaceChildren(h("option", { value: "" }, all), ...options.map((v) => h("option", { value: v }, v)));
+  $(id).value = options.includes(current) ? current : "";
+}
+
+function renderDrops() {
+  const weekAgo = Date.now() - 7 * 864e5;
+  $("st-drops").textContent = dropHistory.length;
+  $("st-week").textContent = dropHistory.filter((d) => d.claimed_at && new Date(d.claimed_at).getTime() >= weekAgo).length;
+  $("st-games").textContent = new Set(dropHistory.map((d) => d.game).filter(Boolean)).size;
+  $("st-accounts").textContent = new Set(dropHistory.map((d) => d.account).filter(Boolean)).size;
+  fillFilter("df-game", "All games", dropHistory.map((d) => d.game));
+  fillFilter("df-account", "All accounts", dropHistory.map((d) => d.account));
+  renderDropRows();
+}
+
+function dropTime(value) {
+  if (!value) return "Earlier";
+  const when = new Date(value);
+  if (isNaN(when)) return "";
+  const time = when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 864e5);
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  return `${when.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
+function renderDropRows() {
+  const platform = $("df-platform").value, game = $("df-game").value, account = $("df-account").value;
+  const search = $("df-search").value.trim().toLowerCase();
+  const shown = dropHistory.filter((d) => (!platform || (d.platform || "kick") === platform) && (!game || d.game === game)
+    && (!account || d.account === account)
+    && (!search || [d.reward, d.campaign, d.game, d.account].join(" ").toLowerCase().includes(search)));
+  $("drops-empty").textContent = dropHistory.length
+    ? "No drops match. Try another platform, game or account, or clear the search."
+    : "No drops claimed yet. Drops are claimed automatically when they finish and show up here, together with the ones your accounts already had.";
+  $("drops-empty").classList.toggle("hidden", shown.length > 0);
+  $("drop-history").replaceChildren(...shown.map((d) => {
+    const image = imageUrl(d.image || d.game_image);
+    const platformName = d.platform === "twitch" ? "Twitch" : "Kick";
+    return h("tr", {},
+      h("td", { style: "width:52px" }, image ? h("img", { class: "thumb drop-thumb", src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "thumb drop-thumb" })),
+      h("td", {}, h("b", {}, d.reward || ""), h("div", { class: "url" }, d.campaign || ""),
+        h("div", { class: "url drop-more" }, [d.game, d.account].filter(Boolean).join(" · "))),
+      h("td", { class: "wide-only" }, d.game || ""),
+      h("td", { class: "wide-only" }, d.account || ""),
+      h("td", { class: "muted", title: d.claimed_at ? new Date(d.claimed_at).toLocaleString() : "Claimed before StreamDrop Miner kept this list" }, dropTime(d.claimed_at)),
+      h("td", {}, h("span", { class: `rarity platform-${d.platform === "twitch" ? "twitch" : "kick"}` }, platformName)));
+  }));
+}
 
 $("accounts-check").onclick = async () => {
   $("accounts-check").disabled = true;
@@ -693,6 +767,7 @@ function connect() {
       case "log_history": showLogHistory(event.logs || []); break;
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
+      case "drop_history": dropHistory = event.history || []; renderDrops(); break;
       case "drops_campaign":
         // The shown list stays until the new one is complete (refreshDrops replaces it).
         $("drops-status").textContent = `Loading Kick drops… ${event.loaded} of ${event.total}`;

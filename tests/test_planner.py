@@ -119,7 +119,7 @@ class FinishEstimateTests(unittest.TestCase):
         return backend
 
     def test_drop_behind_a_long_one_cannot_finish_but_could_when_moved_up(self):
-        now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         backend = self.backend([
             drop("gta", minutes=15000, watched_seconds=0),
             drop("rust", minutes=360, campaign_ends_at=iso(now + timedelta(hours=10))),
@@ -130,12 +130,12 @@ class FinishEstimateTests(unittest.TestCase):
         self.assertIn("move it up", estimates["rust"]["note"])
 
     def test_drop_that_fits_gets_a_finish_time(self):
-        now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         backend = self.backend([drop("rust", minutes=60, campaign_ends_at=iso(now + timedelta(hours=10)))])
         self.assertFalse(backend._finish_estimates(now)["rust"]["wont_finish"])
 
     def test_not_enough_time_even_alone(self):
-        now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         backend = self.backend([drop("rust", minutes=600, campaign_ends_at=iso(now + timedelta(hours=2)))])
         estimate = backend._finish_estimates(now)["rust"]
         self.assertTrue(estimate["wont_finish"])

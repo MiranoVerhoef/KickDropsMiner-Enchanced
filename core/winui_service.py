@@ -15,11 +15,12 @@ from core.service.campaigns import CampaignsMixin
 from core.service.notifications import NotificationsMixin
 from core.service.planner import PlannerMixin
 from core.service.transfer import TransferMixin
+from core.service.drop_history import DropHistoryMixin
 
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -65,6 +66,7 @@ class WinUIBackend(
         self._farm_avoid = {}  # account id -> {url: monotonic until}
         self._live_flags = {}  # row id -> last live state reported by its watcher
         self._reward_history = self._load_reward_history()  # opened reward cases, newest first
+        self._load_drop_history()  # claimed drops, newest first
         try:
             cleanup_temp_profiles()
         except Exception:
@@ -110,6 +112,7 @@ class WinUIBackend(
             "sync_progress": self.sync_progress,
             "check_accounts": self.check_accounts,
             "reward_history": self.reward_history,
+            "drop_history": self.drop_history,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)

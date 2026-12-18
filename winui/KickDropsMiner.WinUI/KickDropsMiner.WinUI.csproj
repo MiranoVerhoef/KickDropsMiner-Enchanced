@@ -16,9 +16,9 @@
     <EnableWinAppRunSupport>false</EnableWinAppRunSupport>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>2.9.1</Version>
-    <AssemblyVersion>2.9.1.0</AssemblyVersion>
-    <FileVersion>2.9.1.0</FileVersion>
+    <Version>2.9.2</Version>
+    <AssemblyVersion>2.9.2.0</AssemblyVersion>
+    <FileVersion>2.9.2.0</FileVersion>
     <Product>StreamDrop Miner</Product>
     <AssemblyTitle>StreamDrop Miner</AssemblyTitle>
     <Company>BlameTheDNS</Company>

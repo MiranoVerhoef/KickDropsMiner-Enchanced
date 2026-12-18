@@ -85,6 +85,57 @@ public sealed class AppState : INotifyPropertyChanged
         HasRewards = RewardHistory.Count > 0;
     }
 
+    /// <summary>Claimed drops, newest first (Rewards, Drops tab).</summary>
+    public ObservableCollection<DropEntry> DropHistory { get; } = [];
+    private string _dropsClaimed = "0";
+    private string _dropsThisWeek = "0";
+    private string _dropGames = "0";
+    private string _dropAccounts = "0";
+    public string DropsClaimed { get => _dropsClaimed; private set => SetField(ref _dropsClaimed, value); }
+    public string DropsThisWeek { get => _dropsThisWeek; private set => SetField(ref _dropsThisWeek, value); }
+    public string DropGames { get => _dropGames; private set => SetField(ref _dropGames, value); }
+    public string DropAccounts { get => _dropAccounts; private set => SetField(ref _dropAccounts, value); }
+
+    public async Task LoadDropHistoryAsync()
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("drop_history");
+        if (result.HasValue && result.Value.TryGetProperty("history", out var history))
+        {
+            ApplyDropHistory(history);
+        }
+    }
+
+    private void ApplyDropHistory(JsonElement history)
+    {
+        if (history.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+        DropHistory.Clear();
+        foreach (var entry in history.EnumerateArray())
+        {
+            DateTimeOffset? claimedAt = DateTimeOffset.TryParse(ReadString(entry, "claimed_at"), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
+            DropHistory.Add(new DropEntry
+            {
+                Reward = ReadString(entry, "reward"),
+                Campaign = ReadString(entry, "campaign"),
+                Game = ReadString(entry, "game"),
+                Account = ReadString(entry, "account"),
+                Platform = string.IsNullOrEmpty(ReadString(entry, "platform")) ? "kick" : ReadString(entry, "platform"),
+                Image = ReadString(entry, "image"),
+                GameImage = ReadString(entry, "game_image"),
+                ClaimedAt = claimedAt,
+            });
+        }
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var weekAgo = DateTimeOffset.Now.AddDays(-7);
+        DropsClaimed = DropHistory.Count.ToString(culture);
+        DropsThisWeek = DropHistory.Count(d => d.ClaimedAt is { } at && at >= weekAgo).ToString(culture);
+        DropGames = DropHistory.Select(d => d.Game).Where(g => g.Length > 0).Distinct().Count().ToString(culture);
+        DropAccounts = DropHistory.Select(d => d.Account).Where(a => a.Length > 0).Distinct().Count().ToString(culture);
+    }
+
     private bool _queueRunning;
     private bool _mute = true;
     private bool _lightMode = true;
@@ -243,6 +294,10 @@ public sealed class AppState : INotifyPropertyChanged
                 else if (typeValue == "reward_history" && eventElement.TryGetProperty("history", out var history))
                 {
                     ApplyRewardHistory(history);
+                }
+                else if (typeValue == "drop_history" && eventElement.TryGetProperty("history", out var drops))
+                {
+                    ApplyDropHistory(drops);
                 }
                 else if (typeValue == "notify")
                 {
