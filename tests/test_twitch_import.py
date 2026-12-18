@@ -86,6 +86,15 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(["miranov"], list(found["logs"]))
         self.assertIn("TwitchChannelPointsMiner(", found["run_py"])
 
+    def test_big_debug_log_is_streamed_and_filtered(self):
+        noise = "".join(f"18/12/26 11:00:00 - DEBUG - [post_gql_request]: Data: {os.urandom(240).hex()}\n" for _ in range(140_000))
+        big = noise + LOG  # ~70 MB, over the per-file limit for other files
+        found = importer.read_zip(io.BytesIO(make_zip({"logs/miranov.log": big})))
+        text = "".join(found["logs"]["miranov"])
+        self.assertLess(len(text), 10_000)
+        subs, _ = importer.parse_logs("miranov", found["logs"]["miranov"])
+        self.assertTrue(subs)
+
     def test_not_a_zip_or_empty(self):
         with self.assertRaises(importer.ImportError_):
             importer.read_zip(io.BytesIO(b"nope"))

@@ -34,6 +34,7 @@ GIFT_SUB = re.compile(
     r"(?: for (?P<channel>[^,]+))?, ends at (?P<ends>[^()]+?)\s*\(in")
 DROP_CLAIM = re.compile(r"Claim Drop\((?P<body>.*)\)\s*$")
 DROP_CLAIM_LESS = re.compile(r"(?:\]:\s*\S*\s*|^\S+ \S+ - (?:\S+\s+)?)Claim (?P<name>.+?) \((?P<benefit>.+?)\) \d+/\d+")
+LOG_MARKERS = (b"Gift Sub from", b"Claim ")  # the only log lines parse_logs reads
 DROP_FIELDS = re.compile(r"(\w+)=(.*?)(?=, \w+=|$)")
 
 SETTING_KEYS = {
@@ -99,7 +100,16 @@ def read_zip(path_or_file):
                 kind = "run_py"
             if not kind:
                 continue
-            if info.file_size > MAX_FILE_BYTES or info.file_size > max(info.compress_size, 1) * MAX_RATIO:
+            if info.file_size > max(info.compress_size, 1) * MAX_RATIO:
+                continue
+            if kind == "logs":
+                # logs can be gigabytes (debug logging): stream them and keep only the lines we parse
+                account = posixpath.basename(rel).split(".log", 1)[0].lower()
+                with archive.open(info) as raw_log:
+                    lines = [line.decode("utf-8", errors="replace") for line in raw_log if any(m in line for m in LOG_MARKERS)]
+                found["logs"].setdefault(account, []).append("".join(lines))
+                continue
+            if info.file_size > MAX_FILE_BYTES:
                 continue
             total += info.file_size
             if total > MAX_TOTAL_BYTES:
@@ -117,9 +127,6 @@ def read_zip(path_or_file):
                     continue
                 if isinstance(data, dict):
                     found["analytics"][(account.lower(), channel)] = data
-            elif kind == "logs":
-                account = posixpath.basename(rel).split(".log", 1)[0].lower()
-                found["logs"].setdefault(account, []).append(text)
             else:
                 found["run_py"] = text
     if not found["analytics"] and not found["logs"] and not found["run_py"]:
