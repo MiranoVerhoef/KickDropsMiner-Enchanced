@@ -40,6 +40,8 @@ from core.api import (
     resolve_category_id,
     readable_prize,
     normalize_channel_url,
+    kick_api_request,
+    DROPS_PROGRESS_URL,
 )
 from utils.helpers import (
     DATA_DIR,

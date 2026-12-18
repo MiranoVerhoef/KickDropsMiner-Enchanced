@@ -431,8 +431,11 @@ def claimable_rewards(progress):
     return ready
 
 
-def _claim_through_api(account_id=None):
-    """Claim earned drops with the call Kick's own page makes. (claimed, failed); claimed None when progress is unknown."""
+def _claim_through_api(account_id=None, got=None):
+    """Claim earned drops with the call Kick's own page makes. (claimed, failed); claimed None when progress is unknown.
+
+    got: a list that receives (campaign, reward) for every reward claimed.
+    """
     status, payload = kick_api_request(DROPS_PROGRESS_URL, account_id=account_id, auth=True)
     progress = _data_list(status, payload)
     if progress is None:
@@ -447,6 +450,8 @@ def _claim_through_api(account_id=None):
                                          body={"reward_id": reward["id"], "campaign_id": campaign["id"]})
             if 200 <= answer < 300:
                 claimed += 1
+                if got is not None:
+                    got.append((campaign, reward))
                 print(f"Claimed '{label}' from {campaign.get('name') or 'a drop'}", flush=True)
             else:
                 failed += 1
@@ -496,19 +501,22 @@ def _click_claims_on_inventory(page):
 
 
 def claim_available_drops(driver=None, account_id=None, headless=False):
-    """{"claimed": n, "driver": None}: claim every earned drop (API first, then the inventory page)."""
-    claimed = 0
+    """{"claimed": n, "rewards": [(campaign, reward)], "driver": None}: claim every earned drop.
+
+    API first, then the inventory page; "rewards" only lists the ones claimed through the API.
+    """
+    claimed, got = 0, []
     if driver is None:
-        done, failed = _claim_through_api(account_id)
+        done, failed = _claim_through_api(account_id, got)
         if done is not None and not failed:
-            return {"claimed": done, "driver": None}
+            return {"claimed": done, "rewards": got, "driver": None}
         claimed = done or 0
     try:
         with _kick_page(account_id, driver, headless, 500, 500) as page:
             claimed += _click_claims_on_inventory(page)
     except Exception as error:
         print(f"Error claiming drops: {error}", flush=True)
-    return {"claimed": claimed, "driver": None}
+    return {"claimed": claimed, "rewards": got, "driver": None}
 
 
 # ---- the account -----------------------------------------------------------------------------------------

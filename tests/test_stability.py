@@ -58,6 +58,9 @@ def make_backend(items):
     backend._live_flags = {}
     backend._reward_history = []
     backend._save_reward_history = lambda: None
+    backend._drop_history = []
+    backend._drop_history_filled = set()
+    backend._save_drop_history = lambda: None
     backend.notifications = []
     backend._start_wait_timer = None
     backend._shutting_down = False

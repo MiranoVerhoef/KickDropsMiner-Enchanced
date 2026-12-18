@@ -57,7 +57,7 @@ ALLOWED_COMMANDS = {
     "add_campaigns", "check_accounts", "move_item", "test_notification", "view_session", "remove", "delete_finished", "start_queue", "stop_queue", "skip_creator",
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
-    "update_settings", "sync_progress", "reward_history",
+    "update_settings", "sync_progress", "reward_history", "drop_history",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.

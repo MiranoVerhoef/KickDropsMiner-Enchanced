@@ -2,6 +2,7 @@
   --bg: #f3f3f3; --surface: #ffffff; --surface-2: #f9f9f9; --border: #e3e3e3;
   --text: #1b1b1b; --muted: #616161; --accent: #2b5a74; --accent-text: #fff;
   --drop: #0f7b0f; --case: #534ab7; --danger: #b3261e; --track: #d6d6d6;
+  --kick: #2e7d0a; --twitch: #6b3fb8;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -9,6 +10,7 @@
     --bg: #202020; --surface: #2b2b2b; --surface-2: #323232; --border: #3a3a3a;
     --text: #f1f1f1; --muted: #a8a8a8; --accent: #a6d0e6; --accent-text: #10202a;
     --drop: #6ccb5f; --case: #afa9ec; --danger: #f2b8b5; --track: #4a4a4a;
+    --kick: #53fc18; --twitch: #c9a6ff;
   }
 }
 * { box-sizing: border-box; }
@@ -107,6 +109,13 @@ details.group > summary .small { font-weight: 400; }
 .stat b { font-size: 20px; font-weight: 600; }
 .thumb { width: 40px; height: 52px; border-radius: 6px; object-fit: contain; background: var(--surface-2); display: block; }
 .rarity { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.filters select { min-width: 150px; }
+.filters input { flex: 1; min-width: 160px; }
+.drop-thumb { width: 44px; height: 44px; object-fit: cover; }
+.platform-kick { color: var(--kick); border-color: var(--kick); }
+.platform-twitch { color: var(--twitch); border-color: var(--twitch); }
+.drop-more { display: none; }
 
 .logs { font: 12px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; max-height: calc(100vh - 170px); overflow: auto; white-space: pre-wrap; }
 .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
@@ -255,3 +264,9 @@ td.order { width: 1%; white-space: nowrap; }
 @media (max-width: 760px) { .nav-item .full { display: none; } .nav-item .short { display: inline; } }
 .badge.upcoming { border-color: var(--accent); color: var(--accent); }
 .note.upcoming { color: var(--accent); }
+/* phones: game and account move under the reward on the Drops tab */
+@media (max-width: 760px) {
+  #page-rewards .wide-only { display: none; }
+  #page-rewards .drop-more { display: block; }
+  #page-rewards td, #page-rewards th { padding: 10px 8px; }
+}

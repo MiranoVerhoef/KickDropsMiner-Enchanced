@@ -27,10 +27,8 @@
         </Style>
     </Page.Resources>
 
-    <Grid Padding="28,24,28,24" RowSpacing="18">
+    <Grid Padding="28,24,28,24" RowSpacing="14">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -43,7 +41,6 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock FontSize="32" FontWeight="SemiBold" Text="Rewards" />
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="What your reward cases gave, newest first." />
             </StackPanel>
             <Button
                 Grid.Column="1"
@@ -53,150 +50,330 @@
                 Content="Refresh" />
         </Grid>
 
-        <Grid Grid.Row="2" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Border Style="{StaticResource StatCard}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource StatLabel}" Text="Cases opened" />
-                    <TextBlock Style="{StaticResource StatValue}" Text="{Binding CasesOpened}" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Style="{StaticResource StatCard}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource StatLabel}" Text="New items" />
-                    <TextBlock Style="{StaticResource StatValue}" Text="{Binding NewItems}" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="2" Style="{StaticResource StatCard}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource StatLabel}" Text="Duplicates" />
-                    <TextBlock Style="{StaticResource StatValue}" Text="{Binding Duplicates}" />
-                </StackPanel>
-            </Border>
-            <Border Grid.Column="3" Style="{StaticResource StatCard}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource StatLabel}" Text="Best" />
-                    <TextBlock Style="{StaticResource StatValue}" Text="{Binding BestRarity}" />
-                </StackPanel>
-            </Border>
-        </Grid>
+        <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
+            <SelectorBarItem Text="Drops" Tag="drops" IsSelected="True" />
+            <SelectorBarItem Text="Reward cases" Tag="cases" />
+        </SelectorBar>
 
-        <StackPanel Grid.Row="3" Spacing="8" Visibility="{x:Bind State.HasRewardCases, Mode=OneWay}">
-            <TextBlock FontWeight="SemiBold" Text="In progress" />
-            <ItemsRepeater ItemsSource="{x:Bind State.RewardCases, Mode=OneWay}">
-                <ItemsRepeater.Layout>
-                    <UniformGridLayout
-                        ItemsStretch="Fill"
-                        MinColumnSpacing="12"
-                        MinItemWidth="260"
-                        MinRowSpacing="12" />
-                </ItemsRepeater.Layout>
-                <ItemsRepeater.ItemTemplate>
-                    <DataTemplate>
-                        <Border Style="{StaticResource StatCard}">
-                            <StackPanel Spacing="4">
-                                <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Style="{StaticResource StatLabel}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
-                                <ProgressBar
-                                    Margin="0,4,0,0"
-                                    Foreground="{Binding Accent}"
-                                    Maximum="100"
-                                    Value="{Binding ProgressPercent}" />
-                                <TextBlock Style="{StaticResource StatLabel}" Text="{Binding MinutesText}" />
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsRepeater.ItemTemplate>
-            </ItemsRepeater>
-            <TextBlock Margin="0,6,0,0" FontWeight="SemiBold" Text="Opened" />
-        </StackPanel>
+        <Grid Grid.Row="2">
+            <Grid x:Name="DropsPanel" RowSpacing="14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-        <Border
-            Grid.Row="4"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="8">
-            <Grid>
-                <ListView
-                    x:Name="RewardList"
-                    Padding="0,4"
-                    IsItemClickEnabled="False"
-                    ItemsSource="{Binding RewardHistory}"
-                    SelectionMode="None">
-                    <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Padding="4,6" ColumnSpacing="14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="44" />
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="110" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="120" />
-                                </Grid.ColumnDefinitions>
-                                <Border
-                                    Width="44"
-                                    Height="56"
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    CornerRadius="6">
-                                    <Grid>
-                                        <Image Source="{Binding ImageSource}" Stretch="Uniform" Visibility="{Binding ImageVisibility}" />
-                                        <FontIcon
-                                            FontSize="18"
-                                            Foreground="{Binding RarityBrush}"
-                                            Glyph="{Binding PlaceholderGlyph}"
-                                            Visibility="{Binding PlaceholderVisibility}" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource StatCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Drops claimed" />
+                            <TextBlock Style="{StaticResource StatValue}" Text="{x:Bind State.DropsClaimed, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource StatCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="This week" />
+                            <TextBlock Style="{StaticResource StatValue}" Text="{x:Bind State.DropsThisWeek, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource StatCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Games" />
+                            <TextBlock Style="{StaticResource StatValue}" Text="{x:Bind State.DropGames, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="3" Style="{StaticResource StatCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource StatLabel}" Text="Accounts" />
+                            <TextBlock Style="{StaticResource StatValue}" Text="{x:Bind State.DropAccounts, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Row="1" ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="PlatformFilter" MinWidth="150" SelectionChanged="Filter_Changed" />
+                    <ComboBox x:Name="GameFilter" Grid.Column="1" MinWidth="170" SelectionChanged="Filter_Changed" />
+                    <ComboBox x:Name="AccountFilter" Grid.Column="2" MinWidth="160" SelectionChanged="Filter_Changed" />
+                    <TextBox x:Name="DropSearch" Grid.Column="3" PlaceholderText="Search drops" TextChanged="Search_Changed" />
+                </Grid>
+
+                <Border
+                    Grid.Row="2"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid
+                            Padding="16,10"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="0,0,0,1"
+                            ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="44" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="Reward" />
+                            <TextBlock Grid.Column="2" FontWeight="SemiBold" Text="Game" />
+                            <TextBlock Grid.Column="3" FontWeight="SemiBold" Text="Account" />
+                            <TextBlock Grid.Column="4" FontWeight="SemiBold" Text="Claimed" />
+                            <TextBlock Grid.Column="5" FontWeight="SemiBold" Text="Platform" />
+                        </Grid>
+                        <ListView
+                            x:Name="DropList"
+                            Grid.Row="1"
+                            Padding="0,4"
+                            IsItemClickEnabled="False"
+                            SelectionMode="None">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:DropEntry">
+                                    <Grid Padding="4,6" ColumnSpacing="14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="44" />
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="1.4*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="140" />
+                                            <ColumnDefinition Width="80" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Width="44"
+                                            Height="44"
+                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                            CornerRadius="6">
+                                            <Grid>
+                                                <Image Source="{x:Bind ImageSource}" Stretch="UniformToFill" Visibility="{x:Bind ImageVisibility}" />
+                                                <FontIcon
+                                                    FontSize="18"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Glyph="&#xE7B8;"
+                                                    Visibility="{x:Bind PlaceholderVisibility}" />
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Reward}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="{x:Bind Campaign}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{x:Bind Game}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{x:Bind Account}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            Grid.Column="4"
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind TimeText}"
+                                            ToolTipService.ToolTip="{x:Bind TimeTooltip}" />
+                                        <Border
+                                            Grid.Column="5"
+                                            Padding="8,2"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            BorderBrush="{x:Bind PlatformBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind PlatformBrush}" Text="{x:Bind PlatformText}" />
+                                        </Border>
                                     </Grid>
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        FontSize="12"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="{Binding Subtitle}"
-                                        TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Border
-                                    Grid.Column="2"
-                                    Padding="8,2"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    BorderBrush="{Binding RarityBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="10">
-                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{Binding RarityBrush}" Text="{Binding RarityText}" />
-                                </Border>
-                                <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Account}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock
-                                    Grid.Column="4"
-                                    VerticalAlignment="Center"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="{Binding TimeText}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-                <StackPanel
-                    MaxWidth="420"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Spacing="6"
-                    Visibility="{x:Bind State.NoRewards, Mode=OneWay}">
-                    <FontIcon FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE7B8;" />
-                    <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="No reward cases opened yet" />
-                    <TextBlock
-                        HorizontalAlignment="Center"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Cases are claimed automatically once they are ready. What they gave shows up here."
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <StackPanel
+                            x:Name="DropsEmpty"
+                            Grid.Row="1"
+                            MaxWidth="440"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="6">
+                            <FontIcon FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE7B8;" />
+                            <TextBlock x:Name="DropsEmptyTitle" HorizontalAlignment="Center" FontWeight="SemiBold" Text="No drops claimed yet" />
+                            <TextBlock
+                                x:Name="DropsEmptyText"
+                                HorizontalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Drops are claimed automatically when they finish and show up here, together with the ones your accounts already had."
+                                TextAlignment="Center"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
-        </Border>
+
+            <Grid x:Name="CasesPanel" RowSpacing="18" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource StatLabel}" Text="Cases opened" />
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding CasesOpened}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource StatLabel}" Text="New items" />
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding NewItems}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource StatLabel}" Text="Duplicates" />
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding Duplicates}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource StatCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource StatLabel}" Text="Best" />
+                        <TextBlock Style="{StaticResource StatValue}" Text="{Binding BestRarity}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <StackPanel Grid.Row="1" Spacing="8" Visibility="{x:Bind State.HasRewardCases, Mode=OneWay}">
+                <TextBlock FontWeight="SemiBold" Text="In progress" />
+                <ItemsRepeater ItemsSource="{x:Bind State.RewardCases, Mode=OneWay}">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout
+                            ItemsStretch="Fill"
+                            MinColumnSpacing="12"
+                            MinItemWidth="260"
+                            MinRowSpacing="12" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource StatCard}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Style="{StaticResource StatLabel}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" />
+                                    <ProgressBar
+                                        Margin="0,4,0,0"
+                                        Foreground="{Binding Accent}"
+                                        Maximum="100"
+                                        Value="{Binding ProgressPercent}" />
+                                    <TextBlock Style="{StaticResource StatLabel}" Text="{Binding MinutesText}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+                <TextBlock Margin="0,6,0,0" FontWeight="SemiBold" Text="Opened" />
+            </StackPanel>
+
+            <Border
+                Grid.Row="2"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Grid>
+                    <ListView
+                        x:Name="RewardList"
+                        Padding="0,4"
+                        IsItemClickEnabled="False"
+                        ItemsSource="{Binding RewardHistory}"
+                        SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Padding="4,6" ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="44" />
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="120" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border
+                                        Width="44"
+                                        Height="56"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="6">
+                                        <Grid>
+                                            <Image Source="{Binding ImageSource}" Stretch="Uniform" Visibility="{Binding ImageVisibility}" />
+                                            <FontIcon
+                                                FontSize="18"
+                                                Foreground="{Binding RarityBrush}"
+                                                Glyph="{Binding PlaceholderGlyph}"
+                                                Visibility="{Binding PlaceholderVisibility}" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Subtitle}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Border
+                                        Grid.Column="2"
+                                        Padding="8,2"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        BorderBrush="{Binding RarityBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10">
+                                        <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{Binding RarityBrush}" Text="{Binding RarityText}" />
+                                    </Border>
+                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Account}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Grid.Column="4"
+                                        VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding TimeText}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel
+                        MaxWidth="420"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="6"
+                        Visibility="{x:Bind State.NoRewards, Mode=OneWay}">
+                        <FontIcon FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="&#xE7B8;" />
+                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="No reward cases opened yet" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Cases are claimed automatically once they are ready. What they gave shows up here."
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            </Grid>
+        </Grid>
     </Grid>
 </Page>

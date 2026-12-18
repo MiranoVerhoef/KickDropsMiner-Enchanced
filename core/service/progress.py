@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core.service.drop_history import claimed_rewards
 
 
 class ProgressMixin:
@@ -20,6 +21,7 @@ class ProgressMixin:
         try:
             claim_result = claim_available_drops(account_id=account_id, headless=False)
             clicked_claims = int(claim_result.get("claimed", 0) or 0)
+            self._record_drops(account_id, claim_result.get("rewards") or [], by_miner=True)
             claim_driver = claim_result.get("driver")
             if claim_driver:
                 claim_driver.quit()
@@ -104,6 +106,7 @@ class ProgressMixin:
                     except Exception:
                         pass
                 clicked = int(result.get("claimed", 0) or 0)
+                self._record_drops(account_id, result.get("rewards") or [], by_miner=True)
                 with self._lock:
                     idx = self._find_campaign_index(campaign_id)
                     item = self.config.items[idx] if idx is not None else None
@@ -124,6 +127,7 @@ class ProgressMixin:
             self._sync_all_drop_progress(manual=False)
         except Exception as exc:
             debug_print(f"DEBUG: Startup progress sync failed: {exc}")
+        self._fill_drop_history()
 
     def _sync_all_drop_progress(self, manual=False, reason="startup"):
         with self._lock:
@@ -154,6 +158,7 @@ class ProgressMixin:
                 driver = result.get("driver")
                 progress_data = [p for p in result.get("progress", []) if isinstance(p, dict)]
                 progress_by_id = {p.get("id"): p for p in progress_data if p.get("id")}
+                self._record_drops(account_id, claimed_rewards(progress_data))
                 with self._lock:
                     for item in self.config.items:
                         if not item.get("is_global_drop") or item.get("claimed"):

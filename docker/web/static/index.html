@@ -73,9 +73,35 @@
     <!-- Rewards -->
     <section class="page hidden" id="page-rewards">
       <header class="page-head">
-        <div><h1>Rewards</h1><p class="muted">What your reward cases gave, newest first.</p></div>
+        <div><h1>Rewards</h1></div>
         <button id="rewards-refresh">Refresh</button>
       </header>
+      <div class="tabs" role="tablist" id="rewards-tabs">
+        <button role="tab" data-rtab="drops">Drops</button>
+        <button role="tab" data-rtab="cases">Reward cases</button>
+      </div>
+      <div data-rpanel="drops">
+        <div class="stats">
+          <div class="card stat"><span class="muted">Drops claimed</span><b id="st-drops">0</b></div>
+          <div class="card stat"><span class="muted">This week</span><b id="st-week">0</b></div>
+          <div class="card stat"><span class="muted">Games</span><b id="st-games">0</b></div>
+          <div class="card stat"><span class="muted">Accounts</span><b id="st-accounts">0</b></div>
+        </div>
+        <div class="filters">
+          <select id="df-platform"><option value="">All platforms</option><option value="kick">Kick</option><option value="twitch">Twitch</option></select>
+          <select id="df-game"></select>
+          <select id="df-account"></select>
+          <input type="search" id="df-search" placeholder="Search drops">
+        </div>
+        <div class="card table-card">
+          <table>
+            <thead><tr><th></th><th>Reward</th><th class="wide-only">Game</th><th class="wide-only">Account</th><th>Claimed</th><th>Platform</th></tr></thead>
+            <tbody id="drop-history"></tbody>
+          </table>
+          <p class="empty muted" id="drops-empty">No drops claimed yet. Drops are claimed automatically when they finish and show up here, together with the ones your accounts already had.</p>
+        </div>
+      </div>
+      <div data-rpanel="cases" class="hidden">
       <div class="stats">
         <div class="card stat"><span class="muted">Cases opened</span><b id="st-opened">0</b></div>
         <div class="card stat"><span class="muted">New items</span><b id="st-new">0</b></div>
@@ -88,6 +114,7 @@
       <div class="card table-card">
         <table><tbody id="history"></tbody></table>
         <p class="empty muted" id="history-empty">No reward cases opened yet. Cases are claimed automatically once they are ready.</p>
+      </div>
       </div>
     </section>
 
