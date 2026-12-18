@@ -329,3 +329,6 @@ tr.clickable:hover { background: var(--surface-2); }
 .device-code-row .device-code { margin: 0; }
 /* wide screens: the page scrolls inside main, so the sidebar (Settings, connection) stays in view */
 @media (min-width: 761px) { body { height: 100vh; } .nav { overflow-y: auto; } }
+
+/* a problem worth reading, above a list */
+.notice.warn { border: 1px solid var(--danger); color: var(--danger); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 13px; }

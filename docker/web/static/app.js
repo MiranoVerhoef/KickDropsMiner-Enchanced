@@ -451,7 +451,7 @@ async function loadTwitchDrops(refresh = false) {
     $("twitch-drops-refresh").disabled = true;
     clearTimeout(loadTwitchDrops.timer);
     loadTwitchDrops.timer = setTimeout(() => { twitchRefreshing = false; $("twitch-drops-refresh").disabled = false; renderTwitchCampaigns(); }, 45_000);
-  } else if (!refresh && twitchRefreshing && twitchDrops.some((a) => a.synced && Date.parse(a.synced) >= lastTwitchFetch - 1000)) {
+  } else if (!refresh && twitchRefreshing && twitchDrops.some((a) => a.error || (a.synced && Date.parse(a.synced) >= lastTwitchFetch - 1000))) {
     twitchRefreshing = false;
     $("twitch-drops-refresh").disabled = false;
     clearTimeout(loadTwitchDrops.timer);
@@ -594,12 +594,18 @@ function renderTwitchCampaigns() {
     nodes.push(details);
   }
   const count = groups[0][2].length + groups[1][2].length + groups[2][2].length;
+  const errors = shown.filter((a) => a.error).map((a) => (shown.length > 1 ? `${a.login}: ` : "") + a.error);
+  if (errors.length) {
+    twitchRefreshing = false;
+    $("twitch-drops-refresh").disabled = false;
+    nodes.unshift(h("p", { class: "notice warn" }, `Couldn't update the Twitch drops. ${errors.join(" · ")}`));
+  }
   const synced = shown.map((a) => Date.parse(a.synced)).filter((t) => t > 0).sort().pop();
   const when = synced ? new Date(synced).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
   twitchStatus(!signedIn ? "" : twitchRefreshing ? (count ? `${count} campaigns. Updating from Twitch…` : "Loading Twitch drops…")
     : count ? `${count} campaigns${when ? ` · checked ${when}` : ""}.` : "");
   $("twitch-campaigns").replaceChildren(...(nodes.length ? nodes
-    : [h("p", { class: "empty muted" }, !signedIn ? "" : twitchRefreshing || !synced ? "Loading Twitch drops…" : "No Twitch drop campaigns right now.")]));
+    : [h("p", { class: "empty muted" }, !signedIn ? "" : twitchRefreshing || (!synced && !errors.length) ? "Loading Twitch drops…" : errors.length ? "" : "No Twitch drop campaigns right now.")]));
 }
 
 // Main menu: the Twitch drops being farmed, as queue rows with a Twitch chip.

@@ -243,7 +243,11 @@ class TwitchClient:
         errors = item.get("errors") or []
         if errors and not item.get("data"):
             raise TwitchError(f"{name}: {errors[0].get('message', 'error')}")
-        return item.get("data") or {}
+        data = item.get("data") or {}
+        if errors and isinstance(data, dict):
+            # an answer with gaps: keep the reason, for callers that need the missing part
+            data["__errors"] = [str(e.get("message") or e) for e in errors if e][:3]
+        return data
 
     def _post_gql(self, body):
         status, raw = http("POST", GQL_URL, json.dumps(body, separators=(",", ":")).encode(), {
@@ -335,9 +339,17 @@ class TwitchClient:
     def drop_campaigns(self):
         """Active campaigns with their drops: [parse_campaign dicts]."""
         data = self.gql("ViewerDropsDashboard", {"fetchRewardCampaigns": False})
+        if not isinstance(dig(data, "currentUser", "dropCampaigns"), list):
+            # Twitch left the list out: say why instead of showing "no campaigns"
+            reason = "; ".join(data.get("__errors") or []) or f"no campaign list in the answer ({', '.join(sorted(data)) or 'empty'})"
+            raise TwitchError(f"Twitch didn't give the drops list: {reason}")
         # Running and upcoming ones, like Twitch's own drops page; upcoming drops can't be earned yet.
-        listed = [c for c in dig(data, "currentUser", "dropCampaigns") or []
-                  if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
+        every = dig(data, "currentUser", "dropCampaigns")
+        self.last_dashboard = {}
+        for c in every:
+            status = str(c.get("status") or "?").upper()
+            self.last_dashboard[status] = self.last_dashboard.get(status, 0) + 1
+        listed = [c for c in every if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
         campaigns = []
         for start in range(0, len(listed), 20):
             chunk = listed[start:start + 20]

@@ -227,9 +227,12 @@ class TwitchMixin:
 
     def _twitch_drops_changed(self, snapshot):
         cache = self._twitch_drop_cache()
-        if not snapshot.get("synced") and cache.get(snapshot["login"]):
-            return  # nothing checked on Twitch yet since the start: keep the saved list
-        checked = snapshot.get("synced") != (cache.get(snapshot["login"]) or {}).get("synced")
+        saved = cache.get(snapshot["login"]) or {}
+        if not snapshot.get("synced") and saved:
+            if not snapshot.get("error"):
+                return  # nothing checked on Twitch yet since the start: keep the saved list
+            snapshot = dict(saved, error=snapshot["error"])  # keep the list, show why it didn't update
+        checked = (snapshot.get("synced"), snapshot.get("error")) != (saved.get("synced"), saved.get("error"))
         cache[snapshot["login"]] = snapshot
         try:
             path = os.path.join(DATA_DIR, TWITCH_DROPS_CACHE)

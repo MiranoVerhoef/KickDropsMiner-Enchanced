@@ -192,6 +192,8 @@ class TwitchMiner:
         self._said = set()
         self._history_synced = False
         self._drops_synced = ""
+        self._drops_error = ""
+        self._drops_summary = ""
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self.channels = {}  # id -> Channel
@@ -377,7 +379,10 @@ class TwitchMiner:
                 self._load_channels()
             if self.state != "running":
                 return
-            self._sleep(15)
+            # wake within a second when a refresh asks for a check now
+            for _ in range(15):
+                if self._drops_at <= time.monotonic() or self._sleep(1):
+                    break
 
     def _refresh_live(self):
         """Backup for missed stream-up/stream-down messages."""
@@ -707,12 +712,27 @@ class TwitchMiner:
             return
         try:
             campaigns = self._call(self.client.drop_campaigns)
+        except tw.SignInNeeded:
+            raise
+        except Exception as exc:
+            self._drops_error = str(exc)
+            self._log(f"[{self.login}] Couldn't check Twitch drops: {exc}")
+            self._report_drops()
+            return
+        try:
             progress, claimed = self._call(self.client.drop_inventory)
         except tw.SignInNeeded:
             raise
         except Exception as exc:
-            self._log(f"[{self.login}] Couldn't check Twitch drops: {exc}")
-            return
+            # without progress the campaigns still show; claiming waits for the next check
+            progress, claimed = {}, []
+            self._log(f"[{self.login}] Couldn't read Twitch drop progress: {exc}")
+        self._drops_error = ""
+        counts = getattr(self.client, "last_dashboard", None)
+        summary = ", ".join(f"{n} {s.lower()}" for s, n in sorted((counts or {}).items()))
+        if summary and summary != self._drops_summary:
+            self._drops_summary = summary
+            self._log(f"📦 [{self.login}] Twitch lists drop campaigns: {summary}.")
         now = _now_iso()
         fresh = {}
         for c in campaigns:
@@ -928,7 +948,7 @@ class TwitchMiner:
                             "upcoming": bool(c["starts_at"]) and c["starts_at"][:19] > now})
         out.sort(key=lambda c: c["ends_at"] or "9999")
         return {"login": self.login, "campaigns": out, "target": target[0].name if target else "",
-                "synced": self._drops_synced}
+                "synced": self._drops_synced, "error": self._drops_error}
 
     def _report_drops(self):
         try:
