@@ -338,8 +338,9 @@ class PointsMixin:
         found.sort(key=lambda e: e["x"], reverse=True)
         won = sum(1 for e in found if e["kind"] == "win")
         lost = sum(1 for e in found if e["kind"] == "lose")
-        return {"ok": True, "predictions": found[:300], "won": won, "lost": lost,
-                "made": sum(1 for e in found if e["kind"] == "prediction")}
+        # a result counts as made too: history imported from the old miner can have the result alone
+        made = max(sum(1 for e in found if e["kind"] == "prediction"), won + lost)
+        return {"ok": True, "predictions": found[:300], "won": won, "lost": lost, "made": made}
 
     # ---- import --------------------------------------------------------------------------
 

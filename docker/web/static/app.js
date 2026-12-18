@@ -1063,15 +1063,25 @@ function renderHistory() {
   $("history-empty").classList.toggle("hidden", rewardHistory.length > 0);
   $("history").replaceChildren(...rewardHistory.map((e) => {
     const color = e.duplicate ? RARITY_COLOR.common : RARITY_COLOR[e.rarity] || RARITY_COLOR.common;
-    const title = e.duplicate ? (e.watch_minutes ? `Duplicate · +${e.watch_minutes} min watch time` : "Duplicate") : [e.item, e.type].filter(Boolean).join(" ");
+    const title = e.duplicate ? (e.watch_minutes ? `Duplicate · +${e.watch_minutes} min watch time` : "Duplicate") : [caseItemName(e.item), e.type].filter(Boolean).join(" ");
     const when = new Date(e.claimed_at);
+    // Kick gives some cases a date only (midnight UTC): no made-up time then
+    const dateOnly = !isNaN(when) && when.getUTCHours() === 0 && when.getUTCMinutes() === 0 && when.getUTCSeconds() === 0;
     return h("tr", {},
       h("td", { style: "width:56px" }, e.image ? h("img", { class: "thumb", src: e.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "thumb" })),
       h("td", {}, h("b", {}, title), h("div", { class: "url" }, e.case || "")),
       h("td", {}, h("span", { class: "rarity", style: `color:${color};border-color:${color}` }, e.duplicate ? "Duplicate" : cap(e.rarity || "item"))),
       h("td", {}, e.account || ""),
-      h("td", { class: "muted" }, isNaN(when) ? "" : when.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })));
+      h("td", { class: "muted" }, isNaN(when) ? "" : when.toLocaleString(undefined, dateOnly
+        ? { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }
+        : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })));
   }));
+}
+// Kick's internal names for some items ("placeholderxp") as people read them ("XP").
+function caseItemName(item) {
+  const m = /^placeholder[ _-]?([a-z0-9]+)$/i.exec(String(item || ""));
+  if (!m) return item;
+  return m[1].length <= 3 ? m[1].toUpperCase() : cap(m[1].toLowerCase());
 }
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -1481,7 +1491,10 @@ async function loadPoints() {
   $("pt-accounts").textContent = new Set(pointsChannels.map((c) => c.account).filter(Boolean)).size;
   lineChart($("pt-chart"), result.chart || []);
   fillFilter("pf-account", "All accounts", pointsChannels.map((c) => c.account));
+  const before = $("ph-channel").value;
   fillHistoryChannels();
+  // History opened before the channels were known (a link to #points/history): draw it now
+  if (pointsTab === "history" && $("ph-channel").value !== before) loadPointsHistory();
   renderPointRows();
 }
 
@@ -1794,9 +1807,33 @@ async function showWhatsNew(force = false) {
     markdownBlock(note.text))));
   $("whats-new").classList.remove("hidden");
   localStorage.setItem("kdm-whats-new", current);
+  // shown by itself after an update: closes after 20 seconds unless you start reading it
+  if (!force) whatsNewCountdown(20);
 }
-$("whats-new-close").addEventListener("click", () => $("whats-new").classList.add("hidden"));
-$("whats-new").addEventListener("click", (e) => { if (e.target.id === "whats-new") $("whats-new").classList.add("hidden"); });
+function whatsNewCountdown(seconds) {
+  clearInterval(whatsNewCountdown.timer);
+  const button = $("whats-new-close");
+  const tick = () => {
+    if (seconds <= 0) return closeWhatsNew();
+    button.textContent = `Got it (${seconds--})`;
+  };
+  tick();
+  whatsNewCountdown.timer = setInterval(tick, 1000);
+}
+function stopWhatsNewCountdown() {
+  clearInterval(whatsNewCountdown.timer);
+  $("whats-new-close").textContent = "Got it";
+}
+function closeWhatsNew() {
+  stopWhatsNewCountdown();
+  $("whats-new").classList.add("hidden");
+}
+$("whats-new-close").addEventListener("click", closeWhatsNew);
+$("whats-new").addEventListener("click", (e) => { if (e.target.id === "whats-new") closeWhatsNew(); });
+// reading (a click, scroll or key in the list) keeps it open
+for (const type of ["pointerdown", "wheel", "keydown", "touchstart"]) {
+  $("whats-new-body").addEventListener(type, stopWhatsNewCountdown, { passive: true });
+}
 $("nav-version").title = "What's new";
 $("nav-version").addEventListener("click", (e) => { e.stopPropagation(); showWhatsNew(true); });
 
