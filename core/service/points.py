@@ -202,6 +202,12 @@ class PointsMixin:
             if matches >= ALIAS_MIN_MATCHES and matches * 10 >= common * 7:
                 self._merge_points_account(other, login)
                 merged.append(other)
+            else:
+                said = self.__dict__.setdefault("_alias_said", set())
+                if (other, login) not in said:
+                    said.add((other, login))
+                    self._log(f"Twitch import: {other} kept apart from {login}, balances match on "
+                              f"{matches} of {common} shared channel(s).", "Points", "")
         if merged:
             self._log(f"Twitch import: history of {', '.join(merged)} belongs to {login}, merged into it.", "Points", "")
             try:

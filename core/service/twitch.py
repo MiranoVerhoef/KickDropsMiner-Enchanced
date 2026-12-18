@@ -56,6 +56,21 @@ class TwitchMixin:
     def _twitch_start_later(self):
         time.sleep(3)
         self._twitch_sync_miners()
+        threading.Thread(target=self._twitch_alias_loop, name="twitch-alias", daemon=True).start()
+
+    def _twitch_alias_loop(self):
+        """An imported account that is really a signed-in one gets merged into it (once its balances are in)."""
+        time.sleep(90)
+        while not getattr(self, "_shutting_down", False):
+            for account in list(self._twitch_accounts()):
+                login = str(account.get("login") or "")
+                if not login:
+                    continue
+                try:
+                    self._twitch_find_alias(login)
+                except Exception as exc:
+                    self._log(f"Twitch import: couldn't check imported history for {login}: {exc}", "Points", "")
+            time.sleep(30 * 60)
 
     # ---- accounts in the state -------------------------------------------------------------
 
@@ -189,14 +204,7 @@ class TwitchMixin:
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)
-        # once a few balances are in, check whether an imported account is really this one
-        due = self.__dict__.setdefault("_twitch_alias_due", {})
-        now = time.monotonic()
-        if account not in due:
-            due[account] = now + 60  # first balances arrive in a burst after sign-in
-        elif now >= due[account]:
-            due[account] = now + 1800
-            threading.Thread(target=self._twitch_find_alias, args=(account,), name="twitch-alias", daemon=True).start()
+
         now = time.monotonic()
         if now - self._twitch_points_emitted >= POINTS_EMIT_SECONDS:
             self._twitch_points_emitted = now

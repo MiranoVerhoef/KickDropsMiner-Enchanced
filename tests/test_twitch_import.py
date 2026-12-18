@@ -233,8 +233,11 @@ class AliasMergeTests(unittest.TestCase):
              mock.patch.object(pts, "IMPORT_STATE_FILE", os.path.join(tmp, "i.json")):
             svc = pts.PointsMixin()
             svc.config = type("C", (), {"twitch_accounts": [{"login": "a"}]})()
+            logged = []
+            svc._log = lambda *a: logged.append(a[0])
             for ch in ("x", "y", "z"):
                 svc._write_points("a", ch, [[1, 1000, "Watch"]], [])
                 svc._write_points("b", ch, [[1, 90_000, "Watch"]], [])
             self.assertEqual([], svc._twitch_find_alias("a"))
+            self.assertIn("balances match on 0 of 3", logged[0])
 
