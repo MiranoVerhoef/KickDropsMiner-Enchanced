@@ -320,3 +320,5 @@ tr.clickable:hover { background: var(--surface-2); }
 .device-code { font-size: 32px; font-weight: 600; letter-spacing: 0.2em; margin: 6px 0; user-select: all; }
 .device-code-row { display: flex; align-items: center; gap: 16px; margin: 6px 0; }
 .device-code-row .device-code { margin: 0; }
+/* wide screens: the page scrolls inside main, so the sidebar (Settings, connection) stays in view */
+@media (min-width: 761px) { body { height: 100vh; } .nav { overflow-y: auto; } }
