@@ -730,10 +730,25 @@ function addLog(log) {
   if (logs.length > 2000) logs.shift();
   const box = $("logs");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  box.append(h("div", {}, `[${log.time || ""}] ${log.message}`));
+  const line = h("div", { "data-platform": log.platform || "" }, `[${log.time || ""}] ${log.message}`);
+  line.hidden = !!logTab && log.platform !== logTab;
+  box.append(line);
   while (box.childNodes.length > 2000) box.firstChild.remove();
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
+// All, Kick or Twitch; general lines (settings, backups) show under All only.
+let logTab = "";
+function showLogTab(tab) {
+  logTab = tab;
+  document.querySelectorAll("#log-tabs [data-ltab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ltab === tab);
+    b.setAttribute("aria-selected", b.dataset.ltab === tab ? "true" : "false");
+  });
+  for (const line of $("logs").children) line.hidden = !!tab && line.dataset.platform !== tab;
+  $("logs").scrollTop = $("logs").scrollHeight;
+}
+document.querySelectorAll("#log-tabs [data-ltab]").forEach((b) => b.addEventListener("click", () => showLogTab(b.dataset.ltab)));
+showLogTab("");
 // On (re)connecting, the container sends its latest lines; lines cleared here stay hidden.
 let logsClearedAt = "";
 function showLogHistory(history) {

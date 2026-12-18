@@ -203,7 +203,7 @@ class AliasMergeTests(unittest.TestCase):
              mock.patch.object(pts, "IMPORT_STATE_FILE", os.path.join(tmp, "i.json")):
             svc = pts.PointsMixin()
             svc.config = type("C", (), {"twitch_accounts": [{"login": "dutchsnuggie"}]})()
-            svc._log = lambda *a: None
+            svc._log = lambda *a, **k: None
             svc.emit = lambda *a: None
             for ch, bal in (("shroud", 2_510_000), ("mikars", 1_350_000), ("b0aty", 1_310_000), ("eslcs", 4_440_000)):
                 svc._write_points("miranov", ch, [[1, bal - 100, "Watch"], [2, bal, "Watch"]], [[1, "win", "WIN"]])
@@ -234,7 +234,7 @@ class AliasMergeTests(unittest.TestCase):
             svc = pts.PointsMixin()
             svc.config = type("C", (), {"twitch_accounts": [{"login": "a"}]})()
             logged = []
-            svc._log = lambda *a: logged.append(a[0])
+            svc._log = lambda *a, **k: logged.append(a[0])
             for ch in ("x", "y", "z"):
                 svc._write_points("a", ch, [[1, 1000, "Watch"]], [])
                 svc._write_points("b", ch, [[1, 90_000, "Watch"]], [])

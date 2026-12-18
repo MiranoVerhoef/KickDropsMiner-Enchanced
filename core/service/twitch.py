@@ -69,7 +69,7 @@ class TwitchMixin:
                 try:
                     self._twitch_find_alias(login)
                 except Exception as exc:
-                    self._log(f"Twitch import: couldn't check imported history for {login}: {exc}", "Points", "")
+                    self._log(f"Twitch import: couldn't check imported history for {login}: {exc}", "Points", "", platform="twitch")
             time.sleep(30 * 60)
 
     # ---- accounts in the state -------------------------------------------------------------
@@ -108,7 +108,7 @@ class TwitchMixin:
         self._twitch_pending[login_id] = {"cancel": cancel}
         threading.Thread(target=self._twitch_wait_for_code, args=(login_id, device_id, code, cancel),
                          daemon=True).start()
-        self._log(f"Twitch sign-in: open {code['verification_uri']} and enter {code['user_code']}", "Accounts", "")
+        self._log(f"Twitch sign-in: open {code['verification_uri']} and enter {code['user_code']}", "Accounts", "", platform="twitch")
         return {"ok": True, "login_id": login_id, "user_code": code["user_code"],
                 "verification_uri": code["verification_uri"], "expires_in": int(code["expires_in"])}
 
@@ -146,7 +146,7 @@ class TwitchMixin:
             accounts.append({"login": login, "user_id": who["user_id"], "name": who["login"]})
             self.config.twitch_accounts = accounts
             self.config.save()
-        self._log(f"Signed in to Twitch as {login}", "Accounts", login)
+        self._log(f"Signed in to Twitch as {login}", "Accounts", login, platform="twitch")
         old = self._twitch_miners.pop(login, None)
         if old:
             old.stop()
@@ -164,7 +164,7 @@ class TwitchMixin:
             self.config.twitch_accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
             self.config.save()
         TokenStore(login).delete()
-        self._log(f"Removed Twitch account {login} (its points history stays)", "Accounts", login)
+        self._log(f"Removed Twitch account {login} (its points history stays)", "Accounts", login, platform="twitch")
         return {"ok": True, **self.state()}
 
     # ---- miners --------------------------------------------------------------------------
@@ -196,7 +196,7 @@ class TwitchMixin:
                 continue
             miner = TwitchMiner(
                 store, self._twitch_settings,
-                on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel),
+                on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel, platform="twitch"),
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),
                 on_status=self._emit_state,

@@ -238,9 +238,14 @@
     <!-- Logging -->
     <section class="page hidden" id="page-logs">
       <header class="page-head">
-        <div><h1>Logging</h1><p class="muted">Queue, creator switching and progress: the latest 500 lines.</p></div>
+        <div><h1>Logging</h1><p class="muted">Queue, creator switching, points and progress: the latest 500 lines.</p></div>
         <button id="logs-clear">Clear</button>
       </header>
+      <div class="tabs" role="tablist" id="log-tabs">
+        <button role="tab" data-ltab="">All</button>
+        <button role="tab" data-ltab="kick">Kick</button>
+        <button role="tab" data-ltab="twitch">Twitch</button>
+      </div>
       <div class="card logs" id="logs"></div>
     </section>
 

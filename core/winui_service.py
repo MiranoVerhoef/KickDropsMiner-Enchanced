@@ -311,12 +311,15 @@ class WinUIBackend(
         except Exception:
             pass
 
-    def _log(self, message, drop=None, creator=None):
+    def _log(self, message, drop=None, creator=None, platform=None):
+        if platform is None:  # Twitch lines say so; a line about a drop or creator is Kick; the rest is general
+            platform = "kick" if (drop or creator) else ""
         record = {
             "time": time.strftime("%H:%M:%S"),
             "message": message,
             "drop": drop or "",
             "creator": creator or "",
+            "platform": platform,
         }
         self.emit({"type": "log", "log": record})
 

@@ -207,9 +207,9 @@ class PointsMixin:
                 if (other, login) not in said:
                     said.add((other, login))
                     self._log(f"Twitch import: {other} kept apart from {login}, balances match on "
-                              f"{matches} of {common} shared channel(s).", "Points", "")
+                              f"{matches} of {common} shared channel(s).", "Points", "", platform="twitch")
         if merged:
-            self._log(f"Twitch import: history of {', '.join(merged)} belongs to {login}, merged into it.", "Points", "")
+            self._log(f"Twitch import: history of {', '.join(merged)} belongs to {login}, merged into it.", "Points", "", platform="twitch")
             try:
                 self.emit({"type": "points"})
                 self.emit({"type": "subscriptions"})
@@ -362,7 +362,7 @@ class PointsMixin:
     def _run_twitch_import(self, source):
         try:
             summary = self.import_twitch_zip(source)
-            self._log(summary["text"], "Points", "")
+            self._log(summary["text"], "Points", "", platform="twitch")
             self.emit({"type": "twitch_import", "ok": True, **summary})
         except importer.ImportError_ as exc:
             self.emit({"type": "twitch_import", "ok": False, "error": str(exc)})
