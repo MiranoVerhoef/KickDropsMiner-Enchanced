@@ -19,7 +19,7 @@
     <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0b0e0f"/><path d="M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z" fill="#ffb020" stroke="#ffb020" stroke-width="20" stroke-linejoin="round"/><path d="M228 258 L228 362 L318 310 Z" fill="#0b0e0f" stroke="#0b0e0f" stroke-width="18" stroke-linejoin="round"/></svg> StreamDrop Miner</div>
     <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
     <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
-    <button class="nav-item" data-page="points">Points</button>
+    <button class="nav-item" data-page="points"><span class="full">Twitch Points</span><span class="short">Points</span></button>
     <button class="nav-item" data-page="subs"><span class="full">Subscriptions</span><span class="short">Subs</span></button>
     <button class="nav-item" data-page="rewards">Rewards</button>
     <button class="nav-item" data-page="logs"><span class="full">Logging</span><span class="short">Log</span></button>
@@ -58,12 +58,19 @@
         <h3>Earning points now</h3>
         <div class="earn-strip" id="earning-cards"></div>
       </div>
-      <div class="card table-card">
-        <table class="queue-table">
-          <thead><tr><th title="The queue watches drops in this order; a drop higher up takes over when it can run">Order</th><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
-          <tbody id="queue"></tbody>
-        </table>
-        <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
+      <div class="queues" id="queues">
+        <div class="card queue-col">
+          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span>
+            <span class="muted small" title="The queue watches drops in this order; a drop higher up takes over when it can run">top to bottom</span></div>
+          <div id="queue"></div>
+          <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
+        </div>
+        <div class="card queue-col" id="twitch-col">
+          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span>
+            <span class="muted small" title="Twitch drops run next to Kick; the top one with a live channel is watched">top to bottom</span></div>
+          <div id="twitch-queue"></div>
+          <p class="empty muted hidden" id="twitch-queue-empty">No Twitch drops to farm right now. Add one on Browse drops.</p>
+        </div>
       </div>
     </section>
 
@@ -88,7 +95,7 @@
     <!-- Points (Twitch channel points) -->
     <section class="page hidden" id="page-points">
       <header class="page-head">
-        <div><h1>Points</h1></div>
+        <div><h1>Twitch Points</h1></div>
         <button id="points-refresh">Refresh</button>
       </header>
       <div class="tabs" role="tablist" id="points-tabs">
@@ -352,9 +359,17 @@
           <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_drops"><span>Farm Twitch drops on channels you follow, and on any channel for games on your auto-add list</span></label>
-          <label class="switch"><input type="checkbox" data-setting="twitch_drops_all"><span>Farm every new Twitch drop, also games you don't follow anyone for</span></label>
-          <p class="muted small">Predictions are on the Points page, under Predictions.</p>
+          <h3 class="sub-head">Drops</h3>
+          <label class="field">Which channels count
+            <select id="twitch-drops-mode">
+              <option value="off">Off</option>
+              <option value="followed">Only channels you follow</option>
+              <option value="auto">Followed, then top (your games)</option>
+              <option value="all">Followed, then top (all drops)</option>
+            </select>
+          </label>
+          <p class="muted small" id="twitch-drops-mode-note"></p>
+          <p class="muted small">Predictions are on the Twitch Points page, under Predictions.</p>
         </div>
         <div class="card" data-panel="queue">
           <h3>Queue</h3>

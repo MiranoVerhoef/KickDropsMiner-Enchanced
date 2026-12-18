@@ -49,7 +49,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock FontSize="32" FontWeight="SemiBold" Text="Points" />
+            <TextBlock FontSize="32" FontWeight="SemiBold" Text="Twitch Points" />
             <Button Grid.Column="1" MinWidth="100" VerticalAlignment="Top" Click="Refresh_Click" Content="Refresh" />
         </Grid>
 

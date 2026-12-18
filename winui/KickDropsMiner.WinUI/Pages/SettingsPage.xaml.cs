@@ -370,7 +370,7 @@ public sealed partial class SettingsPage : Page
     }
 
     private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch,
-        TwitchDropsSwitch, TwitchDropsAllSwitch];
+        TwitchDropsSwitch, TwitchDropsAllSwitch, TwitchFollowedOnlySwitch];
     private ToggleSwitch[] TwitchPointSwitches => [TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
     private bool _fillingTwitch;
 
@@ -397,6 +397,7 @@ public sealed partial class SettingsPage : Page
             toggle.IsEnabled = TwitchPointsSwitch.IsOn;
         }
         TwitchDropsAllSwitch.IsEnabled = TwitchDropsSwitch.IsOn;
+        TwitchFollowedOnlySwitch.IsEnabled = TwitchDropsSwitch.IsOn && !TwitchDropsAllSwitch.IsOn;
     }
 
     private async void TwitchSwitch_Toggled(object sender, RoutedEventArgs e)

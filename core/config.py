@@ -108,6 +108,8 @@ SETTINGS = {
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
+    "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
+    "twitch_drops_followed_only": (False, _flag),  # drops only on channels you follow (added ones excepted)
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()

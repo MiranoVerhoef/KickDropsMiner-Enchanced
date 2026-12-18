@@ -454,6 +454,25 @@ class DropTargetTimingTests(unittest.TestCase):
         self.assertEqual(0, miner._target_at)
 
 
+class DropOrderTests(unittest.TestCase):
+    def campaigns(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        apex = campaign("c2", "Apex", "511224", "2098-01-01T00:00:00Z", [("d2", "Charm", 60)])
+        return {"c1": rust, "c2": apex}
+
+    def test_your_order_comes_first(self):
+        found = m.wanted_campaigns(self.campaigns(), {"auto_add_games": ["Apex"], "twitch_drop_order": ["c1", "c2"]})
+        self.assertEqual(["c1", "c2"], [c["id"] for c, _ in found])
+
+    def test_followed_only_keeps_auto_games_on_followed_channels(self):
+        settings = {"auto_add_games": ["Apex"], "twitch_added_drops": ["c1"], "twitch_drops_followed_only": True}
+        found = dict((c["id"], anywhere) for c, anywhere in m.wanted_campaigns(self.campaigns(), settings))
+        self.assertEqual({"c1": True, "c2": False}, found)
+        self.assertEqual("followed", m.drops_mode(settings))
+        self.assertEqual("all", m.drops_mode({"twitch_drops_all": True}))
+        self.assertEqual("off", m.drops_mode({"twitch_drops": False, "twitch_drops_all": True}))
+
+
 class AddedDropTests(unittest.TestCase):
     def test_added_campaigns_go_first_and_may_use_any_channel(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

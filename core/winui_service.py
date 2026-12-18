@@ -21,7 +21,11 @@ from core.service.twitch import TwitchMixin
 from core.service.kick_subs import KickSubsMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
-                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all")
+                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
+from core.twitch.miner import drops_mode  # noqa: E402
+
+TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, True),
+                     "auto": (True, False, False), "all": (True, True, False)}  # drops, all, followed only
 
 
 class WinUIBackend(
@@ -201,6 +205,8 @@ class WinUIBackend(
                     **{key: bool(getattr(self.config, key, True)) for key in TWITCH_SWITCHES},
                     "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
                     "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
+                    "twitch_drop_order": list(getattr(self.config, "twitch_drop_order", []) or []),
+                    "twitch_drops_mode": drops_mode({k: getattr(self.config, k, False) for k in TWITCH_SWITCHES}),
                 },
             }
 
@@ -238,9 +244,13 @@ class WinUIBackend(
             for key in TWITCH_SWITCHES:
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
-            if isinstance(payload.get("twitch_added_drops"), list):
-                from core.config import _ids
-                self.config.twitch_added_drops = _ids(payload["twitch_added_drops"])
+            if payload.get("twitch_drops_mode") in TWITCH_DROP_MODES:
+                (self.config.twitch_drops, self.config.twitch_drops_all,
+                 self.config.twitch_drops_followed_only) = TWITCH_DROP_MODES[payload["twitch_drops_mode"]]
+            for key in ("twitch_added_drops", "twitch_drop_order"):
+                if isinstance(payload.get(key), list):
+                    from core.config import _ids
+                    setattr(self.config, key, _ids(payload[key]))
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
@@ -267,7 +277,8 @@ class WinUIBackend(
             self.config.save()
             if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
-            if {"twitch_drops", "twitch_drops_all", "twitch_added_drops", "auto_add_games"} & set(payload):
+            if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
+                "twitch_drop_order", "auto_add_games"} & set(payload):
                 for miner in list(getattr(self, "_twitch_miners", {}).values()):
                     miner.drops_changed()
             if "show_in_viewer" in payload:

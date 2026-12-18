@@ -332,3 +332,29 @@ tr.clickable:hover { background: var(--surface-2); }
 
 /* a problem worth reading, above a list */
 .notice.warn { border: 1px solid var(--danger); color: var(--danger); border-radius: 8px; padding: 10px 14px; margin: 0 0 14px; font-size: 13px; }
+
+/* Main menu: Kick and Twitch queues side by side, each with its own order */
+.queues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.queues.single { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1100px) { .queues { grid-template-columns: minmax(0, 1fr); } }
+.queue-col { padding: 0; overflow: hidden; }
+.queue-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.queue-head .muted { font-weight: 400; margin-left: auto; }
+.qrow { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto 24px; gap: 12px; align-items: start; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.qrow:last-child { border-bottom: 0; }
+.qrow .qstatus { padding-top: 2px; text-align: right; }
+.qrow .qstatus .badge { white-space: nowrap; }
+.qrow .order { padding-top: 6px; }
+.qrow.note-row { grid-template-columns: 72px minmax(0, 1fr); }
+.qmeta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.queue-col .reward-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.queue-col .empty { padding: 16px; margin: 0; }
+@media (max-width: 760px) {
+  .qrow { grid-template-columns: 56px minmax(0, 1fr) 20px; }
+  .qrow .qstatus { grid-column: 2; grid-row: 2; text-align: left; }
+  .queue-col .reward-tiles { margin-left: 0; }
+}
+.badge.auto { margin-left: 8px; font-size: 11px; font-weight: 500; color: var(--twitch); background: color-mix(in srgb, var(--twitch) 14%, transparent); vertical-align: 2px; }
+.qbody > .qmeta { margin-left: 52px; }
+.sub-head { margin: 16px 0 4px; }
+#twitch-drops-mode { width: 100%; }

@@ -48,23 +48,43 @@ def open_drops(campaign, now=None):
             and (d["starts_at"] or "")[:19] <= now and (not d["ends_at"] or d["ends_at"][:19] > now)]
 
 
+def drops_mode(settings):
+    """off, followed (only channels you follow), auto (also the top stream for added campaigns and games on
+    your auto-add list) or all (also the top stream for every campaign)."""
+    if not settings.get("twitch_drops", True):
+        return "off"
+    if settings.get("twitch_drops_all", False):
+        return "all"
+    return "followed" if settings.get("twitch_drops_followed_only", False) else "auto"
+
+
+def cares_about(campaign, settings):
+    """A campaign you asked for: added, in your priority order, or a game on your auto-add list."""
+    games = [str(g).lower() for g in settings.get("auto_add_games") or []]
+    picked = {str(i) for i in (settings.get("twitch_added_drops") or []) + (settings.get("twitch_drop_order") or [])}
+    return campaign["id"] in picked or (campaign.get("game") or "").lower() in games or drops_mode(settings) == "all"
+
+
 def wanted_campaigns(campaigns, settings, now=None):
-    """Campaigns to farm, most wanted first: games on the auto-add list in that order, then ending soonest.
+    """Campaigns to farm, most wanted first: your own order (the arrows on the Main menu), then campaigns you
+    added, then games on the auto-add list in that order, then ending soonest.
     Each comes with whether it may be watched on channels you don't follow."""
     games = [str(g).lower() for g in settings.get("auto_add_games") or []]
     added = [str(i) for i in settings.get("twitch_added_drops") or []]
-    everything = bool(settings.get("twitch_drops_all", False))
+    order = [str(i) for i in settings.get("twitch_drop_order") or []]
+    mode = drops_mode(settings)
+    big = 10 ** 6
     out = []
     for c in campaigns.values():
         if not c.get("connected") or not open_drops(c, now):
             continue
         game = (c.get("game") or "").lower()
-        # campaigns you added come first (in the order added), then games on the auto-add list
-        if c["id"] in added:
-            rank = added.index(c["id"]) - len(added)
-        else:
-            rank = games.index(game) if game in games else len(games)
-        out.append((rank, c.get("ends_at") or "9999", c["id"], c, rank < len(games) or everything))
+        key = (order.index(c["id"]) if c["id"] in order else big,
+               added.index(c["id"]) if c["id"] in added else big,
+               games.index(game) if game in games else big)
+        # an added campaign may always use any channel; games on the auto list too unless you chose followed only
+        anywhere = c["id"] in added or mode == "all" or (mode == "auto" and game in games)
+        out.append((key, c.get("ends_at") or "9999", c["id"], c, anywhere))
     out.sort(key=lambda item: item[:3])
     return [(c, anywhere) for *_, c, anywhere in out]
 
@@ -965,7 +985,9 @@ class TwitchMiner:
         settings = self.settings()
         with self._lock:
             target = self.drop_target
-            wanted = {c["id"]: anywhere for c, anywhere in wanted_campaigns(self.campaigns, settings)}
+            ranked = wanted_campaigns(self.campaigns, settings)
+            wanted = {c["id"]: anywhere for c, anywhere in ranked}
+            priority = {c["id"]: i + 1 for i, (c, _a) in enumerate(ranked)}
             out = []
             now = _now_iso()
             for c in self.campaigns.values():
@@ -975,6 +997,8 @@ class TwitchMiner:
                             "wanted": c["id"] in wanted and settings.get("twitch_drops", True),
                             "anywhere": bool(wanted.get(c["id"])),
                             "added": c["id"] in (settings.get("twitch_added_drops") or []),
+                            "priority": priority.get(c["id"], 0),
+                            "cares": cares_about(c, settings),
                             "upcoming": bool(c["starts_at"]) and c["starts_at"][:19] > now})
         out.sort(key=lambda c: c["ends_at"] or "9999")
         return {"login": self.login, "campaigns": out, "target": target[0].name if target else "",
