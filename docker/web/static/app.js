@@ -650,7 +650,25 @@ function twitchLoginDone(event) {
 }
 $("twitch-login-start").onclick = startTwitchLogin;
 $("twitch-login-cancel").onclick = () => { command("twitch_login_cancel", { login_id: twitchLoginId }); twitchLoginId = ""; $("twitch-login").classList.add("hidden"); };
-$("twitch-login-copy").onclick = () => navigator.clipboard?.writeText($("twitch-login-code").textContent);
+// navigator.clipboard only works on https or localhost; the Docker page is often plain http on the LAN
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* fall back below */ }
+  const area = h("textarea", { style: "position:fixed;opacity:0" }, text);
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  return ok;
+}
+for (const id of ["twitch-login-copy"]) {
+  $(id).onclick = async () => {
+    const ok = await copyText($("twitch-login-code").textContent);
+    const button = $(id), label = button.textContent;
+    button.textContent = ok ? "Copied" : "Select the code and copy it";
+    setTimeout(() => { button.textContent = label; }, 1800);
+  };
+}
 
 function renderAccounts() {
   const accounts = state.accounts || [], twitch = state.twitch_accounts || [];
