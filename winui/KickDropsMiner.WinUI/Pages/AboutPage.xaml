@@ -86,7 +86,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -103,106 +102,135 @@
                 <TextBlock x:Name="StatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Refresh to load active Kick drops." />
             </StackPanel>
             <ProgressRing x:Name="LoadProgress" Grid.Column="1" Width="28" Height="28" IsActive="False" Visibility="Collapsed" />
+            <Button x:Name="TwitchRefreshButton" Grid.Column="4" MinWidth="120" Click="TwitchRefresh_Click" Content="Refresh" Visibility="Collapsed" />
             <Button x:Name="AddSelectedButton" Grid.Column="2" MinWidth="120" Click="AddSelected_Click" Content="Add Selected" IsEnabled="False" />
             <Button x:Name="AddSeriesButton" Grid.Column="3" MinWidth="120" Click="AddSeries_Click" Content="Add Series" IsEnabled="False" />
-            <Button Grid.Column="4" MinWidth="120" Click="Refresh_Click" Content="Load Drops" Style="{StaticResource AccentButtonStyle}" />
+            <Button x:Name="LoadDropsButton" Grid.Column="4" MinWidth="120" Click="Refresh_Click" Content="Load Drops" Style="{StaticResource AccentButtonStyle}" />
         </Grid>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="16">
-            <ComboBox
-                x:Name="AccountPicker"
-                DisplayMemberPath="Name"
-                Header="Account"
-                MinWidth="240" />
-            <ComboBox
-                x:Name="SeriesPicker"
-                Header="Series / game"
-                MinWidth="240"
-                SelectionChanged="SeriesPicker_SelectionChanged"
-                PlaceholderText="Select a series" />
-        </StackPanel>
+        <SelectorBar x:Name="PlatformBar" Grid.Row="1" SelectionChanged="PlatformBar_SelectionChanged">
+            <SelectorBarItem Text="Kick" Tag="kick" IsSelected="True" />
+            <SelectorBarItem Text="Twitch" Tag="twitch" />
+        </SelectorBar>
 
-        <ProgressBar
-            x:Name="LoadBar"
-            Grid.Row="2"
-            Height="4"
-            IsIndeterminate="False"
-            Maximum="100"
-            Minimum="0"
-            Visibility="Collapsed" />
-
-        <Grid Grid.Row="3" RowSpacing="0">
+        <Grid x:Name="KickPanel" Grid.Row="2" RowSpacing="18">
             <Grid.RowDefinitions>
-                <RowDefinition Height="38" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Grid Padding="10,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.2*" />
-                    <ColumnDefinition Width="1.1*" />
-                    <ColumnDefinition Width="2.4*" />
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="96" />
-                </Grid.ColumnDefinitions>
-                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Game" />
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Creator" />
-                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Drop" />
-                <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Time" />
-                <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Action" />
-            </Grid>
-            <ScrollViewer
+            <StackPanel Orientation="Horizontal" Spacing="16">
+                <ComboBox
+                    x:Name="AccountPicker"
+                    DisplayMemberPath="Name"
+                    Header="Account"
+                    MinWidth="240" />
+                <ComboBox
+                    x:Name="SeriesPicker"
+                    Header="Series / game"
+                    MinWidth="240"
+                    SelectionChanged="SeriesPicker_SelectionChanged"
+                    PlaceholderText="Select a series" />
+            </StackPanel>
+
+            <ProgressBar
+                x:Name="LoadBar"
                 Grid.Row="1"
-                HorizontalContentAlignment="Stretch"
-                HorizontalScrollBarVisibility="Disabled"
-                VerticalScrollBarVisibility="Auto">
-                <StackPanel HorizontalAlignment="Stretch">
-                    <Expander
-                        x:Name="UpcomingExpander"
-                        Margin="0,0,0,8"
-                        Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Stretch"
-                        IsExpanded="False"
-                        Visibility="Collapsed">
-                        <Expander.Header>
-                            <StackPanel>
-                                <TextBlock x:Name="UpcomingHeaderText" FontWeight="SemiBold" Text="Upcoming drops (0)" />
-                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Add one now; the queue starts it when the drop begins." />
-                            </StackPanel>
-                        </Expander.Header>
-                        <ListView
-                            x:Name="UpcomingCampaignList"
+                Height="4"
+                IsIndeterminate="False"
+                Maximum="100"
+                Minimum="0"
+                Visibility="Collapsed" />
+
+            <Grid Grid.Row="2" RowSpacing="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="38" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid Padding="10,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.2*" />
+                        <ColumnDefinition Width="1.1*" />
+                        <ColumnDefinition Width="2.4*" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="96" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Game" />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Creator" />
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Text="Drop" />
+                    <TextBlock Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold" Text="Time" />
+                    <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Action" />
+                </Grid>
+                <ScrollViewer
+                    Grid.Row="1"
+                    HorizontalContentAlignment="Stretch"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+                    <StackPanel HorizontalAlignment="Stretch">
+                        <Expander
+                            x:Name="UpcomingExpander"
+                            Margin="0,0,0,8"
+                            Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
+                            HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Stretch"
-                            ItemTemplate="{StaticResource UpcomingTemplate}"
-                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                            SelectionMode="None" />
-                    </Expander>
-                    <ListView
-                        x:Name="CampaignList"
-                        HorizontalContentAlignment="Stretch"
-                        ItemTemplate="{StaticResource CampaignTemplate}"
-                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                        SelectionChanged="CampaignList_SelectionChanged"
-                        SelectionMode="Multiple" />
-                    <Expander
-                        x:Name="ExpiredExpander"
-                        Margin="0,8,0,0"
-                        Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Stretch"
-                        IsExpanded="False"
-                        Visibility="Collapsed">
-                        <Expander.Header>
-                            <TextBlock x:Name="ExpiredHeaderText" FontWeight="SemiBold" Text="Expired drops (0)" />
-                        </Expander.Header>
+                            IsExpanded="False"
+                            Visibility="Collapsed">
+                            <Expander.Header>
+                                <StackPanel>
+                                    <TextBlock x:Name="UpcomingHeaderText" FontWeight="SemiBold" Text="Upcoming drops (0)" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Add one now; the queue starts it when the drop begins." />
+                                </StackPanel>
+                            </Expander.Header>
+                            <ListView
+                                x:Name="UpcomingCampaignList"
+                                HorizontalContentAlignment="Stretch"
+                                ItemTemplate="{StaticResource UpcomingTemplate}"
+                                ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                SelectionMode="None" />
+                        </Expander>
                         <ListView
-                            x:Name="ExpiredCampaignList"
+                            x:Name="CampaignList"
                             HorizontalContentAlignment="Stretch"
                             ItemTemplate="{StaticResource CampaignTemplate}"
                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                            SelectionMode="None" />
-                    </Expander>
-                </StackPanel>
+                            SelectionChanged="CampaignList_SelectionChanged"
+                            SelectionMode="Multiple" />
+                        <Expander
+                            x:Name="ExpiredExpander"
+                            Margin="0,8,0,0"
+                            Width="{Binding ActualWidth, ElementName=CampaignList, Mode=OneWay}"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch"
+                            IsExpanded="False"
+                            Visibility="Collapsed">
+                            <Expander.Header>
+                                <TextBlock x:Name="ExpiredHeaderText" FontWeight="SemiBold" Text="Expired drops (0)" />
+                            </Expander.Header>
+                            <ListView
+                                x:Name="ExpiredCampaignList"
+                                HorizontalContentAlignment="Stretch"
+                                ItemTemplate="{StaticResource CampaignTemplate}"
+                                ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                SelectionMode="None" />
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <!-- Twitch: campaigns of the signed-in accounts, farmed by themselves -->
+        <Grid x:Name="TwitchPanel" Grid.Row="2" RowSpacing="12" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="TwitchNote" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+            <ScrollViewer Grid.Row="1">
+                <ItemsRepeater x:Name="TwitchCampaigns" Margin="0,0,12,12">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout ItemsStretch="Fill" MinColumnSpacing="12" MinItemWidth="340" MinRowSpacing="12" />
+                    </ItemsRepeater.Layout>
+                </ItemsRepeater>
             </ScrollViewer>
         </Grid>
     </Grid>

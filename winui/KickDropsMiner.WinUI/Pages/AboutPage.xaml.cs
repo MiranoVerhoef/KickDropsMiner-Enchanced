@@ -5,6 +5,7 @@ using KickDropsMiner_WinUI.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace KickDropsMiner_WinUI.Pages;
 
@@ -32,6 +33,8 @@ public sealed partial class AboutPage : Page
         }
         AppServices.Bridge.EventReceived += Bridge_EventReceived;
         Unloaded += (_, _) => AppServices.Bridge.EventReceived -= Bridge_EventReceived;
+        AppServices.State.PageEvent += State_PageEvent;
+        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
         _ = AutoRefreshAsync();
     }
 
@@ -550,5 +553,162 @@ public sealed partial class AboutPage : Page
     private static bool HasEnded(string endsAt)
     {
         return DateTimeOffset.TryParse(endsAt, out var end) && end.ToUniversalTime() <= DateTimeOffset.UtcNow;
+    }
+
+    // ---- Twitch tab ------------------------------------------------------------------------
+
+    private void PlatformBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var twitch = (sender.SelectedItem?.Tag as string) == "twitch";
+        KickPanel.Visibility = twitch ? Visibility.Collapsed : Visibility.Visible;
+        TwitchPanel.Visibility = twitch ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var button in new UIElement[] { AddSelectedButton, AddSeriesButton, LoadDropsButton, LoadProgress })
+        {
+            button.Visibility = twitch ? Visibility.Collapsed : Visibility.Visible;
+        }
+        LoadProgress.Visibility = !twitch && LoadProgress.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        TwitchRefreshButton.Visibility = twitch ? Visibility.Visible : Visibility.Collapsed;
+        if (twitch)
+        {
+            RenderTwitch();
+            _ = AppServices.State.LoadTwitchDropsAsync();
+        }
+    }
+
+    private void TwitchRefresh_Click(object sender, RoutedEventArgs e) => _ = AppServices.State.LoadTwitchDropsAsync();
+
+    private void State_PageEvent(string type, System.Text.Json.JsonElement data)
+    {
+        if (type == "twitch_drops")
+        {
+            _dispatcherQueue.TryEnqueue(RenderTwitch);
+        }
+    }
+
+    private static string Str(System.Text.Json.JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static int Num(System.Text.Json.JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+
+    private static bool Flag(System.Text.Json.JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
+
+    /// <summary>What a Twitch campaign is doing, as (text, kind): active, warn, claimed or "".</summary>
+    private static (string Text, string Kind) TwitchStatus(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops)
+    {
+        if (drops.Count > 0 && drops.All(d => Flag(d, "claimed"))) return ("Done", "claimed");
+        if (!Flag(c, "connected")) return ("Link your account", "warn");
+        if (Str(c, "watching") is { Length: > 0 } who) return ($"Watching {who}", "active");
+        if (!drops.Any(d => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0)) return ("Needs a sub", "");
+        if (drops.Any(d => Num(d, "current") > 0 && !Flag(d, "claimed"))) return ("In progress", "active");
+        return ("Waiting for a channel", "");
+    }
+
+    private void RenderTwitch()
+    {
+        var signedIn = AppServices.State.AllAccounts.Any(a => a.IsTwitch);
+        TwitchNote.Text = !signedIn
+            ? "Add a Twitch account on the Accounts page to see its drops."
+            : "Drops are farmed by themselves: on channels you follow that stream the game, and on any channel for games on your auto-add list (Settings, Queue). Finished drops are claimed for you.";
+        var cards = new List<(int Rank, string Ends, UIElement Card)>();
+        if (AppServices.State.TwitchDrops is { } accounts)
+        {
+            var several = accounts.GetArrayLength() > 1;
+            foreach (var account in accounts.EnumerateArray())
+            {
+                if (!account.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != System.Text.Json.JsonValueKind.Array)
+                {
+                    continue;
+                }
+                foreach (var c in campaigns.EnumerateArray())
+                {
+                    var drops = c.TryGetProperty("drops", out var ds) && ds.ValueKind == System.Text.Json.JsonValueKind.Array
+                        ? ds.EnumerateArray().ToList() : [];
+                    var (status, kind) = TwitchStatus(c, drops);
+                    var rank = kind switch { "active" => 0, "warn" => 1, "claimed" => 3, _ => 2 };
+                    cards.Add((rank, Str(c, "ends_at"), TwitchCard(c, drops, status, kind, several ? Str(account, "login") : "")));
+                }
+            }
+        }
+        var ordered = cards.OrderBy(x => x.Rank).ThenBy(x => x.Ends, StringComparer.Ordinal).Select(x => x.Card).ToList();
+        if (ordered.Count == 0 && signedIn)
+        {
+            TwitchNote.Text += " No Twitch drop campaigns right now, or they're still loading.";
+        }
+        TwitchCampaigns.ItemsSource = ordered;
+    }
+
+    private UIElement TwitchCard(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops, string status, string kind, string account)
+    {
+        var twitch = DropEntry.BrushFor("twitch");
+        var muted = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var body = new StackPanel { Spacing = 4 };
+        body.Children.Add(new TextBlock { Text = Str(c, "name"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords });
+        var ends = DateTimeOffset.TryParse(Str(c, "ends_at"), out var end) ? "ends " + end.ToLocalTime().ToString("d MMM") : "";
+        body.Children.Add(new TextBlock
+        {
+            Text = string.Join(" · ", new[] { Str(c, "game"), ends, account }.Where(x => x.Length > 0)),
+            FontSize = 12, Foreground = muted, TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        var allowed = c.TryGetProperty("allowed", out var al) && al.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? al.EnumerateArray().Select(a => Str(a, "name")).ToList() : null;
+        body.Children.Add(new TextBlock
+        {
+            Text = "Channels: " + (allowed is null ? "any channel with drops" : string.Join(", ", allowed.Take(6)) + (allowed.Count > 6 ? $" +{allowed.Count - 6}" : "")),
+            FontSize = 12, Foreground = muted, TextWrapping = TextWrapping.WrapWholeWords,
+        });
+        foreach (var d in drops)
+        {
+            var required = Num(d, "required");
+            var current = Num(d, "current");
+            var claimed = Flag(d, "claimed");
+            var subs = Num(d, "subs");
+            var line = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Spacing = 2 };
+            line.Children.Add(new TextBlock
+            {
+                Text = $"{Str(d, "name")}   " + (claimed ? "Claimed" : subs > 0 ? $"needs {subs} sub(s)" : $"{current} / {required} min"),
+                FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            if (subs == 0)
+            {
+                line.Children.Add(new ProgressBar { Maximum = 100, Value = required > 0 ? Math.Min(100, current * 100.0 / required) : 0, Foreground = twitch });
+            }
+            body.Children.Add(line);
+        }
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 10, 0, 0) };
+        footer.Children.Add(new Border
+        {
+            Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            BorderBrush = kind is "active" ? twitch : muted, VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = status, FontSize = 12, Foreground = kind is "active" ? twitch : muted },
+        });
+        if (!Flag(c, "connected") && Str(c, "link_url") is { Length: > 0 } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
+        {
+            footer.Children.Add(new HyperlinkButton { Content = "Link account", NavigateUri = uri });
+        }
+        body.Children.Add(footer);
+
+        var grid = new Grid { ColumnSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var art = TwitchImages.BoxArt(Str(c, "game_image"));
+        if (art.Length > 0 && Uri.TryCreate(art, UriKind.Absolute, out var artUri))
+        {
+            grid.Children.Add(new Image
+            {
+                Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(artUri), Width = 60, Height = 80,
+                Stretch = Stretch.UniformToFill, VerticalAlignment = VerticalAlignment.Top,
+            });
+        }
+        Grid.SetColumn(body, 1);
+        grid.Children.Add(body);
+        return new Border
+        {
+            Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            Child = grid,
+        };
     }
 }

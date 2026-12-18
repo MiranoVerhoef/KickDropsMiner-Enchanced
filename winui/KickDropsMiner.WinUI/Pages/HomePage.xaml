@@ -102,6 +102,64 @@
             </Border>
         </DataTemplate>
 
+        <DataTemplate x:Key="EarningTemplate">
+            <Border Padding="12,10" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <StackPanel Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center" Visibility="{Binding ChipVisibility}">
+                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                        </Border>
+                        <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="TwitchDropTemplate">
+            <Grid Padding="16,12" ColumnSpacing="16" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="1.1*" />
+                    <ColumnDefinition Width="120" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="1" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="40" Height="40" VerticalAlignment="Top" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                        <Grid>
+                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding GameLetter}" Visibility="{Binding GameLetterVisibility}" />
+                            <Image Source="{Binding GameImageSource}" Stretch="UniformToFill" Visibility="{Binding GameImageVisibility}" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                            </Border>
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Creator}" />
+                <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Text="{Binding ProgressText}" />
+                    <ProgressBar Maximum="100" Value="{Binding Percent}" Foreground="{Binding TwitchBrush}" />
+                </StackPanel>
+                <TextBlock Grid.Column="4" VerticalAlignment="Center" Text="{Binding Account}" />
+                <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Text="{Binding Status}"
+                           TextWrapping="WrapWholeWords" ToolTipService.ToolTip="{Binding StatusTip}" />
+            </Grid>
+        </DataTemplate>
+
         <DataTemplate x:Key="DropTemplate">
             <Grid Padding="16,12" ColumnSpacing="16">
                 <Grid.RowDefinitions>
@@ -143,7 +201,12 @@
                         </Grid>
                     </Border>
                     <StackPanel Grid.Column="1">
-                        <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Center">
+                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
+                            </Border>
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding DisplaySubtitle}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Grid>
@@ -267,6 +330,20 @@
                 FontSize="13"
                 FontWeight="SemiBold"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Earning points now"
+                Visibility="{x:Bind State.HasEarning, Mode=OneWay}" />
+            <ItemsRepeater
+                ItemTemplate="{StaticResource EarningTemplate}"
+                ItemsSource="{x:Bind State.EarningCards, Mode=OneWay}"
+                Visibility="{x:Bind State.HasEarning, Mode=OneWay}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout ItemsStretch="Fill" MinColumnSpacing="10" MinItemWidth="230" MinRowSpacing="10" />
+                </ItemsRepeater.Layout>
+            </ItemsRepeater>
+            <TextBlock
+                FontSize="13"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Now watching"
                 Visibility="{x:Bind State.HasActiveStreams, Mode=OneWay}" />
             <ItemsRepeater
@@ -303,6 +380,7 @@
             <Grid RowSpacing="0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="44" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Grid Padding="16,0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" ColumnSpacing="16">
@@ -322,9 +400,21 @@
                     <TextBlock Grid.Column="4" VerticalAlignment="Center" FontWeight="SemiBold" Text="Account" />
                     <TextBlock Grid.Column="5" VerticalAlignment="Center" FontWeight="SemiBold" Text="Status" />
                 </Grid>
+                <StackPanel Grid.Row="1">
+                    <ItemsRepeater
+                        ItemTemplate="{StaticResource TwitchDropTemplate}"
+                        ItemsSource="{x:Bind State.TwitchDropRows, Mode=OneWay}"
+                        Visibility="{x:Bind State.HasTwitchDropRows, Mode=OneWay}" />
+                    <TextBlock
+                        Margin="16,10"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind State.TwitchWaitingText, Mode=OneWay}"
+                        TextWrapping="WrapWholeWords"
+                        Visibility="{x:Bind State.HasTwitchWaiting, Mode=OneWay}" />
+                </StackPanel>
                 <ListView
                     x:Name="DropList"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     ItemTemplate="{StaticResource DropTemplate}"
                     ItemsSource="{x:Bind State.Drops, Mode=OneWay}"
                     SelectionMode="Single" />
