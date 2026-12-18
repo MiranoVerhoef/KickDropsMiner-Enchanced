@@ -880,6 +880,8 @@ class TwitchMiner:
         1. a followed channel streaming the game with drops on (the current one, else the most viewers);
            when Twitch's list of drop streams can't be checked, any followed channel streaming the game
         2. if the campaign may run anywhere: the biggest stream with drops on
+        3. nothing found and the mode isn't "followed only": the rest in order, on the biggest stream
+           (checked again every few minutes, so a campaign higher up takes over when it can run)
         """
         settings = self.settings()
         if not settings.get("twitch_drops", True) or settings.get("twitch_drops_paused", False):
@@ -935,6 +937,15 @@ class TwitchMiner:
                 found = self._find_drop_channel(campaign, allowed, current, now)
                 if found:
                     self._set_drop_target(found[0], campaign, found[1])
+                    return
+        if drops_mode(settings) == "auto":
+            for campaign, anywhere in wanted:
+                if anywhere:
+                    continue
+                allowed = {a["id"] for a in campaign["allowed"]} if campaign["allowed"] is not None else None
+                found = self._find_drop_channel(campaign, allowed, current, now)
+                if found:
+                    self._set_drop_target(found[0], campaign, f"{found[1]}; nothing else to farm")
                     return
         self._set_drop_target(None)
 

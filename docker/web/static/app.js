@@ -710,9 +710,11 @@ function renderTwitchQueue() {
   const rows = shown.map(([c, login]) => {
     const open = c.drops.filter(isOpen);
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
-    const status = c.watching ? "Watching" : c.anywhere ? "No channel live" : "Waiting for a channel you follow";
+    const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
+    const status = c.watching ? "Watching" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
     const tip = c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
-      : "Waits until a channel you follow streams this game. Add it, or pick another Twitch drops mode in Settings, to use the top stream.";
+      : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
+      : "Waits until a channel you follow streams this game. Add it to let it use the top stream.";
     return queueRow(
       orderArrows(ids.indexOf(c.id), ids.length, (direction) => move(c.id, direction)),
       [h("div", { class: "drop-cell" },
@@ -1185,7 +1187,7 @@ function twitchModeNote() {
   $("twitch-drops-mode-note").textContent = {
     off: "No Twitch drops are farmed.",
     followed: "Drops only count on channels you follow that stream the game. Campaigns you Add on Browse drops may still use the top stream.",
-    auto: "A channel you follow comes first. For games on your auto-add list (Settings, Queue) and campaigns you Add, the top stream with drops is used when none of yours is live.",
+    auto: "A channel you follow comes first. Campaigns you Add and games on your auto-add list (Settings, Queue) use the top stream when none of yours is live. When none of those can run, the next campaign in your Twitch order on the Main menu runs on the top stream.",
     all: "A channel you follow comes first, otherwise the top stream with drops, for every Twitch campaign.",
   }[$("twitch-drops-mode").value] || "";
 }

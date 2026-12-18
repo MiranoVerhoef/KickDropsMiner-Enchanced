@@ -269,15 +269,15 @@ class DropTests(unittest.TestCase):
         self.assertEqual(("Hazmat Hoodie", "https://x.test/hoodie.png", "Rust drops", "c1", "https://x.test/box-144x192.jpg"),
                          (entry["reward"], entry["image"], entry["campaign"], entry["campaign_id"], entry["game_image"]))
 
-    def test_other_games_need_the_auto_list_or_the_all_switch(self):
+    def test_followed_only_needs_the_auto_list_for_other_channels(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
         client = DropClient([rust], streams=[{"id": "99", "login": "oilrats", "name": "Oilrats", "viewers": 8000,
                                               "game": "Rust"}])
-        miner, _ = self.miner(client)
+        miner, _ = self.miner(client, {"twitch_drops_followed_only": True})
         miner._sync_drops()
         miner._choose_drop_target()
         self.assertIsNone(miner.drop_target)
-        miner, _ = self.miner(client, {"auto_add_games": ["Rust"]})
+        miner, _ = self.miner(client, {"auto_add_games": ["Rust"], "twitch_drops_followed_only": False})
         miner._sync_drops()
         miner._choose_drop_target()
         self.assertEqual("oilrats", miner.drop_target[0].login)
@@ -468,6 +468,26 @@ class WatchNotifyTests(unittest.TestCase):
         miner._set_drop_target(a, rust)
         miner._set_drop_target(b, rust)
         self.assertEqual([("Oilrats", "Rust: Hoodie"), ("B0aty", "Rust: Hoodie")], sent)
+
+
+class FallbackTests(unittest.TestCase):
+    def test_with_nothing_else_the_next_campaign_uses_the_top_stream(self):
+        apex = campaign("c2", "Apex", "511224", "2098-01-01T00:00:00Z", [("d2", "Charm", 60)])
+        client = DropClient([apex], streams=[{"id": "9", "login": "big", "name": "Big", "viewers": 900, "game": "Apex"}])
+        client.drop_streams = lambda game, limit=30: client.streams
+        miner, _ = DropTests.miner(DropTests(), client, {})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("big", miner.drop_target[0].login)
+
+    def test_followed_only_keeps_waiting(self):
+        apex = campaign("c2", "Apex", "511224", "2098-01-01T00:00:00Z", [("d2", "Charm", 60)])
+        client = DropClient([apex], streams=[{"id": "9", "login": "big", "name": "Big", "viewers": 900, "game": "Apex"}])
+        client.drop_streams = lambda game, limit=30: client.streams
+        miner, _ = DropTests.miner(DropTests(), client, {"twitch_drops_followed_only": True})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)
 
 
 class QueueButtonTests(unittest.TestCase):
