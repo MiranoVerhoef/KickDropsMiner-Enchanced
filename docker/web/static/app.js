@@ -72,6 +72,8 @@ function showPage(page) {
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
   if (page === "rewards") { loadHistory(); loadDrops(); }
+  if (page === "points") { loadPoints(); if (pointsTab === "predictions") { loadPredictions(); fillBetSettings(); } }
+  if (page === "subs") loadSubs();
   if (page === "drops") openDrops();
   if (page === "settings") showSettingsTab(tab || settingsTab);
   const hash = page === "settings" ? `#settings/${settingsTab}` : `#${page}`;
@@ -766,6 +768,306 @@ $("delete-finished").onclick = () => command("delete_finished");
 
 // ---- live events -------------------------------------------------------------------
 
+
+// ---- Points (Twitch channel points) ------------------------------------------
+
+const RANGES = [["7 days", 7], ["30 days", 30], ["90 days", 90], ["1 year", 365], ["All time", 0]];
+const STRATEGIES = [
+  ["SMART", "Smart", "Bets on the side most people pick, unless the gap is small: then on the side with the most points."],
+  ["MOST_VOTED", "Most voted", "Bets on the side most people picked."],
+  ["HIGH_ODDS", "High odds", "Bets on the side that pays out the most."],
+  ["PERCENTAGE", "Best odds %", "Bets on the side with the best chance by odds."],
+  ["SMART_MONEY", "Smart money", "Follows the side with the biggest single bet."],
+  ["NUMBER_1", "Always side 1", "Always bets on the first side."],
+  ["NUMBER_2", "Always side 2", "Always bets on the second side."],
+];
+const MARKER_COLORS = { streak: "#45c1ff", prediction: "#ffe045", win: "#36b535", lose: "#ff4545" };
+let pointsChannels = [];
+let pointsTab = "channels";
+
+for (const id of ["pt-range", "ph-range"]) {
+  $(id).replaceChildren(...RANGES.map(([label, days]) => h("option", { value: days }, label)));
+  $(id).value = "30";
+}
+$("bet-strategy").replaceChildren(...STRATEGIES.map(([value, label]) => h("option", { value }, label)));
+
+const fmt = (n) => Number(n || 0).toLocaleString();
+function shortNum(n) {
+  if (n >= 1e6) return `${(n / 1e6).toLocaleString(undefined, { maximumFractionDigits: 2 })}M`;
+  if (n >= 1e4) return `${(n / 1e3).toLocaleString(undefined, { maximumFractionDigits: 1 })}k`;
+  return fmt(n);
+}
+const signed = (n) => `${n >= 0 ? "+" : ""}${fmt(n)}`;
+
+function showPointsTab(tab) {
+  pointsTab = tab;
+  document.querySelectorAll("#points-tabs [data-ptab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ptab === tab);
+    b.setAttribute("aria-selected", b.dataset.ptab === tab ? "true" : "false");
+  });
+  document.querySelectorAll("[data-ppanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.ppanel !== tab));
+  if (tab === "history") loadPointsHistory();
+  if (tab === "predictions") { loadPredictions(); fillBetSettings(); }
+}
+document.querySelectorAll("#points-tabs [data-ptab]").forEach((b) => b.addEventListener("click", () => showPointsTab(b.dataset.ptab)));
+
+// A filled line with coloured markers, as SVG; labels get enough digits to differ.
+function lineChart(el, points, markers = []) {
+  el.replaceChildren();
+  if (!points.length) { el.append(h("p", { class: "muted empty" }, "No points yet")); return; }
+  const W = el.clientWidth || 800, H = el.clientHeight || 160, L = 64, B = 22, T = 8, R = 8;
+  const pw = W - L - R, ph = H - T - B;
+  const minX = points[0][0];
+  let maxX = points[points.length - 1][0];
+  let minY = Math.min(...points.map((p) => p[1])), maxY = Math.max(...points.map((p) => p[1]));
+  if (maxX === minX) maxX = minX + 1;
+  if (maxY - minY < 1) { maxY += 1; minY = Math.max(0, minY - 1); }
+  const pad = (maxY - minY) * 0.08; minY = Math.max(0, minY - pad); maxY += pad;
+  const X = (x) => L + (x - minX) / (maxX - minX) * pw, Y = (y) => T + ph - (y - minY) / (maxY - minY) * ph;
+  const step = (maxY - minY) / 3;
+  const label = (v) => v >= 1e6 && step >= 1e3 ? `${(v / 1e6).toFixed(step >= 1e5 ? 1 : step >= 1e4 ? 2 : 3)}M`
+    : v >= 1e4 && v < 1e6 && step >= 100 ? `${(v / 1e3).toFixed(step >= 1e3 ? 0 : 1)}k` : fmt(Math.round(v));
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const add = (tag, attrs, text) => {
+    const n = document.createElementNS(ns, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text) n.textContent = text;
+    svg.append(n);
+    return n;
+  };
+  for (let i = 0; i <= 3; i++) {
+    const v = minY + step * i, y = Y(v);
+    add("line", { x1: L, x2: W - R, y1: y, y2: y, class: "grid-line" });
+    add("text", { x: 0, y: y + 4, class: "axis" }, label(v));
+  }
+  const day = (x) => new Date(x).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  add("text", { x: X(minX), y: H - 4, class: "axis" }, day(minX));
+  add("text", { x: X(maxX), y: H - 4, class: "axis", "text-anchor": "end" }, day(maxX));
+  const line = points.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
+  add("polygon", { points: `${X(minX)},${T + ph} ${line} ${X(maxX)},${T + ph}`, class: "area" });
+  add("polyline", { points: line, class: "line" });
+  for (const [x, kind, text] of markers) {
+    if (x < minX || x > maxX) continue;
+    let value = points[0][1];
+    for (const p of points) { if (p[0] > x) break; value = p[1]; }
+    const dot = add("circle", { cx: X(x), cy: Y(value), r: 4.5, fill: MARKER_COLORS[kind] || "#999", class: "marker" });
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `${new Date(x).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}  ${text}`;
+    dot.append(title);
+  }
+  el.append(svg);
+}
+
+const channelKey = (c) => new Set(pointsChannels.map((x) => x.account)).size > 1 ? `${c.channel} (${c.account})` : c.channel;
+
+function avatarColor(name) {
+  const colors = ["#7c3aed", "#be185d", "#0e7490", "#a16207", "#4d7c0f", "#c2410c", "#2563eb", "#0f766e"];
+  let hash = 17;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return colors[(hash & 0x7fffffff) % colors.length];
+}
+
+async function loadPoints() {
+  const result = await command("points_overview", { days: Number($("pt-range").value) });
+  if (!result.channels) return;
+  pointsChannels = result.channels;
+  $("pt-total").textContent = shortNum(result.total);
+  $("pt-total").title = `${fmt(result.total)} points`;
+  $("pt-total-label").textContent = `Points on ${pointsChannels.length} channel${pointsChannels.length === 1 ? "" : "s"}`;
+  $("pt-today").textContent = signed(result.today);
+  $("pt-streaks").textContent = fmt(result.streaks_month);
+  $("pt-accounts").textContent = new Set(pointsChannels.map((c) => c.account).filter(Boolean)).size;
+  lineChart($("pt-chart"), result.chart || []);
+  fillFilter("pf-account", "All accounts", pointsChannels.map((c) => c.account));
+  const picked = $("ph-channel").value;
+  const keys = pointsChannels.map(channelKey);
+  $("ph-channel").replaceChildren(...keys.map((k) => h("option", { value: k }, k)));
+  $("ph-channel").value = keys.includes(picked) ? picked : (keys[0] || "");
+  renderPointRows();
+}
+
+function renderPointRows() {
+  const account = $("pf-account").value, search = $("pf-search").value.trim().toLowerCase();
+  const shown = pointsChannels.filter((c) => (!account || c.account === account) && (!search || c.channel.includes(search)));
+  $("points-empty").textContent = pointsChannels.length
+    ? "No channel matches. Try another account or clear the search."
+    : "No channel points yet. Import your old Twitch miner on the Import tab.";
+  $("points-empty").classList.toggle("hidden", shown.length > 0);
+  $("points-rows").replaceChildren(...shown.map((c) => h("tr", {
+    class: "clickable", title: `Last change ${new Date(c.last_seen).toLocaleString()}`,
+    onclick: () => { $("ph-channel").value = channelKey(c); showPointsTab("history"); },
+  },
+  h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(c.channel)}` }, c.channel.slice(0, 1).toUpperCase()), h("b", {}, c.channel)),
+  h("td", { title: `${fmt(c.points)} points` }, h("b", {}, shortNum(c.points))),
+  h("td", { class: c.today > 0 ? "gain" : c.today < 0 ? "loss" : "muted" }, signed(c.today)),
+  h("td", { class: "wide-only muted" }, c.streak ? "Streak kept today" : ""),
+  h("td", { class: "wide-only" }, h("span", { class: `rarity platform-${c.platform === "kick" ? "kick" : "twitch"}` }, c.platform === "kick" ? "Kick" : "Twitch")),
+  h("td", { class: "wide-only muted" }, c.account))));
+}
+
+async function loadPointsHistory() {
+  const c = pointsChannels.find((x) => channelKey(x) === $("ph-channel").value);
+  if (!c) { lineChart($("ph-chart"), []); $("ph-summary").textContent = ""; return; }
+  const result = await command("points_channel", { account: c.account, channel: c.channel, days: Number($("ph-range").value) });
+  const series = result.series || [];
+  lineChart($("ph-chart"), series, result.events || []);
+  const gained = series.length > 1 ? series[series.length - 1][1] - series[0][1] : 0;
+  $("ph-summary").textContent = series.length ? `${signed(gained)} points in this period` : "Nothing in this period";
+}
+
+async function loadPredictions() {
+  const result = await command("points_predictions");
+  if (!result.predictions) return;
+  $("bet-made").textContent = fmt(result.made); $("bet-won").textContent = fmt(result.won); $("bet-lost").textContent = fmt(result.lost);
+  $("bet-empty").classList.toggle("hidden", result.predictions.length > 0);
+  $("bet-rows").replaceChildren(...result.predictions.slice(0, 100).map((p) => h("tr", {},
+    h("td", { style: "width:20px" }, h("span", { class: "dot", style: `background:${MARKER_COLORS[p.kind] || "#999"}` })),
+    h("td", {}, h("b", {}, p.channel)), h("td", {}, p.text),
+    h("td", { class: "muted wide-only" }, new Date(p.x).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })))));
+}
+
+let fillingBet = false;
+function fillBetSettings() {
+  const s = state.settings || {}, bet = s.twitch_bet || {};
+  fillingBet = true;
+  $("bet-on").checked = s.twitch_predictions !== false;
+  $("bet-strategy").value = bet.strategy || "SMART";
+  $("bet-percentage").value = bet.percentage ?? 5;
+  $("bet-max").value = bet.max_points ?? 50000;
+  $("bet-gap").value = bet.percentage_gap ?? 20;
+  $("bet-delay").value = bet.delay ?? 6;
+  $("bet-stealth").checked = !!bet.stealth_mode;
+  fillingBet = false;
+  updateBetControls();
+}
+function updateBetControls() {
+  const strategy = STRATEGIES.find((x) => x[0] === $("bet-strategy").value) || STRATEGIES[0];
+  $("bet-help").textContent = strategy[2];
+  const on = $("bet-on").checked;
+  for (const id of ["bet-strategy", "bet-percentage", "bet-max", "bet-delay", "bet-stealth"]) $(id).disabled = !on;
+  $("bet-gap").disabled = !on || strategy[0] !== "SMART";
+}
+async function saveBet() {
+  if (fillingBet) return;
+  updateBetControls();
+  const whole = (id) => Math.max(0, Math.round(Number($(id).value) || 0));
+  const result = await command("update_settings", {
+    twitch_predictions: $("bet-on").checked,
+    twitch_bet: {
+      strategy: $("bet-strategy").value, percentage: whole("bet-percentage"), max_points: whole("bet-max"),
+      percentage_gap: whole("bet-gap"), delay: whole("bet-delay"), stealth_mode: $("bet-stealth").checked,
+    },
+  });
+  if (result.ok === false) toast("Not saved", result.error || "");
+}
+for (const id of ["bet-on", "bet-strategy", "bet-percentage", "bet-max", "bet-gap", "bet-delay", "bet-stealth"]) $(id).addEventListener("change", saveBet);
+
+$("pt-range").addEventListener("change", loadPoints);
+$("pf-account").addEventListener("change", renderPointRows);
+$("pf-search").addEventListener("input", renderPointRows);
+$("ph-channel").addEventListener("change", loadPointsHistory);
+$("ph-range").addEventListener("change", loadPointsHistory);
+$("points-refresh").onclick = () => { loadPoints(); if (pointsTab === "history") loadPointsHistory(); if (pointsTab === "predictions") loadPredictions(); };
+let resizeTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if ($("page-points").classList.contains("hidden")) return;
+    loadPoints();
+    if (pointsTab === "history") loadPointsHistory();
+  }, 250);
+});
+
+$("import-zip").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  if (file.size > 220 * 1024 * 1024) {
+    $("import-status").textContent = "That zip is too big (max about 220 MB). Leave out the cookies and old log backups.";
+    return;
+  }
+  $("import-status").textContent = `Uploading ${file.name}...`;
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  }).catch(() => "");
+  const result = await command("twitch_import", { zip_b64: data });
+  $("import-status").textContent = result.ok ? "Importing... this can take a minute for a big history." : `Import failed: ${result.error || "unknown error"}`;
+});
+
+function importDone(event) {
+  $("import-status").textContent = event.ok ? `${event.text} You can stop the old miner now.` : `Import failed: ${event.error}`;
+  if (event.ok) { toast("Twitch import done", event.text); loadPoints(); loadPredictions(); loadDrops(); loadSubs(); }
+}
+
+// ---- Subscriptions ---------------------------------------------------------------
+
+let subs = [];
+let subsTab = "active";
+function showSubsTab(tab) {
+  subsTab = tab;
+  document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.stab === tab);
+    b.setAttribute("aria-selected", b.dataset.stab === tab ? "true" : "false");
+  });
+  renderSubRows();
+}
+document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => b.addEventListener("click", () => showSubsTab(b.dataset.stab)));
+
+async function loadSubs() {
+  const result = await command("subscriptions");
+  if (!result.subscriptions) return;
+  subs = result.subscriptions;
+  const now = Date.now(), gifts = subs.filter((s) => (s.kind || "gift") === "gift");
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const daysLeft = (s) => (new Date(s.ends_at).getTime() - now) / 864e5;
+  $("ss-active").textContent = gifts.filter((s) => s.active).length;
+  $("ss-month").textContent = gifts.filter((s) => s.received_at && new Date(s.received_at).getTime() >= monthStart).length;
+  $("ss-total").textContent = gifts.length;
+  $("ss-ending").textContent = gifts.filter((s) => s.active && daysLeft(s) < 7).length;
+  fillFilter("sf-account", "All accounts", subs.map((s) => s.account));
+  renderSubRows();
+}
+
+function renderSubRows() {
+  const platform = $("sf-platform").value, account = $("sf-account").value, search = $("sf-search").value.trim().toLowerCase();
+  const active = subsTab === "active", now = Date.now();
+  const shown = subs.filter((s) => !!s.active === active && (!platform || (s.platform || "twitch") === platform)
+    && (!account || s.account === account) && (!search || `${s.channel} ${s.gifter}`.toLowerCase().includes(search)));
+  shown.sort((a, b) => (active ? 1 : -1) * (new Date(a.ends_at) - new Date(b.ends_at)));
+  $("subs-empty").textContent = !subs.length
+    ? "No gift subs yet. Gift subs you get while the miner sits in a channel show up here. Import your old Twitch miner on the Points page to bring in the ones from its logs."
+    : active ? "No active subs. Ended ones are on the History tab." : "Nothing here. Try another platform or account, or clear the search.";
+  $("subs-empty").classList.toggle("hidden", shown.length > 0);
+  $("subs-rows").replaceChildren(...shown.map((s) => {
+    const left = (new Date(s.ends_at).getTime() - now) / 864e5, days = Math.floor(left);
+    const ends = new Date(s.ends_at);
+    const leftText = !s.active ? `Ended ${ends.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
+      : days <= 0 ? "Ends today" : days === 1 ? "in 1 day" : `in ${days} days`;
+    const kick = s.platform === "kick";
+    return h("tr", {},
+      h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(s.channel.toLowerCase())}` }, s.channel.slice(0, 1).toUpperCase()), h("b", {}, s.channel)),
+      h("td", { class: "wide-only" }, s.tier || "Sub"),
+      h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : "You"),
+      h("td", { class: "wide-only muted", title: s.received_at ? new Date(s.received_at).toLocaleString() : "Unknown" },
+        s.received_at ? new Date(s.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""),
+      h("td", { title: `Ends ${ends.toLocaleString()}` },
+        s.active ? h("span", { class: "left-bar" }, h("i", { style: `width:${Math.max(3, Math.min(100, left / 30 * 100))}%;background:var(--${kick ? "kick" : "twitch"})` })) : null,
+        h("span", { class: s.active && left < 7 ? "soon" : "muted" }, leftText)),
+      h("td", { class: "wide-only" }, h("span", { class: `rarity platform-${kick ? "kick" : "twitch"}` }, kick ? "Kick" : "Twitch")),
+      h("td", { class: "wide-only muted" }, s.account));
+  }));
+}
+["sf-platform", "sf-account"].forEach((id) => $(id).addEventListener("change", renderSubRows));
+$("sf-search").addEventListener("input", renderSubRows);
+$("subs-refresh").onclick = loadSubs;
+showSubsTab("active");
+showPointsTab("channels");
+
 function connect() {
   const source = new EventSource("api/events");
   source.onopen = () => { $("conn").textContent = "Connected"; $("conn").className = "conn ok"; };
@@ -780,6 +1082,9 @@ function connect() {
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
       case "drop_history": dropHistory = event.history || []; renderDrops(); break;
+      case "points": if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
+      case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
+      case "twitch_import": importDone(event); break;
       case "drops_campaign":
         // The shown list stays until the new one is complete (refreshDrops replaces it).
         $("drops-status").textContent = `Loading Kick drops… ${event.loaded} of ${event.total}`;

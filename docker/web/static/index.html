@@ -19,9 +19,11 @@
     <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0b0e0f"/><path d="M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z" fill="#ffb020" stroke="#ffb020" stroke-width="20" stroke-linejoin="round"/><path d="M228 258 L228 362 L318 310 Z" fill="#0b0e0f" stroke="#0b0e0f" stroke-width="18" stroke-linejoin="round"/></svg> StreamDrop Miner</div>
     <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
     <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
+    <button class="nav-item" data-page="points">Points</button>
+    <button class="nav-item" data-page="subs"><span class="full">Subscriptions</span><span class="short">Subs</span></button>
     <button class="nav-item" data-page="rewards">Rewards</button>
     <button class="nav-item" data-page="logs"><span class="full">Logging</span><span class="short">Log</span></button>
-    <button class="nav-item" data-page="accounts">Accounts</button>
+    <button class="nav-item" data-page="accounts"><span class="full">Accounts</span><span class="short">Accts</span></button>
     <div class="nav-spacer"></div>
     <div class="nav-profile" id="nav-profile"></div>
     <button class="nav-item" data-page="settings">Settings <span class="nav-version" id="nav-version"></span></button>
@@ -68,6 +70,121 @@
         <div class="row"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
       </header>
       <div id="campaigns"></div>
+    </section>
+
+    <!-- Points (Twitch channel points) -->
+    <section class="page hidden" id="page-points">
+      <header class="page-head">
+        <div><h1>Points</h1></div>
+        <button id="points-refresh">Refresh</button>
+      </header>
+      <div class="tabs" role="tablist" id="points-tabs">
+        <button role="tab" data-ptab="channels">Channels</button>
+        <button role="tab" data-ptab="history">History</button>
+        <button role="tab" data-ptab="predictions">Predictions</button>
+        <button role="tab" data-ptab="import">Import</button>
+      </div>
+      <div data-ppanel="channels">
+        <div class="stats">
+          <div class="card stat"><span class="muted" id="pt-total-label">Points</span><b id="pt-total">0</b></div>
+          <div class="card stat"><span class="muted">Today</span><b id="pt-today">+0</b></div>
+          <div class="card stat"><span class="muted">Streaks kept this month</span><b id="pt-streaks">0</b></div>
+          <div class="card stat"><span class="muted">Accounts</span><b id="pt-accounts">0</b></div>
+        </div>
+        <div class="card chart-card">
+          <div class="row chart-head"><b>Total points</b><select id="pt-range"></select></div>
+          <div class="chart" id="pt-chart"></div>
+        </div>
+        <div class="filters">
+          <select id="pf-account"></select>
+          <input type="search" id="pf-search" placeholder="Search channels">
+        </div>
+        <div class="card table-card">
+          <table>
+            <thead><tr><th>Channel</th><th>Points</th><th>Today</th><th class="wide-only">Streak</th><th class="wide-only">Platform</th><th class="wide-only">Account</th></tr></thead>
+            <tbody id="points-rows"></tbody>
+          </table>
+          <p class="empty muted" id="points-empty">No channel points yet. Import your old Twitch miner on the Import tab.</p>
+        </div>
+      </div>
+      <div data-ppanel="history" class="hidden">
+        <div class="filters">
+          <select id="ph-channel"></select>
+          <select id="ph-range"></select>
+          <span class="muted push" id="ph-summary"></span>
+        </div>
+        <div class="card chart-card"><div class="chart tall" id="ph-chart"></div></div>
+        <div class="legend">
+          <span><i style="background:#45c1ff"></i>Watch streak</span><span><i style="background:#ffe045"></i>Prediction made</span>
+          <span><i style="background:#36b535"></i>Prediction won</span><span><i style="background:#ff4545"></i>Prediction lost</span>
+        </div>
+      </div>
+      <div data-ppanel="predictions" class="hidden">
+        <div class="card form-card">
+          <label class="switch-row"><input type="checkbox" id="bet-on"> Make predictions with channel points</label>
+          <div class="bet-grid">
+            <label>Strategy<select id="bet-strategy"></select></label>
+            <label>Bet this % of your points<input type="number" id="bet-percentage" min="1" max="100"></label>
+            <label>Never more than (points)<input type="number" id="bet-max" min="10"></label>
+            <label>Smart: switch side when the gap is over %<input type="number" id="bet-gap" min="0" max="100"></label>
+            <label>Bet this many seconds before it closes<input type="number" id="bet-delay" min="1" max="300"></label>
+            <label class="switch-row"><input type="checkbox" id="bet-stealth"> Stealth (never the top bet)</label>
+          </div>
+          <p class="muted" id="bet-help"></p>
+        </div>
+        <div class="stats three">
+          <div class="card stat"><span class="muted">Predictions made</span><b id="bet-made">0</b></div>
+          <div class="card stat"><span class="muted">Won</span><b id="bet-won">0</b></div>
+          <div class="card stat"><span class="muted">Lost</span><b id="bet-lost">0</b></div>
+        </div>
+        <div class="card table-card">
+          <table><tbody id="bet-rows"></tbody></table>
+          <p class="empty muted" id="bet-empty">No predictions yet. They show up here once one is made, and from your old miner after an import.</p>
+        </div>
+      </div>
+      <div data-ppanel="import" class="hidden">
+        <div class="card form-card import-card">
+          <h3>Import from Twitch Channel Points Miner</h3>
+          <p class="muted">Brings over your points history per channel, streaks and predictions, the gift subs and drops in its logs, and its settings (predictions, raids, streaks, chat). You can import again later: nothing is added twice.</p>
+          <ol class="muted">
+            <li>Zip the miner's folder: the one with analytics, logs and run.py in it.</li>
+            <li>Choose the zip below (up to 300 MB).</li>
+            <li>When it's done, stop the old miner so both don't watch at the same time.</li>
+          </ol>
+          <label class="button-like primary">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label>
+          <p id="import-status" class="muted"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Subscriptions -->
+    <section class="page hidden" id="page-subs">
+      <header class="page-head">
+        <div><h1>Subscriptions</h1></div>
+        <button id="subs-refresh">Refresh</button>
+      </header>
+      <div class="tabs" role="tablist" id="subs-tabs">
+        <button role="tab" data-stab="active">Active</button>
+        <button role="tab" data-stab="history">History</button>
+      </div>
+      <div class="stats">
+        <div class="card stat"><span class="muted">Active gift subs</span><b id="ss-active">0</b></div>
+        <div class="card stat"><span class="muted">Received this month</span><b id="ss-month">0</b></div>
+        <div class="card stat"><span class="muted">Received in total</span><b id="ss-total">0</b></div>
+        <div class="card stat"><span class="muted">Ending this week</span><b id="ss-ending">0</b></div>
+      </div>
+      <div class="filters">
+        <select id="sf-platform"><option value="">All platforms</option><option value="twitch">Twitch</option><option value="kick">Kick</option></select>
+        <select id="sf-account"></select>
+        <input type="search" id="sf-search" placeholder="Search channels or gifters">
+      </div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>Channel</th><th class="wide-only">Tier</th><th>Gifted by</th><th class="wide-only">Received</th><th>Time left</th><th class="wide-only">Platform</th><th class="wide-only">Account</th></tr></thead>
+          <tbody id="subs-rows"></tbody>
+        </table>
+        <p class="empty muted" id="subs-empty"></p>
+      </div>
     </section>
 
     <!-- Rewards -->
