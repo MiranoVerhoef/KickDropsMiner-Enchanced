@@ -144,9 +144,13 @@ function twitchSearching() {
 function renderMain() {
   const twitchNow = twitchWatching();
   const finding = twitchSearching();
-  const kickText = state.status || "Ready";
+  // the same words for both sites: who is being watched and how long is left
+  const kickActive = (state.items || []).filter((i) => i.status === "Watching" && !i.is_reward_case && i.creator);
+  const kickText = kickActive.length
+    ? kickActive.map((i) => `Watching ${i.creator}` + (i.target_seconds ? ` · ${clock(Math.max(0, i.target_seconds - i.watched_seconds))} left` : "")).join(" · ")
+    : state.status || "Ready";
   const twitchText = twitchNow.length
-    ? twitchNow.map((w) => `Watching ${w.channel}: ${w.drop.current} / ${w.drop.required} min`).join(" · ")
+    ? twitchNow.map((w) => `Watching ${w.channel}` + (w.drop.required ? ` · ${clock(Math.max(0, w.drop.required - w.drop.current) * 60)} left` : "")).join(" · ")
     : !(state.twitch_accounts || []).length ? ""
     : state.settings?.twitch_drops_paused ? "Stopped (Start queue starts drops)"
     : finding.length ? "Finding a drop channel…" : "No drop to watch";
@@ -171,7 +175,7 @@ function renderMain() {
   const move = (item, direction) => command("move_item", { item_id: item.id, direction });
   $("queue").replaceChildren(...items.map((item) => {
     const position = ordered.indexOf(item);
-    const progress = item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds));
+    const progress = item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : item.progress || clock(item.watched_seconds);
     return queueRow(
       position < 0 ? null : orderArrows(position, ordered.length, (direction) => move(item, direction)),
       [...dropCell(item, false), h("div", { class: "qmeta" }, [item.creator, progress, item.account].filter(Boolean).join(" · "))],
@@ -230,7 +234,8 @@ function dropCell(item, chip) {
           h("div", { class: "reward-progress" }, r.done ? "Done" : `${minutes(r.watched_seconds)} / ${minutes(r.target_seconds)}`),
           bar(r.target_seconds ? r.watched_seconds * 100 / r.target_seconds : 0, cssVar("--drop")))))),
     ]
-    : [h("div", {}, chip ? h("span", { class: "kick-chip" }, "Kick") : null, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
+    : [h("div", {}, chip ? h("span", { class: "kick-chip" }, "Kick") : null, item.drop || "Drop"), h("div", { class: "url" }, item.url || ""),
+      item.target_seconds ? bar(item.watched_seconds * 100 / item.target_seconds, cssVar("--drop")) : null];
   return [h("div", { class: "drop-cell" }, gameIcon(item), h("div", { class: "drop-body" }, ...body, ...dropNotes(item)))];
 }
 
@@ -768,7 +773,7 @@ function renderTwitchQueue() {
           h("div", { class: "drop-title" }, d.name),
           h("div", { class: "url" }, `${c.game} · ${c.name}`),
           bar(d.required ? d.current * 100 / d.required : 0, cssVar("--twitch")),
-          h("div", { class: "qmeta" }, [c.watching, d.required ? `${d.current} / ${d.required} min` : "", many ? login : "",
+          h("div", { class: "qmeta" }, [c.watching, d.required ? `${clock(d.current * 60)} / ${clock(d.required * 60)}` : "", many ? login : "",
             c.connected ? "" : "link your account to claim"].filter(Boolean).join(" · "))))],
       h("span", { class: `badge${c.watching ? " active" : ""}`, title: tip }, status),
       c.added ? h("button", { class: "link", title: "Remove from the queue", "aria-label": "Remove", onclick: async () => {
