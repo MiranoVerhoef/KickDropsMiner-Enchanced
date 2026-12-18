@@ -391,6 +391,26 @@ class TwitchMiner:
         saved = self.store.load() or {}
         first = not saved.get("subs_synced")
         subs = []
+        everything = None
+        try:
+            everything = self._call(self.client.all_subs)
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            everything = None
+        gift_ids = {g["id"] for g in found}
+        for own in everything or []:
+            if own["kind"] == "gift" or own["id"] in gift_ids:
+                continue
+            ends = _iso_utc(str(own["ends_at"]).replace("Z", "+00:00"))
+            if ends:
+                # one entry per subscription (its id stays the same when it renews)
+                subs.append({
+                    "key": f"twitch|{self.login}|{own['channel'].lower()}|{own['kind']}|{own['id']}",
+                    "platform": "twitch", "kind": own["kind"], "account": self.login, "channel": own["channel"],
+                    "tier": own["tier"], "gifter": "", "received_at": "" if first else _now_iso(), "ends_at": ends,
+                    "renews": own.get("renews", False), "source": "twitch", "update": True,
+                })
         for g in found:
             ends = _iso_utc(str(g["ends_at"]).replace("Z", "+00:00"))
             if not ends:
@@ -401,7 +421,7 @@ class TwitchMiner:
                 "received_at": "" if first else _now_iso(), "ends_at": ends, "source": "twitch",
             })
         new = self.on_subs(subs, first) or []
-        for sub in new:
+        for sub in [n for n in new if n.get("kind", "gift") == "gift"]:
             self._log(f"🎁 [{self.login}] {sub['tier'] or 'Sub'} Gift Sub from {sub['gifter'] or 'Anonymous'} "
                       f"for {sub['channel']}, ends at {sub['ends_at'][:16].replace('T', ' ')} UTC", sub["channel"])
         if first:
@@ -869,12 +889,17 @@ class TwitchMiner:
         self._target_at = 0
 
     def drops_snapshot(self):
+        settings = self.settings()
         with self._lock:
             target = self.drop_target
+            wanted = {c["id"]: anywhere for c, anywhere in wanted_campaigns(self.campaigns, settings)}
             out = []
             for c in self.campaigns.values():
+                # wanted: farmed when a channel fits; anywhere: also on channels you don't follow
                 out.append({**c, "drops": [dict(d) for d in c["drops"]],
-                            "watching": target[0].name if target and target[1] == c["id"] else ""})
+                            "watching": target[0].name if target and target[1] == c["id"] else "",
+                            "wanted": c["id"] in wanted and settings.get("twitch_drops", True),
+                            "anywhere": bool(wanted.get(c["id"]))})
         out.sort(key=lambda c: c["ends_at"] or "9999")
         return {"login": self.login, "campaigns": out, "target": target[0].name if target else ""}
 

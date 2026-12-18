@@ -138,7 +138,11 @@ class PointsMixin:
                 if old:
                     if sub.get("received_at") and (not old.get("received_at") or sub["received_at"] < old["received_at"]):
                         old["received_at"] = sub["received_at"]
+                    if sub.get("update"):  # your own subs: renewals move the end date
+                        old.update(ends_at=sub.get("ends_at") or old.get("ends_at"), renews=sub.get("renews", False),
+                                   tier=sub.get("tier") or old.get("tier"))
                     continue
+                sub.pop("update", None)
                 known[sub["key"]] = sub
                 subs.append(sub)
                 added.append(sub)
@@ -151,7 +155,8 @@ class PointsMixin:
                 pass
             if notify_new:
                 for sub in added:
-                    self._notify_gift_sub(sub)
+                    if sub.get("kind", "gift") == "gift":
+                        self._notify_gift_sub(sub)
         return added
 
     def _notify_gift_sub(self, sub):

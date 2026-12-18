@@ -211,6 +211,8 @@ Not yet: Google publishes no Chrome for ARM Linux, so the Docker image is x86-64
 
 <div align="center">
 
-Based on the original Kick Drop Miner by [HyperBeats](https://github.com/HyperBeats). Not affiliated with Kick.
+Based on the original Kick Drop Miner by [HyperBeats](https://github.com/HyperBeats). The Twitch part builds on [Twitch Channel Points Miner](https://github.com/mpforce1/Twitch-Channel-Points-Miner) (GPL-3.0). Not affiliated with Kick or Twitch.
+
+Licensed under the [GNU GPL v3.0](LICENSE).
 
 </div>

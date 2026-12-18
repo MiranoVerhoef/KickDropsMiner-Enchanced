@@ -39,6 +39,7 @@ COPY core ./core
 COPY utils ./utils
 COPY docker ./docker
 COPY docs/release-notes ./docs/release-notes
+COPY LICENSE ./LICENSE
 
 # Shown in the web interface; the workflow passes the app version.
 ARG KDM_VERSION=dev

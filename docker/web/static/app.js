@@ -517,10 +517,14 @@ function renderTwitchCampaigns() {
 // Main menu: the Twitch drops being farmed, as queue rows with a Twitch chip.
 function twitchQueueRows() {
   const rows = [];
+  let waiting = 0;
+  const order = (c) => (c.watching ? 0 : c.drops.some((d) => d.current > 0 && !d.claimed) ? 1 : 2);
   for (const account of twitchDrops) {
+    account.campaigns = [...(account.campaigns || [])].sort((a, b) => order(a) - order(b) || String(a.ends_at).localeCompare(String(b.ends_at)));
     for (const c of account.campaigns || []) {
       const open = c.drops.filter(isOpen);
-      if (!c.connected || !open.length || !(c.watching || open.some((d) => d.current > 0))) continue;
+      if (!c.connected || !open.length) continue;
+      if (!(c.watching || c.anywhere || open.some((d) => d.current > 0))) { if (c.wanted) waiting += 1; continue; }
       const d = open.find((x) => x.current < x.required) || open[0];
       rows.push(h("tr", {},
         h("td", { class: "order" }, ""),
@@ -533,10 +537,17 @@ function twitchQueueRows() {
         h("td", { "data-label": "Creator" }, c.watching || ""),
         h("td", { "data-label": "Progress" }, `${d.current} / ${d.required} min`),
         h("td", { "data-label": "Account" }, account.login),
-        h("td", { "data-label": "Status" }, h("span", { class: "badge" }, c.watching ? "Watching" : "Waiting for a channel")),
+        h("td", { "data-label": "Status" }, h("span", { class: "badge", title: c.watching ? "" : c.anywhere
+          ? "No live channel with drops for this game right now"
+          : "Waiting until a channel you follow streams this game. Add the game to your auto-add list to watch any channel." },
+          c.watching ? "Watching" : c.anywhere ? "No channel live" : "Waiting for a followed channel")),
         h("td", {}, "")));
     }
   }
+  if (waiting) rows.push(h("tr", {}, h("td", {}, ""), h("td", { colspan: "6", class: "muted" },
+    h("span", { class: "twitch-chip" }, "Twitch"),
+    `${waiting} more campaign${waiting === 1 ? "" : "s"} wait for a channel you follow to stream the game. `,
+    h("button", { class: "link", onclick: () => { showPage("drops"); showDropsTab("twitch"); } }, "See them in Browse drops"))));
   return rows;
 }
 
@@ -1256,19 +1267,20 @@ function renderSubRows() {
     && (!account || s.account === account) && (!search || `${s.channel} ${s.gifter}`.toLowerCase().includes(search)));
   shown.sort((a, b) => (active ? 1 : -1) * (new Date(a.ends_at) - new Date(b.ends_at)));
   $("subs-empty").textContent = !subs.length
-    ? "No gift subs yet. Gift subs you get while the miner sits in a channel show up here. Import your old Twitch miner under Settings to bring in the ones from its logs."
+    ? "No subs yet. Your Twitch and Kick subs show up here, gifted, Prime and your own; new gift subs get a notification. Import your old Twitch miner under Settings to bring in older gift subs from its logs."
     : active ? "No active subs. Ended ones are on the History tab." : "Nothing here. Try another platform or account, or clear the search.";
   $("subs-empty").classList.toggle("hidden", shown.length > 0);
   $("subs-rows").replaceChildren(...shown.map((s) => {
     const left = (new Date(s.ends_at).getTime() - now) / 864e5, days = Math.floor(left);
     const ends = new Date(s.ends_at);
     const leftText = !s.active ? `Ended ${ends.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
-      : days <= 0 ? "Ends today" : days === 1 ? "in 1 day" : `in ${days} days`;
+      : days <= 0 ? (s.renews ? "Renews today" : "Ends today")
+      : `${s.renews ? "renews " : ""}in ${days} day${days === 1 ? "" : "s"}`;
     const kick = s.platform === "kick";
     return h("tr", {},
       h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(s.channel.toLowerCase())}` }, s.channel.slice(0, 1).toUpperCase()), h("b", {}, s.channel)),
       h("td", { class: "wide-only" }, s.tier || "Sub"),
-      h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : "You"),
+      h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : s.kind === "prime" ? "Prime" : "You"),
       h("td", { class: "wide-only muted", title: s.received_at ? new Date(s.received_at).toLocaleString() : "Unknown" },
         s.received_at ? new Date(s.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""),
       h("td", { title: `Ends ${ends.toLocaleString()}` },

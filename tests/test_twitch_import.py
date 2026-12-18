@@ -241,3 +241,24 @@ class AliasMergeTests(unittest.TestCase):
             self.assertEqual([], svc._twitch_find_alias("a"))
             self.assertIn("balances match on 0 of 3", logged[0])
 
+
+class KickSubsTests(unittest.TestCase):
+    def test_gift_and_own_sub_are_read(self):
+        from core.service.kick_subs import parse_kick_subscriptions
+        payload = {"data": [
+            {"id": 7, "channel": {"slug": "xqc", "user": {"username": "xQc"}}, "expires_at": "2026-12-30T10:00:00Z",
+             "gifter": {"username": "Mantax69"}, "created_at": "2026-11-30T10:00:00Z", "tier": 1},
+            {"id": 8, "channel": {"slug": "adin"}, "renews_at": "2027-01-05 12:00:00", "auto_renew": True},
+            {"id": 9, "channel": {}, "expires_at": "2026-12-30T10:00:00Z"},
+        ]}
+        gift, own = parse_kick_subscriptions(payload, "mrsnuggle")
+        self.assertEqual(("gift", "xQc", "Mantax69", "Tier 1", "kick|mrsnuggle|xqc|2026-12-30T10:00"),
+                         (gift["kind"], gift["channel"], gift["gifter"], gift["tier"], gift["key"]))
+        self.assertEqual(("paid", "adin", "2027-01-05T12:00:00+00:00", True, "kick|mrsnuggle|adin|paid|8"),
+                         (own["kind"], own["channel"], own["ends_at"], own["renews"], own["key"]))
+
+    def test_unknown_shapes_give_nothing(self):
+        from core.service.kick_subs import parse_kick_subscriptions
+        self.assertEqual([], parse_kick_subscriptions({"message": "x"}, "a"))
+        self.assertEqual([], parse_kick_subscriptions(None, "a"))
+

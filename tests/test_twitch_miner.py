@@ -129,6 +129,19 @@ class MinerTests(unittest.TestCase):
         miner._sync_gift_subs()
         self.assertFalse(out["subs"][-1][1])
 
+    def test_own_and_prime_subs_are_added_next_to_gifts(self):
+        miner, out = make_miner()
+        miner.client.all_subs = lambda: [
+            {"id": "g1", "channel": "MikaRS", "channel_id": "9", "gifter": "Mantax69", "tier": "Tier 1",
+             "ends_at": "2026-12-25T18:50:00Z", "kind": "gift"},
+            {"id": "p1", "channel": "shroud", "channel_id": "10", "gifter": "", "tier": "Tier 1",
+             "ends_at": "2027-01-02T10:00:00Z", "kind": "prime", "renews": False}]
+        miner._sync_gift_subs()
+        subs, _first = out["subs"][-1]
+        self.assertEqual([("gift", "MikaRS"), ("prime", "shroud")], [(x["kind"], x["channel"]) for x in subs[::-1]])
+        prime = [x for x in subs if x["kind"] == "prime"][0]
+        self.assertEqual("twitch|miranov|shroud|prime|p1", prime["key"])
+
 
 BET = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000, "minimum_points": 0,
        "stealth_mode": False, "delay_mode": "FROM_END", "delay": 6}

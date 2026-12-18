@@ -397,22 +397,36 @@ class TwitchClient:
         return out
 
     def gift_subs(self):
-        """Subscriptions gifted to this account: [{id, channel, channel_id, gifter, tier, ends_at, product}]."""
+        """Subscriptions gifted to this account: [{id, channel, channel_id, gifter, tier, ends_at, kind}]."""
+        return self._subscription_benefits("GIFT")
+
+    def all_subs(self):
+        """Every subscription of this account (gifts, Prime, paid), or None when Twitch won't list them."""
+        try:
+            return self._subscription_benefits("ALL")
+        except TwitchError:
+            return None
+
+    def _subscription_benefits(self, kind_filter):
         subs, cursor = [], ""
         for _ in range(20):
             data = self.gql("SubscriptionsManagement_SubscriptionBenefits",
-                            {"cursor": cursor, "filter": "GIFT", "limit": 100, "platform": "WEB"})
+                            {"cursor": cursor, "filter": kind_filter, "limit": 100, "platform": "WEB"})
             pages = dig(data, "currentUser", "subscriptionBenefits") or {}
             for edge in pages.get("edges") or []:
                 node = edge.get("node") or {}
                 user = node.get("user") or {}
-                if not node.get("endsAt") or not user.get("login"):
+                ends = node.get("endsAt") or node.get("renewsAt")
+                if not ends or not user.get("login"):
                     continue
                 tier = str(node.get("tier") or "")
+                gifter = dig(node, "gift", "gifter", "displayName") or ""
+                is_gift = kind_filter == "GIFT" or bool(gifter) or bool(dig(node, "gift", "isGift"))
+                kind = "gift" if is_gift else "prime" if node.get("purchasedWithPrime") else "paid"
                 subs.append({
                     "id": str(node.get("id") or ""), "channel": user.get("displayName") or user["login"],
-                    "channel_id": str(user.get("id") or ""), "ends_at": node["endsAt"],
-                    "gifter": dig(node, "gift", "gifter", "displayName") or "",
+                    "channel_id": str(user.get("id") or ""), "ends_at": ends, "gifter": gifter, "kind": kind,
+                    "renews": bool(node.get("renewsAt")) and not node.get("endsAt"),
                     "tier": f"Tier {tier[0]}" if tier[:1].isdigit() else (dig(node, "product", "displayName") or ""),
                 })
                 cursor = edge.get("cursor") or cursor

@@ -18,6 +18,7 @@ from core.service.transfer import TransferMixin
 from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
 from core.service.twitch import TwitchMixin
+from core.service.kick_subs import KickSubsMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
                    "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all")
@@ -25,7 +26,7 @@ TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids"
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -85,6 +86,7 @@ class WinUIBackend(
         threading.Thread(target=self._farm_loop, daemon=True).start()
         threading.Thread(target=self._planner_loop, daemon=True).start()
         self._twitch_init()
+        self._kick_subs_init()
 
     def handle(self, command, payload=None):
         payload = payload or {}
