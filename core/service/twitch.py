@@ -155,6 +155,24 @@ class TwitchMixin:
         self._twitch_sync_miners()
         self._emit_state()
 
+    def _twitch_drops_running(self, running):
+        """Start/Stop queue: Twitch drops follow the Kick queue; channel points keep going."""
+        if getattr(self, "_shutting_down", False):
+            return  # closing the app isn't the user stopping the queue
+        if bool(getattr(self.config, "twitch_drops_paused", False)) == (not running):
+            return
+        self.config.twitch_drops_paused = not running
+        self.config.save()
+        if getattr(self, "_twitch_miners", None):
+            self._log("Twitch drops " + ("started" if running else "stopped; channel points keep going"),
+                      "Queue", "", platform="twitch")
+        for miner in list(getattr(self, "_twitch_miners", {}).values()):
+            miner.drops_changed()
+
+    def _twitch_skip(self):
+        """Skip creator for Twitch: the names of the drop channels left."""
+        return [name for name in (m.skip_drop_channel() for m in list(getattr(self, "_twitch_miners", {}).values())) if name]
+
     def twitch_rename_account(self, payload):
         """The name shown here; the Twitch account itself stays as it is."""
         login = str((payload or {}).get("login") or "").lower()
@@ -193,6 +211,7 @@ class TwitchMixin:
         settings["twitch_added_drops"] = list(getattr(self.config, "twitch_added_drops", []) or [])
         settings["twitch_drop_order"] = list(getattr(self.config, "twitch_drop_order", []) or [])
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
+        settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
         settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings

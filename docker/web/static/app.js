@@ -139,7 +139,8 @@ function renderMain() {
   const kickText = state.status || "Ready";
   const twitchText = twitchNow.length
     ? twitchNow.map((w) => `${w.channel}: ${w.drop.current} / ${w.drop.required} min`).join(" · ")
-    : (state.twitch_accounts || []).length ? "no drop to watch" : "";
+    : !(state.twitch_accounts || []).length ? ""
+    : state.settings?.twitch_drops_paused ? "drops stopped (Start queue starts them)" : "no drop to watch";
   $("status").replaceChildren(h("span", { class: "kick-chip" }, "Kick"), kickText,
     ...(twitchText ? [h("span", { class: "twitch-chip status-gap" }, "Twitch"), twitchText] : []));
   $("status").title = [kickText, twitchText].filter(Boolean).join("\n");

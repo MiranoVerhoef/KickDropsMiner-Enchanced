@@ -187,6 +187,7 @@ class WinUIBackend(
                     "parallel_accounts": self.config.parallel_accounts,
                     "notifications": self.config.notifications,
                     "notify_kick": bool(getattr(self.config, "notify_kick", True)),
+                    "twitch_drops_paused": bool(getattr(self.config, "twitch_drops_paused", False)),
                     "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
                     "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
                     # Keys are never sent back to the screen; only whether they are set.

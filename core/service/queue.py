@@ -86,6 +86,7 @@ class QueueMixin:
             return {"ok": True, **self.state()}
 
     def start_queue(self, _payload=None):
+        self._twitch_drops_running(True)
         with self._lock:
             if self.queue_running:
                 # Already running (for example started automatically): never toggle it off here.
@@ -101,6 +102,7 @@ class QueueMixin:
             return {"ok": True, **self.state()}
 
     def stop_queue(self, _payload=None):
+        self._twitch_drops_running(False)
         with self._lock:
             self.queue_running = False
             self.queue_current_idx = None
@@ -120,7 +122,15 @@ class QueueMixin:
             return {"ok": True, **self.state()}
 
     def skip_creator(self, payload=None):
+        """Skip the Kick creator being watched and the Twitch drop channel(s)."""
         payload = payload or {}
+        skipped = [] if payload.get("item_id") else self._twitch_skip()
+        result = self._skip_kick_creator(payload)
+        if not result.get("ok") and skipped:
+            return {"ok": True, **self.state()}
+        return result
+
+    def _skip_kick_creator(self, payload):
         farm_id = payload.get("item_id")
         with self._lock:
             if not farm_id and not self.workers and self.farm_workers:

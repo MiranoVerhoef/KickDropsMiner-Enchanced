@@ -470,6 +470,21 @@ class WatchNotifyTests(unittest.TestCase):
         self.assertEqual([("Oilrats", "Rust: Hoodie"), ("B0aty", "Rust: Hoodie")], sent)
 
 
+class QueueButtonTests(unittest.TestCase):
+    def test_stop_pauses_drops_and_skip_leaves_the_channel(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        miner, _ = DropTests.miner(DropTests(), DropClient([rust]), {})
+        a = m.Channel("1", "oilrats", "Oilrats")
+        miner._set_drop_target(a, rust)
+        self.assertEqual("Oilrats", miner.skip_drop_channel())
+        self.assertIsNone(miner.drop_target)
+        self.assertGreater(miner._skip_until["1"], 0)
+        miner._set_drop_target(a, rust)
+        miner.settings = lambda: {"twitch_drops_paused": True}
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)
+
+
 class DropOrderTests(unittest.TestCase):
     def campaigns(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

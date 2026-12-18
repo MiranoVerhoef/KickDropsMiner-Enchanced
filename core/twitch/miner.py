@@ -882,8 +882,9 @@ class TwitchMiner:
         2. if the campaign may run anywhere: the biggest stream with drops on
         """
         settings = self.settings()
-        if not settings.get("twitch_drops", True):
-            self.drop_target = None
+        if not settings.get("twitch_drops", True) or settings.get("twitch_drops_paused", False):
+            if self.drop_target:
+                self._set_drop_target(None)
             return
         with self._lock:
             campaigns = dict(self.campaigns)
@@ -997,6 +998,19 @@ class TwitchMiner:
             self._log(f"📦 [{self.login}] No drop progress on {channel.name}, trying another channel.", channel)
             self.drop_target = None
             self._target_at = 0  # choose again now
+
+    def skip_drop_channel(self):
+        """Skip creator: leave the drop channel for half an hour and pick another. Its name, or "" when none."""
+        target = self.drop_target
+        if not target:
+            return ""
+        channel = target[0]
+        self._skip_until[channel.id] = time.monotonic() + 30 * 60
+        self._log(f"📦 [{self.login}] Skipped {channel.name} for drops (30 minutes).", channel)
+        self.drop_target = None
+        self._target_at = 0
+        self._report_drops()
+        return channel.name
 
     def drops_changed(self):
         """Settings changed: check campaigns and the drop channel again soon."""
