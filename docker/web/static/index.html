@@ -233,8 +233,8 @@
     <!-- Accounts -->
     <section class="page hidden" id="page-accounts">
       <header class="page-head">
-        <div><h1>Accounts</h1><p class="muted">Kick accounts used for watching. Logins are checked with Kick every few hours.</p></div>
-        <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="login-start">Add account</button></div>
+        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Kick logins are checked every few hours.</p></div>
+        <div class="row"><button id="accounts-check">Check logins</button><button id="twitch-login-start">Add Twitch account</button><button class="primary" id="login-start">Add Kick account</button></div>
       </header>
       <div class="card login hidden" id="login">
         <h3>Sign in to Kick</h3>
@@ -282,9 +282,17 @@
         </div>
         <p class="login-error hidden" id="login-error"></p>
       </div>
+      <div class="card login hidden" id="twitch-login">
+        <h3>Add a Twitch account</h3>
+        <p>Open <a id="twitch-login-link" href="https://www.twitch.tv/activate" target="_blank" rel="noopener">twitch.tv/activate</a>, sign in with the account you want to add and enter this code:</p>
+        <p class="device-code" id="twitch-login-code"></p>
+        <p class="muted" id="twitch-login-status">Waiting for you to enter the code...</p>
+        <p class="muted small">Only Twitch's sign-in token is saved (in <code>/data/twitch/accounts</code>), never your password. Removing the account here deletes it.</p>
+        <div class="row"><button id="twitch-login-copy">Copy code</button><button id="twitch-login-cancel">Cancel</button></div>
+      </div>
       <div class="card table-card">
         <table>
-          <thead><tr><th>Account</th><th>Login</th><th></th></tr></thead>
+          <thead><tr><th>Account</th><th>Platform</th><th>Status</th><th></th></tr></thead>
           <tbody id="accounts"></tbody>
         </table>
         <p class="empty muted" id="accounts-empty">No accounts yet. Add one to start watching.</p>
@@ -297,6 +305,7 @@
       <div class="tabs" role="tablist" id="settings-tabs">
         <button role="tab" data-tab="general">General</button>
         <button role="tab" data-tab="queue">Queue</button>
+        <button role="tab" data-tab="twitch">Twitch</button>
         <button role="tab" data-tab="player">Player</button>
         <button role="tab" data-tab="notifications">Notifications</button>
       </div>
@@ -315,6 +324,16 @@
           <p class="muted small">Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed.</p>
           <div class="row-buttons"><label class="button-like">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label></div>
           <p id="import-status" class="muted small"></p>
+        </div>
+        <div class="card" data-panel="twitch">
+          <h3>Channel points</h3>
+          <p class="muted small">Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them.</p>
+          <label class="switch"><input type="checkbox" data-setting="twitch_points"><span>Collect channel points</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_bonus_chests"><span>Claim bonus chests and moments</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
+          <p class="muted small">Predictions are on the Points page, under Predictions.</p>
         </div>
         <div class="card" data-panel="queue">
           <h3>Queue</h3>

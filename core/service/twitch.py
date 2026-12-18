@@ -1,0 +1,203 @@
+"""Twitch accounts: sign-in with a code at twitch.tv/activate, and a points miner per account."""
+from __future__ import annotations
+
+from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core.twitch import client as tw
+from core.twitch.miner import TwitchMiner
+
+TWITCH_ACCOUNTS_DIR = os.path.join(DATA_DIR, "twitch", "accounts")
+POINTS_EMIT_SECONDS = 20  # the Points page refreshes at most this often from live points
+
+
+class TokenStore:
+    """One account's Twitch sign-in, in its own file (like the Kick cookies)."""
+
+    def __init__(self, login):
+        self.path = os.path.join(TWITCH_ACCOUNTS_DIR, f"{login.lower()}.json")
+        self._lock = threading.Lock()
+
+    def load(self):
+        with self._lock:
+            try:
+                with open(self.path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                return data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+    def save(self, data):
+        with self._lock:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, self.path)
+
+    def delete(self):
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
+class TwitchMixin:
+    """Part of WinUIBackend: Twitch accounts and their channel points."""
+
+    def _twitch_init(self):
+        self._twitch_miners = {}  # login -> TwitchMiner
+        self._twitch_pending = {}  # login id -> {"cancel": Event}
+        self._twitch_points_emitted = 0.0
+        threading.Thread(target=self._twitch_start_later, daemon=True).start()
+
+    def _twitch_start_later(self):
+        time.sleep(3)
+        self._twitch_sync_miners()
+
+    # ---- accounts in the state -------------------------------------------------------------
+
+    def _twitch_accounts(self):
+        accounts = getattr(self.config, "twitch_accounts", None)
+        return accounts if isinstance(accounts, list) else []
+
+    def twitch_accounts_state(self):
+        rows = []
+        for account in self._twitch_accounts():
+            login = account.get("login", "")
+            miner = getattr(self, "_twitch_miners", {}).get(login)
+            status = miner.status() if miner else {}
+            if not miner:
+                state = "off" if not getattr(self.config, "twitch_points", True) else "starting"
+            else:
+                state = status.get("state", "starting")
+            rows.append({
+                "id": f"twitch:{login}", "login": login, "name": account.get("name") or login, "platform": "twitch",
+                "state": state, "error": status.get("error", ""), "channels": status.get("channels", 0),
+                "online": status.get("online", 0), "watching": status.get("watching", []),
+            })
+        return rows
+
+    # ---- sign-in -------------------------------------------------------------------------
+
+    def twitch_login_start(self, _payload=None):
+        device_id = tw.new_device_id()
+        try:
+            code = tw.start_device_login(device_id)
+        except tw.TwitchError as exc:
+            return {"ok": False, "error": str(exc)}
+        login_id = uuid.uuid4().hex
+        cancel = threading.Event()
+        self._twitch_pending[login_id] = {"cancel": cancel}
+        threading.Thread(target=self._twitch_wait_for_code, args=(login_id, device_id, code, cancel),
+                         daemon=True).start()
+        self._log(f"Twitch sign-in: open {code['verification_uri']} and enter {code['user_code']}", "Accounts", "")
+        return {"ok": True, "login_id": login_id, "user_code": code["user_code"],
+                "verification_uri": code["verification_uri"], "expires_in": int(code["expires_in"])}
+
+    def twitch_login_cancel(self, payload):
+        pending = self._twitch_pending.pop((payload or {}).get("login_id"), None)
+        if pending:
+            pending["cancel"].set()
+        return {"ok": True}
+
+    def _twitch_wait_for_code(self, login_id, device_id, code, cancel):
+        deadline = time.monotonic() + int(code["expires_in"])
+        interval = max(2, int(code.get("interval") or 5))
+        try:
+            while not cancel.wait(interval):
+                if time.monotonic() > deadline:
+                    raise tw.TwitchError("The code expired. Start the sign-in again.")
+                token = tw.poll_device_login(device_id, code["device_code"])
+                if token:
+                    who = tw.validate(token["access_token"])
+                    self._twitch_add_account(who, token, device_id)
+                    self.emit({"type": "twitch_login", "ok": True, "login_id": login_id, "login": who["login"]})
+                    return
+        except tw.TwitchError as exc:
+            self.emit({"type": "twitch_login", "ok": False, "login_id": login_id, "error": str(exc)})
+        finally:
+            self._twitch_pending.pop(login_id, None)
+
+    def _twitch_add_account(self, who, token, device_id):
+        login = who["login"].lower()
+        TokenStore(login).save({"access_token": token["access_token"], "refresh_token": token.get("refresh_token", ""),
+                                "device_id": device_id, "login": login, "user_id": who["user_id"],
+                                "subs_synced": bool((TokenStore(login).load() or {}).get("subs_synced"))})
+        with self._lock:
+            accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
+            accounts.append({"login": login, "user_id": who["user_id"], "name": who["login"]})
+            self.config.twitch_accounts = accounts
+            self.config.save()
+        self._log(f"Signed in to Twitch as {login}", "Accounts", login)
+        old = self._twitch_miners.pop(login, None)
+        if old:
+            old.stop()
+        self._twitch_sync_miners()
+        self._emit_state()
+
+    def twitch_remove_account(self, payload):
+        login = str((payload or {}).get("login") or "").lower()
+        if not login:
+            return {"ok": False, "error": "Missing account"}
+        miner = self._twitch_miners.pop(login, None)
+        if miner:
+            miner.stop()
+        with self._lock:
+            self.config.twitch_accounts = [a for a in self._twitch_accounts() if a.get("login") != login]
+            self.config.save()
+        TokenStore(login).delete()
+        self._log(f"Removed Twitch account {login} (its points history stays)", "Accounts", login)
+        return {"ok": True, **self.state()}
+
+    # ---- miners --------------------------------------------------------------------------
+
+    def _twitch_settings(self):
+        return {key: bool(getattr(self.config, key, True)) for key in (
+            "twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks", "twitch_chat",
+            "twitch_predictions")}
+
+    def _twitch_sync_miners(self):
+        """Start a miner for every signed-in account (when Twitch points are on), stop the rest."""
+        if getattr(self, "_shutting_down", False):
+            return
+        wanted = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
+        if not getattr(self.config, "twitch_points", True):
+            wanted = set()
+        for login in list(self._twitch_miners):
+            miner = self._twitch_miners[login]
+            if login not in wanted or miner.state == "stopped":
+                miner.stop()
+                self._twitch_miners.pop(login, None)
+        for login in sorted(wanted - set(self._twitch_miners)):
+            store = TokenStore(login)
+            if not store.load().get("access_token"):
+                continue
+            miner = TwitchMiner(
+                store, self._twitch_settings,
+                on_log=lambda message, channel, login=login: self._log(message, "Twitch points", channel),
+                on_points=self._twitch_points,
+                on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),
+                on_status=self._emit_state,
+            )
+            self._twitch_miners[login] = miner
+            miner.start()
+
+    def _twitch_points(self, account, channel, balance, reason, event):
+        self.add_points(account, channel, balance, reason, event)
+        now = time.monotonic()
+        if now - self._twitch_points_emitted >= POINTS_EMIT_SECONDS:
+            self._twitch_points_emitted = now
+            try:
+                self.emit({"type": "points"})
+            except Exception:
+                pass
+
+    def _twitch_stop_all(self):
+        for miner in list(getattr(self, "_twitch_miners", {}).values()):
+            miner.stop()
+        getattr(self, "_twitch_miners", {}).clear()
+        for pending in list(getattr(self, "_twitch_pending", {}).values()):
+            pending["cancel"].set()

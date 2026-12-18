@@ -94,6 +94,11 @@ public sealed partial class SettingsPage : Page
         }
         GeneralPanel.Visibility = tab == "general" ? Visibility.Visible : Visibility.Collapsed;
         QueuePanel.Visibility = tab == "queue" ? Visibility.Visible : Visibility.Collapsed;
+        TwitchPanel.Visibility = tab == "twitch" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "twitch")
+        {
+            _ = LoadTwitchSwitchesAsync();
+        }
         PlayerPanel.Visibility = tab == "player" ? Visibility.Visible : Visibility.Collapsed;
         NotificationsPanel.Visibility = tab == "notifications" ? Visibility.Visible : Visibility.Collapsed;
         if (tab == "queue" && _knownGames.Count == 0)
@@ -362,6 +367,43 @@ public sealed partial class SettingsPage : Page
         UpdateStatusText.Text = $"Version {UpdateService.CurrentVersion.ToString(3)}";
         ApplyTheme(State.ThemeMode);
         _loading = false;
+    }
+
+    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
+    private bool _fillingTwitch;
+
+    private async Task LoadTwitchSwitchesAsync()
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("state");
+        if (result is not { } data || !data.TryGetProperty("settings", out var settings))
+        {
+            return;
+        }
+        _fillingTwitch = true;
+        foreach (var toggle in TwitchSwitches)
+        {
+            toggle.IsOn = !settings.TryGetProperty((string)toggle.Tag, out var value) || value.ValueKind != System.Text.Json.JsonValueKind.False;
+        }
+        _fillingTwitch = false;
+        UpdateTwitchSwitches();
+    }
+
+    private void UpdateTwitchSwitches()
+    {
+        foreach (var toggle in TwitchSwitches.Skip(1))
+        {
+            toggle.IsEnabled = TwitchPointsSwitch.IsOn;
+        }
+    }
+
+    private async void TwitchSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        UpdateTwitchSwitches();
+        if (_fillingTwitch || sender is not ToggleSwitch toggle || toggle.Tag is not string key)
+        {
+            return;
+        }
+        await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = toggle.IsOn });
     }
 
     private async void Setting_Toggled(object sender, RoutedEventArgs e)

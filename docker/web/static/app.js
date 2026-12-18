@@ -617,12 +617,48 @@ $("logs-clear").onclick = () => {
 
 // ---- accounts ------------------------------------------------------------------
 
+const TWITCH_STATES = { running: "Earning points", sign_in: "Sign in again", error: "Paused, retrying", off: "Twitch points off" };
+
+function twitchRow(a) {
+  const detail = a.state === "running"
+    ? `${a.online} of ${a.channels} channels live${a.watching.length ? ` · watching ${a.watching.join(", ")}` : ""}` : a.error;
+  return h("tr", {},
+    h("td", {}, h("b", {}, a.name), h("div", { class: "meta" }, `@${a.login}`)),
+    h("td", {}, h("span", { class: "rarity platform-twitch" }, "Twitch")),
+    h("td", {}, h("span", { class: `badge ${a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : ""}` }, TWITCH_STATES[a.state] || "Starting"),
+      detail ? h("div", { class: "meta" }, detail) : null),
+    h("td", { style: "text-align:right" },
+      a.state === "sign_in" ? h("button", { class: "link", onclick: startTwitchLogin }, "Sign in again") : null,
+      h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? This signs it out of Twitch here; its points history stays.`)) command("twitch_remove_account", { login: a.login }); } }, "Remove")));
+}
+
+let twitchLoginId = "";
+async function startTwitchLogin() {
+  const result = await command("twitch_login_start");
+  if (!result.ok) { toast("Twitch sign-in", result.error || "Didn't work"); return; }
+  twitchLoginId = result.login_id;
+  $("twitch-login-code").textContent = result.user_code;
+  $("twitch-login-link").href = result.verification_uri;
+  $("twitch-login-status").textContent = "Waiting for you to enter the code...";
+  $("twitch-login").classList.remove("hidden");
+  $("twitch-login").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function twitchLoginDone(event) {
+  if (event.login_id !== twitchLoginId) return;
+  if (event.ok) { $("twitch-login").classList.add("hidden"); twitchLoginId = ""; toast("Twitch", `Signed in as ${event.login}`); command("state"); }
+  else $("twitch-login-status").textContent = event.error || "Sign-in failed.";
+}
+$("twitch-login-start").onclick = startTwitchLogin;
+$("twitch-login-cancel").onclick = () => { command("twitch_login_cancel", { login_id: twitchLoginId }); twitchLoginId = ""; $("twitch-login").classList.add("hidden"); };
+$("twitch-login-copy").onclick = () => navigator.clipboard?.writeText($("twitch-login-code").textContent);
+
 function renderAccounts() {
-  const accounts = state.accounts || [];
-  $("accounts-empty").classList.toggle("hidden", accounts.length > 0);
+  const accounts = state.accounts || [], twitch = state.twitch_accounts || [];
+  $("accounts-empty").classList.toggle("hidden", accounts.length + twitch.length > 0);
   $("accounts").replaceChildren(...accounts.map((a) => h("tr", {},
     h("td", {}, h("b", {}, a.name || a.id),
       a.kick_username && a.kick_username !== a.name ? h("div", { class: "meta" }, `@${a.kick_username}`) : null),
+    h("td", {}, h("span", { class: "rarity platform-kick" }, "Kick")),
     h("td", {}, a.login_status === "expired"
       ? h("span", { class: "badge expired" }, "Login expired · sign in again")
       : h("span", { class: `badge ${a.login_status === "ok" ? "active" : ""}` },
@@ -630,7 +666,8 @@ function renderAccounts() {
     h("td", { style: "text-align:right" },
       h("button", { class: "link", onclick: () => startLogin(a.id) }, "Sign in again"),
       h("button", { class: "link", onclick: () => { const name = prompt(`Name shown here${a.kick_username ? ` (the Kick account stays @${a.kick_username})` : ""}`, a.name); if (name) command("rename_account", { account_id: a.id, name }); } }, "Rename"),
-      h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove")))));
+      h("button", { class: "link danger", onclick: () => { if (confirm(`Remove ${a.name}? Its saved Kick login is deleted.`)) command("remove_account", { account_id: a.id }); } }, "Remove"))),
+  ), ...twitch.map(twitchRow));
 }
 
 let info = { vnc: true, vnc_url: "", vnc_token: "" };
@@ -1085,6 +1122,7 @@ function connect() {
       case "points": if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
       case "twitch_import": importDone(event); break;
+      case "twitch_login": twitchLoginDone(event); break;
       case "drops_campaign":
         // The shown list stays until the new one is complete (refreshDrops replaces it).
         $("drops-status").textContent = `Loading Kick drops… ${event.loaded} of ${event.total}`;

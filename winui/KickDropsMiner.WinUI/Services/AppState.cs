@@ -11,6 +11,10 @@ public sealed class AppState : INotifyPropertyChanged
 {
     public ObservableCollection<DropItem> Drops { get; } = [];
     public ObservableCollection<AccountItem> Accounts { get; } = [];
+
+    /// <summary>Kick and Twitch accounts together, for the Accounts page.</summary>
+    public ObservableCollection<AccountItem> AllAccounts { get; } = [];
+    private readonly List<AccountItem> _twitchAccounts = [];
     public ObservableCollection<LogEntry> Logs { get; } = [];
 
     /// <summary>Rows being watched right now (drops and reward case streams), for the "Now watching" cards.</summary>
@@ -305,7 +309,7 @@ public sealed class AppState : INotifyPropertyChanged
                 {
                     ApplyDropHistory(drops);
                 }
-                else if (typeValue is "points" or "subscriptions" or "twitch_import")
+                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login")
                 {
                     PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }
@@ -382,6 +386,11 @@ public sealed class AppState : INotifyPropertyChanged
         {
             SyncAccounts(accounts);
         }
+        if (root.TryGetProperty("twitch_accounts", out var twitchAccounts) && twitchAccounts.ValueKind == JsonValueKind.Array)
+        {
+            SyncTwitchAccounts(twitchAccounts);
+        }
+        SyncAllAccounts();
         SyncProfile();
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
@@ -521,6 +530,46 @@ public sealed class AppState : INotifyPropertyChanged
 
         HasActiveStreams = ActiveStreams.Count > 0;
         ShowWaiting = QueueRunning && !HasActiveStreams;
+    }
+
+    private void SyncTwitchAccounts(JsonElement accounts)
+    {
+        var incoming = accounts.EnumerateArray().ToList();
+        _twitchAccounts.RemoveAll(a => incoming.All(d => ReadString(d, "id") != a.Id));
+        foreach (var data in incoming)
+        {
+            var id = ReadString(data, "id");
+            var item = _twitchAccounts.FirstOrDefault(a => a.Id == id);
+            if (item is null)
+            {
+                item = new AccountItem { Id = id, Platform = "twitch", Login = ReadString(data, "login") };
+                _twitchAccounts.Add(item);
+            }
+            item.Name = ReadString(data, "name");
+            item.TwitchState = ReadString(data, "state");
+            var watching = data.TryGetProperty("watching", out var w) && w.ValueKind == JsonValueKind.Array
+                ? w.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList()
+                : [];
+            var online = ReadNullableInt(data, "online") ?? 0;
+            var channels = ReadNullableInt(data, "channels") ?? 0;
+            item.TwitchDetail = item.TwitchState == "running"
+                ? $"{online} of {channels} channels live" + (watching.Count > 0 ? $" · watching {string.Join(", ", watching)}" : "")
+                : ReadString(data, "error");
+        }
+    }
+
+    private void SyncAllAccounts()
+    {
+        var wanted = Accounts.Concat(_twitchAccounts).ToList();
+        if (wanted.SequenceEqual(AllAccounts))
+        {
+            return;
+        }
+        AllAccounts.Clear();
+        foreach (var account in wanted)
+        {
+            AllAccounts.Add(account);
+        }
     }
 
     private void SyncAccounts(JsonElement accounts)

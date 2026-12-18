@@ -17,6 +17,7 @@ from core.service.planner import PlannerMixin
 from core.service.transfer import TransferMixin
 from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
+from core.service.twitch import TwitchMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
                    "twitch_chat", "twitch_predictions")
@@ -24,7 +25,7 @@ TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids"
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -83,6 +84,7 @@ class WinUIBackend(
         threading.Thread(target=self._account_check_loop, daemon=True).start()
         threading.Thread(target=self._farm_loop, daemon=True).start()
         threading.Thread(target=self._planner_loop, daemon=True).start()
+        self._twitch_init()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -122,6 +124,9 @@ class WinUIBackend(
             "points_predictions": self.points_predictions,
             "subscriptions": self.subscriptions,
             "twitch_import": self.twitch_import,
+            "twitch_login_start": self.twitch_login_start,
+            "twitch_login_cancel": self.twitch_login_cancel,
+            "twitch_remove_account": self.twitch_remove_account,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)
@@ -156,6 +161,7 @@ class WinUIBackend(
                     if not item.get("claimed")
                 ] + self._farm_rows(),
                 "reward_cases": self._reward_case_rows(),
+                "twitch_accounts": self.twitch_accounts_state(),
                 "settings": {
                     "mute": self.config.mute,
                     "show_in_viewer": bool(getattr(self.config, "show_in_viewer", True)),
@@ -252,6 +258,8 @@ class WinUIBackend(
                 # A game just chosen: add its drops now instead of at the next 15-minute round.
                 threading.Thread(target=self._auto_add_drops, daemon=True).start()
             self.config.save()
+            if "twitch_points" in payload:
+                threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
             if "show_in_viewer" in payload:
                 self._place_in_viewer(reposition=True)
             for worker in list(self.workers.values()):
@@ -272,6 +280,7 @@ class WinUIBackend(
                 return {"ok": True}
             self._shutting_down = True
         self.stop_queue()
+        self._twitch_stop_all()
         for driver in list(self._login_drivers.values()):
             try:
                 driver.quit()

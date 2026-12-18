@@ -99,6 +99,7 @@ SETTINGS = {
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()
+    "twitch_accounts": ([], _as_is),  # [{login, user_id, name}]; sign-ins are in twitch/accounts/<login>.json
     "default_account_id": (None, _as_is),
     "account_selection_mode": ("default", _as_is),
 }

@@ -31,6 +31,7 @@
         <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
             <SelectorBarItem Text="General" Tag="general" IsSelected="True" />
             <SelectorBarItem Text="Queue" Tag="queue" />
+            <SelectorBarItem Text="Twitch" Tag="twitch" />
             <SelectorBarItem Text="Player" Tag="player" />
             <SelectorBarItem Text="Notifications" Tag="notifications" />
         </SelectorBar>
@@ -167,6 +168,24 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- Twitch: channel points on every followed channel -->
+                <StackPanel x:Name="TwitchPanel" Spacing="12" Visibility="Collapsed">
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="4">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Channel points" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them." />
+                            <ToggleSwitch x:Name="TwitchPointsSwitch" Tag="twitch_points" Header="Collect channel points" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchChestsSwitch" Tag="twitch_bonus_chests" Header="Claim bonus chests and moments" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchRaidsSwitch" Tag="twitch_follow_raids" Header="Follow raids" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Header="Keep watch streaks (watch new streams first)" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Header="Sit in chat of live channels (never types)" Toggled="TwitchSwitch_Toggled" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="Predictions are on the Points page, under Predictions." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
                 <!-- Player -->
                 <Border x:Name="PlayerPanel" Style="{StaticResource SettingsCard}" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">

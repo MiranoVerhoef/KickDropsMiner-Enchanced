@@ -61,6 +61,7 @@ ALLOWED_COMMANDS = {
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
+    "twitch_login_start", "twitch_login_cancel", "twitch_remove_account",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
