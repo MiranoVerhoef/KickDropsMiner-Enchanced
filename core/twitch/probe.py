@@ -54,6 +54,29 @@ def main():
             for c in campaigns[:8]:
                 print(f"  - {c.get('status')}: {c.get('name')} ({tw.dig(c, 'game', 'displayName')})")
 
+    print("\n== Where campaign details come from")
+    try:
+        games = client.drop_game_channels()
+        print(f"games with a drops stream live: {len(games)}")
+        game, channel = next(iter(games.items()), (None, None))
+        if channel:
+            answer = client._post_gql({"query": client._VIEWER_CAMPAIGNS, "variables": {"id": channel}})
+            listed = tw.dig(answer.get("data") or {}, "channel", "viewerDropCampaigns")
+            print(f"channel campaigns ({game}): " + ("null" if listed is None else
+                  ", ".join(f"{c.get('name')} [{len(c.get('timeBasedDrops') or [])} drops]" for c in listed) or "none"))
+            for error in answer.get("errors") or []:
+                print(f"error: {error.get('message')}")
+            short = (tw.dig(client.query(client._CHANNEL_CAMPAIGNS, {"id": channel}), "channelDropCampaignsProgress") or [])
+            for c in short[:3]:
+                for name, text, variables in (("user details", client._DETAILS, {"user": str(client.user_id), "id": c["id"]}),
+                                              ("root details", client._ROOT_DETAILS, {"id": c["id"]})):
+                    answer = client._post_gql({"query": text, "variables": variables})
+                    raw = tw.dig(answer.get("data") or {}, "user", "dropCampaign") or tw.dig(answer.get("data") or {}, "dropCampaign")
+                    print(f"  {c.get('name')}: {name} -> " + ("null" if not raw else f"{len(raw.get('timeBasedDrops') or [])} drops")
+                          + "".join(f" (error: {e.get('message')})" for e in answer.get("errors") or []))
+    except Exception as exc:
+        print(f"failed: {exc}")
+
     print("\n== Through the app")
     try:
         try:
@@ -61,8 +84,8 @@ def main():
         except Exception as exc:
             print(f"follows failed: {exc}")
             ids = []
-        found = client.drop_campaigns(ids, ["Rust", "Marvel Rivals", "Deadlock"])
-        for c in found[:15]:
+        found = client.drop_campaigns(ids + list(client.drop_game_channels().values()), ["Rust"])
+        for c in found[:60]:
             print(f"  - {c['name']} ({c['game']}): {len(c['drops'])} drops, connected={c['connected']}")
         print(f"drop_campaigns: {len(found)} campaigns; dashboard said {getattr(client, 'last_dashboard', {})}")
     except Exception as exc:

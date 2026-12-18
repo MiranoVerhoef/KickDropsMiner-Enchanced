@@ -371,6 +371,27 @@ class TwitchClient:
     _CHANNEL_CAMPAIGNS = ("query($id:ID!){channelDropCampaignsProgress(channelID:$id){id name startAt endAt "
                           "game{id name}}}")
     _GAME_CAMPAIGNS = "query($name:String!){game(name:$name){activeDropCampaigns{" + _CAMPAIGN_FIELDS + "}}}"
+    _VIEWER_CAMPAIGNS = ("query($id:ID!){channel(id:$id){viewerDropCampaigns{" + _CAMPAIGN_FIELDS
+                         + _DETAIL_FIELDS + "}}}")
+    _ROOT_DETAILS = "query($id:ID!){dropCampaign(id:$id){" + _CAMPAIGN_FIELDS + _DETAIL_FIELDS + "}}"
+    _DROP_STREAMS = ("query($c:Cursor){streams(first:30,after:$c,options:{systemFilters:[DROPS_ENABLED]}){"
+                     "edges{cursor node{broadcaster{id} game{id name}}} pageInfo{hasNextPage}}}")
+
+    def drop_game_channels(self, pages=10):
+        """{game name: channel id}: the biggest stream with drops on, for every game that has one live now."""
+        out, cursor = {}, None
+        for _ in range(pages):
+            data = self.query(self._DROP_STREAMS, {"c": cursor})
+            streams = dig(data, "streams") or {}
+            for edge in streams.get("edges") or []:
+                node = edge.get("node") or {}
+                game, channel = dig(node, "game", "name"), dig(node, "broadcaster", "id")
+                if game and channel:
+                    out.setdefault(game, str(channel))
+                cursor = edge.get("cursor") or cursor
+            if not dig(streams, "pageInfo", "hasNextPage") or not cursor:
+                break
+        return out
 
     def drop_campaigns(self, channel_ids=(), games=()):
         """Running and upcoming campaigns with their drops: [parse_campaign dicts].
@@ -398,13 +419,29 @@ class TwitchClient:
             if c.get("id"):
                 full[str(c["id"])] = c
         self.last_dashboard["in progress"] = len(full)
-        seen = 0
-        for answer in self.query_many(self._CHANNEL_CAMPAIGNS, [{"id": str(i)} for i in list(channel_ids)[:40]]):
-            for c in dig(answer or {}, "channelDropCampaignsProgress") or []:
-                if c.get("id"):
-                    seen += 1
-                    found.setdefault(str(c["id"]), dict(c, status="ACTIVE"))
-        self.last_dashboard["on live channels"] = seen
+        # What runs on each channel: with its drops when Twitch shares them, else just the campaign.
+        ids = list(dict.fromkeys(str(i) for i in channel_ids))[:150]
+        seen, bare = set(), []
+        for start in range(0, len(ids), 30):
+            chunk = ids[start:start + 30]
+            for channel, answer in zip(chunk, self.query_many(self._VIEWER_CAMPAIGNS, [{"id": i} for i in chunk])):
+                listed = dig(answer or {}, "channel", "viewerDropCampaigns")
+                if not isinstance(listed, list):
+                    bare.append(channel)
+                    continue
+                for c in listed:
+                    if c.get("id"):
+                        seen.add(str(c["id"]))
+                        target = full if c.get("timeBasedDrops") else found
+                        target.setdefault(str(c["id"]), c)
+        for start in range(0, len(bare), 30):
+            chunk = bare[start:start + 30]
+            for answer in self.query_many(self._CHANNEL_CAMPAIGNS, [{"id": i} for i in chunk]):
+                for c in dig(answer or {}, "channelDropCampaignsProgress") or []:
+                    if c.get("id"):
+                        seen.add(str(c["id"]))
+                        found.setdefault(str(c["id"]), dict(c, status="ACTIVE"))
+        self.last_dashboard["on live channels"] = len(seen)
         seen = 0
         for answer in self.query_many(self._GAME_CAMPAIGNS, [{"name": g} for g in list(games)[:20]]):
             for c in dig(answer or {}, "game", "activeDropCampaigns") or []:
@@ -416,13 +453,20 @@ class TwitchClient:
             raise TwitchError("Twitch didn't give the drops list: " + "; ".join(
                 (data.get("__errors") or []) + (inventory.get("__errors") or [])))
         listed = [c for i, c in found.items() if i not in full]
-        return [parse_campaign(c) for c in full.values()] + self._campaign_details(listed)
+        campaigns = [parse_campaign(c) for c in full.values()] + self._campaign_details(listed)
+        self.last_dashboard["without details"] = sum(1 for c in campaigns if not c["drops"])
+        return campaigns
 
     def _campaign_details(self, listed):
         campaigns = []
         for start in range(0, len(listed), 20):
             chunk = listed[start:start + 20]
             answers = self.query_many(self._DETAILS, [{"user": str(self.user_id), "id": str(c["id"])} for c in chunk])
+            missing = [i for i, data in enumerate(answers) if not dig(data, "user", "dropCampaign", "timeBasedDrops")]
+            # a second place Twitch keeps a campaign's details
+            for i, data in zip(missing, self.query_many(self._ROOT_DETAILS, [{"id": str(chunk[i]["id"])} for i in missing])):
+                if dig(data, "dropCampaign", "timeBasedDrops"):
+                    answers[i] = {"user": {"dropCampaign": data["dropCampaign"]}}
             for short, data in zip(chunk, answers):
                 raw = dig(data, "user", "dropCampaign")
                 if raw and raw.get("id"):

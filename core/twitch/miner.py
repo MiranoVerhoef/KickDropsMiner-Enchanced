@@ -28,6 +28,7 @@ TOPICS_PER_SOCKET = 50
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
 DROPS_SYNC_SECONDS = 15 * 60
+DROP_GAMES_SECONDS = 30 * 60  # how long the list of games with drops streams live is kept
 DROP_TARGET_SECONDS = 2 * 60  # look again for the best drop channel this often
 DROP_STUCK_SECONDS = 15 * 60  # watching for a drop this long without progress: try another channel
 
@@ -214,6 +215,7 @@ class TwitchMiner:
         self._drops_synced = ""
         self._drops_error = ""
         self._drops_summary = ""
+        self._drop_games, self._drop_games_at = {}, 0.0
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self.channels = {}  # id -> Channel
@@ -725,6 +727,19 @@ class TwitchMiner:
 
     # ---- drops ---------------------------------------------------------------------------
 
+    def _drop_game_channels(self):
+        """One live channel with drops on for every game that has one, so every running campaign is found."""
+        if time.monotonic() >= self._drop_games_at:
+            try:
+                self._drop_games = self._call(self.client.drop_game_channels) or {}
+                self._drop_games_at = time.monotonic() + DROP_GAMES_SECONDS
+            except tw.SignInNeeded:
+                raise
+            except Exception as exc:
+                self._drop_games_at = time.monotonic() + 5 * 60
+                self._log(f"[{self.login}] Couldn't list the Twitch streams with drops: {exc}")
+        return list(self._drop_games.values())
+
     def _sync_drops(self):
         settings = self.settings()
         if not settings.get("twitch_drops", True):
@@ -736,7 +751,7 @@ class TwitchMiner:
             with self._lock:
                 live_ids = [c.id for c in self.channels.values() if c.online]
             games = list(settings.get("auto_add_games") or [])
-            campaigns = self._call(self.client.drop_campaigns, live_ids, games)
+            campaigns = self._call(self.client.drop_campaigns, live_ids + self._drop_game_channels(), games)
         except tw.SignInNeeded:
             raise
         except Exception as exc:

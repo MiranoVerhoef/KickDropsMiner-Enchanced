@@ -213,6 +213,9 @@ class DropClient:
         self.games, self.streams = games or {}, streams or []
         self.claimed = []
 
+    def drop_game_channels(self):
+        return {}
+
     def drop_campaigns(self, channel_ids=(), games=()):
         import copy
         return copy.deepcopy(self.campaigns)
@@ -500,6 +503,31 @@ class CampaignListTests(unittest.TestCase):
             {"id": "c7", "name": "Rust drops", "game": {"id": "263490", "name": "Rust"}}]} for _ in sets]
         found = client.drop_campaigns(["5"], [])
         self.assertEqual([("c7", "Rust", True)], [(c["id"], c["game"], c["connected"]) for c in found])
+
+    def test_campaigns_of_every_game_come_with_their_drops(self):
+        from core.twitch import client as tw
+        client = tw.TwitchClient.__new__(tw.TwitchClient)
+        client.user_id = "1"
+        drop = {"id": "d1", "name": "Charm", "requiredMinutesWatched": 60, "benefitEdges": []}
+        client.query = lambda text, variables=None: (
+            {"streams": {"edges": [{"cursor": "a", "node": {"broadcaster": {"id": "9"}, "game": {"name": "Apex"}}},
+                                   {"cursor": "b", "node": {"broadcaster": {"id": "8"}, "game": {"name": "Apex"}}}],
+                         "pageInfo": {"hasNextPage": False}}} if "streams" in text else {"currentUser": {"id": "1"}})
+        self.assertEqual({"Apex": "9"}, client.drop_game_channels())
+
+        def many(text, sets):
+            if "viewerDropCampaigns" in text:  # one channel shares its drops, the other answers nothing
+                return [{"channel": {"viewerDropCampaigns": [{"id": "c1", "name": "Apex S5", "game": {"name": "Apex"},
+                                                               "timeBasedDrops": [drop]}]}}, None]
+            if "channelDropCampaignsProgress" in text:
+                return [{"channelDropCampaignsProgress": [{"id": "c2", "name": "OSRS", "game": {"name": "OSRS"}}]}]
+            if "user(id" in text:
+                return [None]
+            return [{"dropCampaign": {"id": "c2", "name": "OSRS", "game": {"name": "OSRS"}, "timeBasedDrops": [drop]}}]
+        client.query_many = many
+        found = {c["id"]: [d["name"] for d in c["drops"]] for c in client.drop_campaigns(["9", "7"], [])}
+        self.assertEqual({"c1": ["Charm"], "c2": ["Charm"]}, found)
+        self.assertEqual(0, client.last_dashboard["without details"])
 
     def test_upcoming_campaigns_show_and_failed_details_fall_back_to_the_list(self):
         from core.twitch import client as tw
