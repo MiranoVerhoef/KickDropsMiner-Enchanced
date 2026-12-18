@@ -51,14 +51,14 @@ def masked(value):
 EVENTS = {
     "watch_started": "Started watching a streamer",
     "drop_claimed": "Drop claimed",
-    "case_claimed": "Reward case claimed",
+    "case_claimed": "Kick reward case claimed",
     "login_needed": "Login needed",
-    "queue_finished": "Queue finished",
-    "player_problem": "Player can't start or Kick isn't counting",
-    "wont_finish": "Drop can't finish in time",
-    "auto_added": "Drops added automatically",
+    "queue_finished": "Kick queue finished",
+    "player_problem": "Kick player can't start or isn't counting",
+    "wont_finish": "Kick drop can't finish in time",
+    "auto_added": "Kick drops added automatically",
     "update_available": "New version available",
-    "gift_sub": "Gift sub received",
+    "gift_sub": "Twitch gift sub received",
 }
 CHANNELS = ("app", "discord", "pushover")
 

@@ -202,6 +202,9 @@ td.order { width: 1%; white-space: nowrap; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 14px; color: var(--muted); }
 .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 16px; }
+.subtabs button { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; color: var(--muted); font-size: 13px; }
+.subtabs button.active { color: var(--text); border-color: var(--accent); }
 .settings .card.wide { grid-column: 1 / -1; }
 .notify-table { border-collapse: collapse; width: 100%; max-width: 640px; }
 .notify-table th, .notify-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: center; }

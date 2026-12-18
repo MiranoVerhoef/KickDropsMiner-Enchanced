@@ -66,36 +66,95 @@ const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyV
 
 // ---- navigation --------------------------------------------------------------
 
+// Every page and tab has its own address (#points/history, #settings/kick/player), so Back and
+// links work; changing tabs adds a step to the browser history.
+let routeReady = false, routing = false, currentPage = "main";
+function pageHash() {
+  const tab = {
+    drops: dropsTab === "kick" ? "" : dropsTab, points: pointsTab === "channels" ? "" : pointsTab,
+    subs: subsTab === "active" ? "" : subsTab, rewards: rewardsTab === "drops" ? "" : rewardsTab,
+    logs: logTab, settings: settingsPath(),
+  }[currentPage];
+  return `#${currentPage}${tab ? `/${tab}` : ""}`;
+}
+function syncHash() {
+  if (!routeReady || routing) return;
+  const hash = pageHash();
+  if (location.hash !== hash) window.history.pushState(null, "", hash);
+}
+function route(hash) {
+  routing = true;
+  // from the address, no tab means the first tab (a click on the menu keeps the last one)
+  const first = { drops: "kick", points: "channels", subs: "active", rewards: "drops", logs: "all", settings: "general" };
+  let page = String(hash || "").replace(/^#/, "") || "main";
+  if (!page.includes("/") && first[page]) page += `/${first[page]}`;
+  try { showPage(page); } finally { routing = false; }
+  const hash2 = pageHash();
+  if (location.hash !== hash2) window.history.replaceState(null, "", hash2);
+}
+window.addEventListener("hashchange", () => { if (location.hash !== pageHash()) route(location.hash); });
+document.addEventListener("click", (e) => {
+  const link = e.target.closest?.("[data-go]");
+  if (link) { e.preventDefault(); showPage(link.dataset.go); }
+});
+
 function showPage(page) {
-  // "settings/notifications" opens a tab of Settings.
-  const [name, tab] = String(page || "main").split("/");
+  // "points/history" or "settings/kick/player" opens that tab too
+  const text = String(page || "main");
+  const name = text.split("/")[0], tab = text.slice(name.length + 1);
   page = document.getElementById(`page-${name}`) ? name : "main";
+  currentPage = page;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
   if (page === "rewards") { loadHistory(); loadDrops(); }
   if (page === "points") { loadPoints(); if (pointsTab === "predictions") { loadPredictions(); fillBetSettings(); } }
   if (page === "subs") loadSubs();
   if (page === "drops") openDrops();
-  if (page === "settings") showSettingsTab(tab || settingsTab);
-  const hash = page === "settings" ? `#settings/${settingsTab}` : `#${page}`;
-  if (location.hash !== hash) window.history.replaceState(null, "", hash);
+  if (tab) {
+    if (page === "drops") showDropsTab(tab);
+    if (page === "points") showPointsTab(tab);
+    if (page === "subs") showSubsTab(tab);
+    if (page === "rewards") showRewardsTab(tab);
+    if (page === "logs") showLogTab(tab === "all" ? "" : tab);
+  }
+  if (page === "settings") showSettingsTab(tab || settingsPath());
+  syncHash();
 }
 
+// Settings: General, Kick (Queue, Player), Twitch (Channel points, Drops), Notifications.
 let settingsTab = "general";
-function showSettingsTab(tab) {
+const settingsSub = { kick: "queue", twitch: "points" };
+const OLD_SETTINGS = { queue: "kick/queue", player: "kick/player", twitch: "twitch" };
+const settingsPath = () => settingsSub[settingsTab] ? `${settingsTab}/${settingsSub[settingsTab]}` : settingsTab;
+function showSettingsTab(path) {
+  path = OLD_SETTINGS[path] || path;
+  let [tab, sub] = String(path || "").split("/");
   if (!document.querySelector(`#settings-tabs [data-tab="${tab}"]`)) tab = "general";
   settingsTab = tab;
+  if (settingsSub[tab]) {
+    const bar = document.querySelector(`.subtabs[data-site="${tab}"]`);
+    if (sub && bar.querySelector(`[data-sub="${sub}"]`)) settingsSub[tab] = sub;
+  }
+  const panel = settingsPath();
   document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
     b.setAttribute("aria-selected", b.dataset.tab === tab ? "true" : "false");
   });
-  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== tab));
-  if (tab === "queue") fillGameSuggestions();
-  if (location.hash.startsWith("#settings") && location.hash !== `#settings/${tab}`) {
-    window.history.replaceState(null, "", `#settings/${tab}`);
-  }
+  document.querySelectorAll(".subtabs[data-site]").forEach((bar) => {
+    bar.classList.toggle("hidden", bar.dataset.site !== tab);
+    bar.querySelectorAll("[data-sub]").forEach((b) => {
+      const on = bar.dataset.site === tab && b.dataset.sub === settingsSub[tab];
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  });
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== panel));
+  if (tab === "general") fillGameSuggestions();
+  syncHash();
 }
 document.querySelectorAll("#settings-tabs [data-tab]").forEach((b) => b.addEventListener("click", () => showSettingsTab(b.dataset.tab)));
+document.querySelectorAll(".subtabs[data-site] [data-sub]").forEach((b) => b.addEventListener("click",
+  () => showSettingsTab(`${b.closest(".subtabs").dataset.site}/${b.dataset.sub}`)));
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
 
 // ---- state -------------------------------------------------------------------
@@ -163,9 +222,10 @@ function renderMain() {
   const active = items.filter((i) => i.status === "Watching");
   $("watching-title").classList.toggle("hidden", !active.length && !twitchNow.length && !finding.length);
   $("watching").replaceChildren(...active.map(watchCard), ...twitchNow.map(twitchWatchCard), ...finding.map(twitchStartingCard));
-  const waiting = state.queue_running && !active.length && !twitchNow.length;
+  // Kick's queue runs but has no stream yet (Twitch shows its own Starting card)
+  const waiting = state.queue_running && !active.length;
   $("waiting").classList.toggle("hidden", !waiting);
-  $("waiting-text").textContent = state.status || "Waiting";
+  $("waiting-text").replaceChildren(h("span", { class: "kick-chip" }, "Kick"), " ", state.status || "Waiting");
 
   renderTwitchQueue();
   $("queue-empty").classList.toggle("hidden", items.length > 0);
@@ -580,6 +640,7 @@ function twitchStatus(text) {
 }
 
 function showDropsTab(tab) {
+  if (!document.querySelector(`#drops-tabs [data-dtab="${tab}"]`)) tab = "kick";
   dropsTab = tab;
   document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.dtab === tab);
@@ -594,6 +655,7 @@ function showDropsTab(tab) {
     // like Kick: show the saved list at once, and check Twitch when that's over a minute ago
     loadTwitchDrops(Date.now() - lastTwitchFetch > 60_000);
   }
+  syncHash();
 }
 document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => b.addEventListener("click", () => showDropsTab(b.dataset.dtab)));
 showDropsTab("kick");
@@ -610,9 +672,11 @@ function twitchCampaignStatus(c) {
   }
   if (!c.drops.length) return ["Twitch shares no details yet", ""];
   if (c.drops.length && c.drops.every((d) => d.claimed)) return ["Done", "claimed"];
-  if (!c.connected && !(state.settings?.twitch_added_drops || []).includes(c.id)) return ["Link your account", "warn"];
+  // sub drops come from subscribing, not watching: say so instead of a button that can't do anything
+  if (!c.drops.some(isOpen) && c.drops.some((d) => !d.claimed && d.subs)) return ["Needs a sub", ""];
+  if (!c.connected && !(state.settings?.twitch_added_drops || []).includes(c.id)) return ["Not linked", "warn"];
   if (c.watching) return [`Watching ${c.watching}`, "active"];
-  if (!c.drops.some(isOpen)) return ["Needs a sub", ""];
+  if (!c.drops.some(isOpen)) return ["Nothing to watch", ""];
   if (c.drops.some((d) => d.current > 0 && !d.claimed)) return ["In progress", "active"];
   return ["Waiting for a channel", ""];
 }
@@ -651,8 +715,7 @@ function twitchAddButton(c, kind) {
   if (kind === "claimed") return null;
   // Sub drops come from subscribing, not watching: adding them can't help.
   if (!c.drops.some((d) => !d.claimed && !d.subs && d.required > 0)) {
-    return c.drops.some((d) => !d.claimed && d.subs) ? h("button", { disabled: "",
-      title: "These drops come from subscribing to (or gifting a sub on) a channel in this campaign, not from watching" }, "Needs a sub") : null;
+    return null;
   }
   const added = (state.settings?.twitch_added_drops || []).includes(c.id);
   const upcoming = c.upcoming || Date.parse(c.starts_at) > Date.now();
@@ -853,12 +916,16 @@ async function loadHistory() {
 $("rewards-refresh").onclick = () => { loadHistory(); loadDrops(); command("state"); };
 
 // Rewards has two tabs: Drops (claimed drops, the default) and Reward cases.
+let rewardsTab = "drops";
 function showRewardsTab(tab) {
+  if (!document.querySelector(`#rewards-tabs [data-rtab="${tab}"]`)) tab = "drops";
   document.querySelectorAll("#rewards-tabs [data-rtab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.rtab === tab);
     b.setAttribute("aria-selected", b.dataset.rtab === tab ? "true" : "false");
   });
+  rewardsTab = tab;
   document.querySelectorAll("[data-rpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.rpanel !== tab));
+  syncHash();
 }
 document.querySelectorAll("#rewards-tabs [data-rtab]").forEach((b) => b.addEventListener("click", () => showRewardsTab(b.dataset.rtab)));
 showRewardsTab("drops");
@@ -918,7 +985,10 @@ function renderDropRows() {
   const search = $("df-search").value.trim().toLowerCase();
   const shown = dropHistory.filter((d) => (!platform || (d.platform || "kick") === platform) && (!game || d.game === game)
     && (!account || d.account === account)
-    && (!search || [d.reward, d.campaign, d.game, d.account].join(" ").toLowerCase().includes(search)));
+    && (!search || [d.reward, d.campaign, d.game, d.account].join(" ").toLowerCase().includes(search)))
+    // newest first; a Kick drop without a claim time counts from its campaign's start, the earliest it can be
+    .map((d) => [Date.parse(d.claimed_at || d.campaign_starts_at || d.campaign_ends_at || "") || 0, d])
+    .sort((a, b) => b[0] - a[0]).map(([, d]) => d);
   $("drops-empty").textContent = dropHistory.length
     ? "No drops match. Try another platform, game or account, or clear the search."
     : "No drops claimed yet. Drops are claimed automatically when they finish and show up here, together with the ones your accounts already had.";
@@ -1023,6 +1093,7 @@ function addLog(log) {
 // All, Kick or Twitch; general lines (settings, backups) show under All only.
 let logTab = "";
 function showLogTab(tab) {
+  if (!document.querySelector(`#log-tabs [data-ltab="${tab}"]`)) tab = "";
   logTab = tab;
   $("logs").classList.toggle("one-site", !!tab);
   document.querySelectorAll("#log-tabs [data-ltab]").forEach((b) => {
@@ -1031,6 +1102,7 @@ function showLogTab(tab) {
   });
   for (const line of $("logs").children) line.hidden = !!tab && line.dataset.platform !== tab;
   $("logs").scrollTop = $("logs").scrollHeight;
+  syncHash();
 }
 document.querySelectorAll("#log-tabs [data-ltab]").forEach((b) => b.addEventListener("click", () => showLogTab(b.dataset.ltab)));
 showLogTab("");
@@ -1249,12 +1321,12 @@ $("login-finish").onclick = async () => {
 
 function renderSettings() {
   const settings = state.settings || {};
-  // "Your games" are the ones on the auto-add list (Settings, Queue); campaigns you Add always may use any channel.
+  // "Your games" are the ones on the games list (Settings, General); campaigns you Add always may use any channel.
 function twitchModeNote() {
   $("twitch-drops-mode-note").textContent = {
     off: "No Twitch drops are farmed.",
     followed: "Drops only count on channels you follow that stream the game. Campaigns you Add on Browse drops may still use the top stream.",
-    auto: "A channel you follow comes first. Campaigns you Add and games on your auto-add list (Settings, Queue) use the top stream when none of yours is live. When none of those can run, the next campaign in your Twitch order on the Main menu runs on the top stream.",
+    auto: "A channel you follow comes first. Campaigns you Add and games on your games list (Settings, General) use the top stream when none of yours is live. When none of those can run, the next campaign in your Twitch order on the Main menu runs on the top stream.",
     all: "A channel you follow comes first, otherwise the top stream with drops, for every Twitch campaign.",
   }[$("twitch-drops-mode").value] || "";
 }
@@ -1326,6 +1398,7 @@ function shortNum(n) {
 const signed = (n) => `${n >= 0 ? "+" : ""}${fmt(n)}`;
 
 function showPointsTab(tab) {
+  if (!document.querySelector(`#points-tabs [data-ptab="${tab}"]`)) tab = "channels";
   pointsTab = tab;
   document.querySelectorAll("#points-tabs [data-ptab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.ptab === tab);
@@ -1334,6 +1407,7 @@ function showPointsTab(tab) {
   document.querySelectorAll("[data-ppanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.ppanel !== tab));
   if (tab === "history") loadPointsHistory();
   if (tab === "predictions") { loadPredictions(); fillBetSettings(); }
+  syncHash();
 }
 document.querySelectorAll("#points-tabs [data-ptab]").forEach((b) => b.addEventListener("click", () => showPointsTab(b.dataset.ptab)));
 
@@ -1426,7 +1500,6 @@ function renderPointRows() {
   h("td", { title: `${fmt(c.points)} points` }, h("b", {}, shortNum(c.points))),
   h("td", { class: c.today > 0 ? "gain" : c.today < 0 ? "loss" : "muted" }, signed(c.today)),
   h("td", { class: "wide-only muted" }, c.streak ? "Streak kept today" : ""),
-  h("td", { class: "wide-only" }, h("span", { class: `rarity platform-${c.platform === "kick" ? "kick" : "twitch"}` }, c.platform === "kick" ? "Kick" : "Twitch")),
   h("td", { class: "wide-only muted" }, c.account))));
 }
 
@@ -1546,12 +1619,14 @@ function importDone(event) {
 let subs = [];
 let subsTab = "active";
 function showSubsTab(tab) {
+  if (!document.querySelector(`#subs-tabs [data-stab="${tab}"]`)) tab = "active";
   subsTab = tab;
   document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.stab === tab);
     b.setAttribute("aria-selected", b.dataset.stab === tab ? "true" : "false");
   });
   renderSubRows();
+  syncHash();
 }
 document.querySelectorAll("#subs-tabs [data-stab]").forEach((b) => b.addEventListener("click", () => showSubsTab(b.dataset.stab)));
 
@@ -1589,7 +1664,7 @@ function renderSubRows() {
     const kick = s.platform === "kick";
     return h("tr", {},
       h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(s.channel.toLowerCase())}` }, s.channel.slice(0, 1).toUpperCase()), h("b", {}, s.channel)),
-      h("td", { class: "wide-only" }, s.tier || "Sub"),
+      h("td", { class: "wide-only", style: "white-space:nowrap" }, s.tier || "Sub"),
       h("td", {}, (s.kind || "gift") === "gift" ? (s.gifter || "Anonymous") : s.kind === "prime" ? "Prime" : "You"),
       h("td", { class: "wide-only muted", title: s.received_at ? new Date(s.received_at).toLocaleString() : "Unknown" },
         s.received_at ? new Date(s.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""),
@@ -1820,6 +1895,7 @@ $("import-file").addEventListener("change", async (e) => {
 });
 
 // Last, once everything above is defined.
-showPage((location.hash || "#main").slice(1) || "main");
+route(location.hash);
+routeReady = true;
 // Installable on a phone's home screen (the service worker caches nothing).
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

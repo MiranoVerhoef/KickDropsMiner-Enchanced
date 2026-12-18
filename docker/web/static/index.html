@@ -121,7 +121,7 @@
         </div>
         <div class="card table-card">
           <table>
-            <thead><tr><th>Channel</th><th>Points</th><th>Today</th><th class="wide-only">Streak</th><th class="wide-only">Platform</th><th class="wide-only">Account</th></tr></thead>
+            <thead><tr><th>Channel</th><th>Points</th><th>Today</th><th class="wide-only">Streak</th><th class="wide-only">Account</th></tr></thead>
             <tbody id="points-rows"></tbody>
           </table>
           <p class="empty muted" id="points-empty">No channel points yet. Import your old Twitch miner on the Import tab.</p>
@@ -328,13 +328,20 @@
 
     <!-- Settings -->
     <section class="page hidden" id="page-settings">
-      <header class="page-head"><div><h1>Settings</h1><p class="muted">Queue, player, notifications and backups.</p></div></header>
+      <header class="page-head"><div><h1>Settings</h1><p class="muted">General, Kick, Twitch and notifications.</p></div></header>
       <div class="tabs" role="tablist" id="settings-tabs">
         <button role="tab" data-tab="general">General</button>
-        <button role="tab" data-tab="queue">Queue</button>
+        <button role="tab" data-tab="kick">Kick</button>
         <button role="tab" data-tab="twitch">Twitch</button>
-        <button role="tab" data-tab="player">Player</button>
         <button role="tab" data-tab="notifications">Notifications</button>
+      </div>
+      <div class="subtabs hidden" role="tablist" id="settings-sub" data-site="kick">
+        <button role="tab" data-sub="queue">Queue</button>
+        <button role="tab" data-sub="player">Player</button>
+      </div>
+      <div class="subtabs hidden" role="tablist" id="settings-sub-twitch" data-site="twitch">
+        <button role="tab" data-sub="points">Channel points</button>
+        <button role="tab" data-sub="drops">Drops</button>
       </div>
       <div class="settings">
         <div class="card" data-panel="general">
@@ -352,7 +359,7 @@
           <div class="row-buttons"><label class="button-like">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label></div>
           <p id="import-status" class="muted small"></p>
         </div>
-        <div class="card" data-panel="twitch">
+        <div class="card" data-panel="twitch/points">
           <h3>Channel points</h3>
           <p class="muted small">Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them.</p>
           <label class="switch"><input type="checkbox" data-setting="twitch_points"><span>Collect channel points</span></label>
@@ -360,7 +367,10 @@
           <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
-          <h3 class="sub-head">Drops</h3>
+          <p class="muted small">Predictions are set on <a href="#points/predictions" data-go="points/predictions">Twitch Points › Predictions</a>.</p>
+        </div>
+        <div class="card" data-panel="twitch/drops">
+          <h3>Drops</h3>
           <label class="field">Which channels count
             <select id="twitch-drops-mode">
               <option value="off">Off</option>
@@ -370,9 +380,9 @@
             </select>
           </label>
           <p class="muted small" id="twitch-drops-mode-note"></p>
-          <p class="muted small">Predictions are on the Twitch Points page, under Predictions.</p>
+          <p class="muted small">The order is set on the <a href="#main" data-go="main">Main menu</a>; games to farm by themselves are on <a href="#settings/general" data-go="settings/general">General</a>.</p>
         </div>
-        <div class="card" data-panel="queue">
+        <div class="card" data-panel="kick/queue">
           <h3>Queue</h3>
           <label class="switch"><input type="checkbox" data-setting="auto_start"><span>Auto-start queue</span></label>
           <label class="switch"><input type="checkbox" data-setting="parallel_accounts"><span>Watch with every account at once</span></label>
@@ -382,20 +392,21 @@
             <input id="farm-channel" placeholder="Top live stream"></label>
           <button id="delete-finished">Delete finished drops</button>
         </div>
-        <div class="card" data-panel="queue">
-          <h3>Add drops automatically</h3>
-          <p class="muted small">New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
+        <div class="card" data-panel="general">
+          <h3>Games to farm by themselves</h3>
+          <p class="muted small"><span class="kick-chip">Kick</span> New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
+          <p class="muted small"><span class="twitch-chip">Twitch</span> Campaigns of these games are farmed without adding them, on a channel you follow or the top stream (see Twitch › Drops).</p>
           <div class="chips" id="auto-games"></div>
           <div class="row">
             <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
             <datalist id="auto-game-list"></datalist>
             <button id="auto-game-add">Add game</button>
           </div>
-          <label class="field">For account
+          <label class="field">Kick account for new drops
             <select id="auto-account"></select></label>
         </div>
-        <div class="card" data-panel="player">
-          <h3>Player</h3>
+        <div class="card" data-panel="kick/player">
+          <h3>Kick player</h3>
           <label class="switch"><input type="checkbox" data-setting="light_mode"><span>Light mode (no video)</span></label>
           <p class="muted small">Watches Kick without Chrome. Switches a drop to the Chrome player when Kick stops counting it.
             Kick counts one stream per account: don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.</p>
