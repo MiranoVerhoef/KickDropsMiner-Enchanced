@@ -65,13 +65,13 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Creator
     {
         get => _creator;
-        set => SetField(ref _creator, value);
+        set { if (SetField(ref _creator, value)) OnPropertyChanged(nameof(QueueMeta)); }
     }
 
     public string Account
     {
         get => _account;
-        set => SetField(ref _account, value);
+        set { if (SetField(ref _account, value)) OnPropertyChanged(nameof(QueueMeta)); }
     }
 
     public int TargetSeconds
@@ -103,8 +103,20 @@ public sealed class DropItem : INotifyPropertyChanged
     public string Status
     {
         get => _status;
-        set => SetField(ref _status, value);
+        set { if (SetField(ref _status, value)) { OnPropertyChanged(nameof(WatchingVisibility)); OnPropertyChanged(nameof(StatusLabel)); } }
     }
+
+    /// <summary>The queue row's last line, as on the Docker page: creator · 123h 11m / 250h · account.</summary>
+    public string QueueMeta => string.Join(" · ", new[]
+    {
+        Creator,
+        TargetSeconds > 0 ? $"{FormatClock(WatchedSeconds)} / {FormatClock(TargetSeconds)}" : $"watched {FormatClock(WatchedSeconds)}",
+        Account,
+    }.Where(x => !string.IsNullOrEmpty(x)));
+    public Visibility QueueBarVisibility => TargetSeconds > 0 && RewardLines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility EditVisibility => IsManualLink ? Visibility.Visible : Visibility.Collapsed;
+    public string StatusLabel => WontFinish ? $"{Status} · late" : Status;
+    public Visibility WatchingVisibility => Status == "Watching" ? Visibility.Visible : Visibility.Collapsed;
 
     public string Url { get; set; } = "";
 
@@ -145,6 +157,7 @@ public sealed class DropItem : INotifyPropertyChanged
             RewardLines.Add(line);
         }
         OnPropertyChanged(nameof(RewardLinesVisibility));
+        OnPropertyChanged(nameof(QueueBarVisibility));
     }
 
     public string AccountId { get; set; } = "";
@@ -188,7 +201,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public bool WontFinish
     {
         get => _wontFinish;
-        set { if (SetField(ref _wontFinish, value)) { OnPropertyChanged(nameof(WarningVisibility)); OnPropertyChanged(nameof(NotesVisibility)); } }
+        set { if (SetField(ref _wontFinish, value)) { OnPropertyChanged(nameof(WarningVisibility)); OnPropertyChanged(nameof(NotesVisibility)); OnPropertyChanged(nameof(StatusLabel)); } }
     }
 
     public string FinishNote { get => _finishNote; set => SetField(ref _finishNote, value); }
@@ -235,7 +248,7 @@ public sealed class DropItem : INotifyPropertyChanged
     public bool IsManualLink
     {
         get => _isManualLink;
-        set => SetField(ref _isManualLink, value);
+        set { if (SetField(ref _isManualLink, value)) OnPropertyChanged(nameof(EditVisibility)); }
     }
 
     /// <summary>The watcher reports the stream as live (only while Status is Watching).</summary>
@@ -328,7 +341,7 @@ public sealed class DropItem : INotifyPropertyChanged
             return minutes > 0 ? $"{hours}h {minutes}m" : $"{hours}h";
         }
 
-        return minutes > 0 ? $"{minutes}m" : $"{seconds}s";
+        return minutes > 0 ? $"{minutes}m" : seconds == 0 ? "0m" : $"{seconds}s";
     }
 
     private void OnCardChanged()
@@ -337,6 +350,8 @@ public sealed class DropItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(TargetVisibility));
         OnPropertyChanged(nameof(ProgressPercent));
         OnPropertyChanged(nameof(TimeText));
+        OnPropertyChanged(nameof(QueueMeta));
+        OnPropertyChanged(nameof(QueueBarVisibility));
     }
 
     public string Progress

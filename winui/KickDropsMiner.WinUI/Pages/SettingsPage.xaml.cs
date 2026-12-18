@@ -1,6 +1,7 @@
 using KickDropsMiner_WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -82,29 +83,130 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    /// <summary>The sub-tab open last per site, like the Docker page's #settings/kick/player.</summary>
+    private static readonly Dictionary<string, string> _lastSub = new() { ["kick"] = "kick/queue", ["twitch"] = "twitch/points" };
+
+    private void SubTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { Tag: string tab })
+        {
+            ShowTab(tab);
+        }
+    }
+
+    /// <summary>Opens a tab: "general", "notifications", a site ("kick" opens its last sub-tab) or a sub-tab ("kick/player").
+    /// The old names "queue" and "player" open Kick's.</summary>
     private void ShowTab(string tab)
     {
+        tab = tab switch { "queue" => "kick/queue", "player" => "kick/player", "twitch" => _lastSub["twitch"], "kick" => _lastSub["kick"], _ => tab };
+        var site = tab.Split('/')[0];
+        if (tab.Contains('/'))
+        {
+            _lastSub[site] = tab;
+        }
         _lastTab = tab;
         foreach (var item in TabsBar.Items)
         {
-            if ((item.Tag as string) == tab && !item.IsSelected)
+            if ((item.Tag as string) == site && !item.IsSelected)
             {
                 item.IsSelected = true;
             }
         }
+        KickSubTabs.Visibility = site == "kick" ? Visibility.Visible : Visibility.Collapsed;
+        TwitchSubTabs.Visibility = site == "twitch" ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var button in new[] { KickQueueTab, KickPlayerTab, TwitchPointsTab, TwitchDropsTab })
+        {
+            button.IsChecked = (string)button.Tag == tab;
+        }
         GeneralPanel.Visibility = tab == "general" ? Visibility.Visible : Visibility.Collapsed;
-        QueuePanel.Visibility = tab == "queue" ? Visibility.Visible : Visibility.Collapsed;
-        TwitchPanel.Visibility = tab == "twitch" ? Visibility.Visible : Visibility.Collapsed;
-        if (tab == "twitch")
+        QueuePanel.Visibility = tab == "kick/queue" ? Visibility.Visible : Visibility.Collapsed;
+        PlayerPanel.Visibility = tab == "kick/player" ? Visibility.Visible : Visibility.Collapsed;
+        TwitchPanel.Visibility = tab == "twitch/points" ? Visibility.Visible : Visibility.Collapsed;
+        TwitchDropsPanel.Visibility = tab == "twitch/drops" ? Visibility.Visible : Visibility.Collapsed;
+        NotificationsPanel.Visibility = tab == "notifications" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab == "twitch/points")
         {
             _ = LoadTwitchSwitchesAsync();
         }
-        PlayerPanel.Visibility = tab == "player" ? Visibility.Visible : Visibility.Collapsed;
-        NotificationsPanel.Visibility = tab == "notifications" ? Visibility.Visible : Visibility.Collapsed;
-        if (tab == "queue" && _knownGames.Count == 0)
+        if (tab == "twitch/drops")
+        {
+            ShowDropsMode();
+        }
+        if (tab == "general" && _knownGames.Count == 0)
         {
             _ = LoadGameNamesAsync();
         }
+    }
+
+    // ---- Twitch drops: which channels count -----------------------------------------------------
+
+    private bool _fillingMode;
+
+    private void ShowDropsMode()
+    {
+        _fillingMode = true;
+        TwitchDropsModeBox.SelectedItem = TwitchDropsModeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == State.TwitchDropsMode)
+            ?? TwitchDropsModeBox.Items[2];
+        _fillingMode = false;
+        ShowDropsModeNote();
+    }
+
+    private void ShowDropsModeNote()
+    {
+        TwitchDropsModeNote.Text = ((TwitchDropsModeBox.SelectedItem as ComboBoxItem)?.Tag as string) switch
+        {
+            "off" => "No Twitch drops are farmed.",
+            "followed" => "Drops only count on channels you follow that stream the game. Campaigns you Add on Browse drops may still use the top stream.",
+            "auto" => "A channel you follow comes first. Campaigns you Add and games on your games list (General) use the top stream when none of yours is live. When none of those can run, the next campaign in your Twitch order on the Main menu runs on the top stream.",
+            "all" => "A channel you follow comes first, otherwise the top stream with drops, for every Twitch campaign.",
+            _ => "",
+        };
+    }
+
+    private async void TwitchDropsMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        ShowDropsModeNote();
+        if (_fillingMode || TwitchDropsModeBox.SelectedItem is not ComboBoxItem { Tag: string mode })
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_drops_mode"] = mode });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+        _ = State.LoadTwitchDropsAsync();
+    }
+
+    // ---- notifications: per site and combining --------------------------------------------------
+
+    private bool _fillingNotify;
+
+    private void ShowNotifySites()
+    {
+        _fillingNotify = true;
+        NotifyKickSwitch.IsOn = State.NotifyKick;
+        NotifyTwitchSwitch.IsOn = State.NotifyTwitch;
+        NotifyBatchBox.SelectedItem = NotifyBatchBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == State.NotifyBatchSeconds.ToString())
+            ?? NotifyBatchBox.Items[1];
+        _fillingNotify = false;
+    }
+
+    private async void NotifySite_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_fillingNotify || sender is not ToggleSwitch { Tag: string key } toggle)
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { [key] = toggle.IsOn });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
+    }
+
+    private async void NotifyBatch_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_fillingNotify || NotifyBatchBox.SelectedItem is not ComboBoxItem { Tag: string seconds })
+        {
+            return;
+        }
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["notify_batch_seconds"] = int.Parse(seconds) });
+        if (result.HasValue) State.ApplyBackendState(result.Value);
     }
 
     // ---- notifications: what goes where ---------------------------------------------------
@@ -321,7 +423,7 @@ public sealed partial class SettingsPage : Page
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        if (await confirm.ShowThemedAsync() != ContentDialogResult.Primary)
         {
             return;
         }
@@ -369,8 +471,7 @@ public sealed partial class SettingsPage : Page
         _loading = false;
     }
 
-    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch,
-        TwitchDropsSwitch, TwitchDropsAllSwitch, TwitchFollowedOnlySwitch];
+    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
     private ToggleSwitch[] TwitchPointSwitches => [TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
     private bool _fillingTwitch;
 
@@ -396,8 +497,6 @@ public sealed partial class SettingsPage : Page
         {
             toggle.IsEnabled = TwitchPointsSwitch.IsOn;
         }
-        TwitchDropsAllSwitch.IsEnabled = TwitchDropsSwitch.IsOn;
-        TwitchFollowedOnlySwitch.IsEnabled = TwitchDropsSwitch.IsOn && !TwitchDropsAllSwitch.IsOn;
     }
 
     private async void TwitchSwitch_Toggled(object sender, RoutedEventArgs e)
@@ -670,6 +769,7 @@ public sealed partial class SettingsPage : Page
             ? $"Saved: {string.Join(" and ", set)}. Keys are not shown again; enter new ones to replace them."
             : "Nothing set yet.";
         BuildNotifyGrid();
+        ShowNotifySites();
     }
 
     private static string? BridgeError(System.Text.Json.JsonElement? result) =>

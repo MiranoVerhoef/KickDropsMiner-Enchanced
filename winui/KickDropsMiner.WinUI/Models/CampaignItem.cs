@@ -21,7 +21,18 @@ public sealed class CampaignItem
     public IReadOnlyList<string> RewardList { get; set; } = [];
     /// <summary>One row per reward, for the Upcoming section.</summary>
     public IReadOnlyList<UpcomingReward> RewardRows { get; set; } = [];
-    public bool CanAdd => !IsExpired;
+    public bool IsClaimed => Status == "claimed";
+    /// <summary>A claimed drop can't be watched again: no Add (as on the Docker page).</summary>
+    public bool CanAdd => !IsExpired && !IsClaimed;
+    public Microsoft.UI.Xaml.Visibility AddVisibility => IsClaimed ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    public string StatusLabel => Status switch
+    {
+        "claimed" => "Claimed",
+        "in_progress" or "in progress" => "In progress",
+        "expired" => "Ended",
+        "upcoming" => "Upcoming",
+        _ => "Active",
+    };
     public string RawJson { get; set; } = "";
 }
 

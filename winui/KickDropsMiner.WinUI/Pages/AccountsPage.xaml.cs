@@ -38,7 +38,7 @@ public sealed partial class AccountsPage : Page
         if (start is not { } data || !data.TryGetProperty("ok", out var ok) || ok.ValueKind != System.Text.Json.JsonValueKind.True)
         {
             var error = start is { } d && d.TryGetProperty("error", out var err) ? err.GetString() : "The backend didn't answer.";
-            await new ContentDialog { Title = "Twitch sign-in", Content = error, CloseButtonText = "OK", XamlRoot = XamlRoot }.ShowAsync();
+            await new ContentDialog { Title = "Twitch sign-in", Content = error, CloseButtonText = "OK", XamlRoot = XamlRoot }.ShowThemedAsync();
             return;
         }
         var loginId = data.GetProperty("login_id").GetString() ?? "";
@@ -97,7 +97,7 @@ public sealed partial class AccountsPage : Page
         State.PageEvent += OnEvent;
         try
         {
-            await dialog.ShowAsync();
+            await dialog.ShowThemedAsync();
         }
         finally
         {
@@ -130,12 +130,14 @@ public sealed partial class AccountsPage : Page
             return;
         }
 
-        var account = State.Accounts.FirstOrDefault(a => a.Id == accountId);
+        var account = State.AllAccounts.FirstOrDefault(a => a.Id == accountId);
+        var twitch = account?.IsTwitch == true;
+        var handle = twitch ? account!.Login : account?.KickUsername ?? "";
         var nameBox = new TextBox
         {
             Header = "Name shown in the app",
             Text = account?.Name ?? "",
-            PlaceholderText = account?.KickUsername ?? "Account name"
+            PlaceholderText = string.IsNullOrEmpty(handle) ? "Account name" : handle
         };
         nameBox.SelectAll();
         var dialog = new ContentDialog
@@ -149,9 +151,9 @@ public sealed partial class AccountsPage : Page
                     nameBox,
                     new TextBlock
                     {
-                        Text = string.IsNullOrWhiteSpace(account?.KickUsername)
+                        Text = string.IsNullOrWhiteSpace(handle)
                             ? "Only changes the name in this app."
-                            : $"Only changes the name in this app; the Kick account stays @{account!.KickUsername}.",
+                            : $"Only changes the name in this app; the {(twitch ? "Twitch" : "Kick")} account stays @{handle}.",
                         TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
                         Opacity = 0.7
                     }
@@ -162,12 +164,14 @@ public sealed partial class AccountsPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
+        if (await dialog.ShowThemedAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(nameBox.Text))
         {
             return;
         }
 
-        var result = await AppServices.Bridge.SendCommandAsync("rename_account", new { account_id = accountId, name = nameBox.Text.Trim() });
+        var result = twitch
+            ? await AppServices.Bridge.SendCommandAsync("twitch_rename_account", new { login = handle, name = nameBox.Text.Trim() })
+            : await AppServices.Bridge.SendCommandAsync("rename_account", new { account_id = accountId, name = nameBox.Text.Trim() });
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);
@@ -193,7 +197,7 @@ public sealed partial class AccountsPage : Page
             XamlRoot = XamlRoot
         };
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await dialog.ShowThemedAsync() != ContentDialogResult.Primary)
         {
             return;
         }
@@ -233,7 +237,7 @@ public sealed partial class AccountsPage : Page
             XamlRoot = XamlRoot
         };
 
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await dialog.ShowThemedAsync() != ContentDialogResult.Primary)
         {
             await AppServices.Bridge.SendCommandAsync("cancel_login", new { login_id = loginId, account_id = accountId });
             return;
@@ -279,7 +283,7 @@ public sealed partial class AccountsPage : Page
             CloseButtonText = "Cancel",
             XamlRoot = XamlRoot
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary ? nameBox.Text.Trim() : null;
+        return await dialog.ShowThemedAsync() == ContentDialogResult.Primary ? nameBox.Text.Trim() : null;
     }
 
     private async Task ShowMessageAsync(string title, string message)
@@ -291,7 +295,7 @@ public sealed partial class AccountsPage : Page
             CloseButtonText = "OK",
             XamlRoot = XamlRoot
         };
-        await dialog.ShowAsync();
+        await dialog.ShowThemedAsync();
     }
 
     private static bool IsNeedsName(System.Text.Json.JsonElement element)

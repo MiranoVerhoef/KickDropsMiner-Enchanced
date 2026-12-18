@@ -20,23 +20,35 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <StackPanel>
             <TextBlock FontSize="30" FontWeight="SemiBold" Text="Settings" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="App, queue, player and notifications." />
+            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="App, Kick, Twitch and notifications." />
         </StackPanel>
 
         <SelectorBar x:Name="TabsBar" Grid.Row="1" SelectionChanged="Tabs_SelectionChanged">
             <SelectorBarItem Text="General" Tag="general" IsSelected="True" />
-            <SelectorBarItem Text="Queue" Tag="queue" />
+            <SelectorBarItem Text="Kick" Tag="kick" />
             <SelectorBarItem Text="Twitch" Tag="twitch" />
-            <SelectorBarItem Text="Player" Tag="player" />
             <SelectorBarItem Text="Notifications" Tag="notifications" />
         </SelectorBar>
 
-        <ScrollViewer Grid.Row="2">
+        <!-- Each site has its own sub-tabs, so Twitch can get player settings later -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+            <StackPanel x:Name="KickSubTabs" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                <ToggleButton x:Name="KickQueueTab" Content="Queue" Tag="kick/queue" Click="SubTab_Click" CornerRadius="14" />
+                <ToggleButton x:Name="KickPlayerTab" Content="Player" Tag="kick/player" Click="SubTab_Click" CornerRadius="14" />
+            </StackPanel>
+            <StackPanel x:Name="TwitchSubTabs" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                <ToggleButton x:Name="TwitchPointsTab" Content="Channel points" Tag="twitch/points" Click="SubTab_Click" CornerRadius="14" />
+                <ToggleButton x:Name="TwitchDropsTab" Content="Drops" Tag="twitch/drops" Click="SubTab_Click" CornerRadius="14" />
+            </StackPanel>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="3">
             <Grid Padding="0,4,0,24">
 
                 <!-- General -->
@@ -83,6 +95,34 @@
                     </Grid>
 
                     <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="10">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Games to farm by themselves" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Border Padding="5,0" CornerRadius="3" Background="#53FC18" VerticalAlignment="Top" Margin="0,2,0,0">
+                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
+                                </Border>
+                                <TextBlock MaxWidth="760" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                           Text="New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again." />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Border Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Top" Margin="0,2,0,0">
+                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
+                                </Border>
+                                <TextBlock MaxWidth="760" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                           Text="Campaigns of these games are farmed without adding them, on a channel you follow or the top stream (see Twitch, Drops)." />
+                            </StackPanel>
+                            <VariableSizedWrapGrid x:Name="AutoGamesPanel" Orientation="Horizontal" ItemHeight="36" />
+                            <TextBlock x:Name="AutoGamesEmpty" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No games chosen." />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <AutoSuggestBox x:Name="AutoGameBox" MinWidth="220" PlaceholderText="Rust"
+                                                TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
+                                <Button Click="AutoGameAdd_Click" Content="Add game" />
+                            </StackPanel>
+                            <ComboBox x:Name="AutoAccountBox" Header="Kick account for new drops" MinWidth="220" SelectionChanged="AutoAccount_SelectionChanged" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsCard}">
                         <StackPanel Spacing="8">
                             <TextBlock FontSize="18" FontWeight="SemiBold" Text="Move to another install" />
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
@@ -127,16 +167,12 @@
                 </StackPanel>
 
                 <!-- Queue -->
-                <Grid x:Name="QueuePanel" ColumnSpacing="12" Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
+                <Grid x:Name="QueuePanel" MaxWidth="560" HorizontalAlignment="Left" Visibility="Collapsed">
                     <Border Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
                         <StackPanel Spacing="8">
                             <TextBlock FontSize="18" FontWeight="SemiBold" Text="Queue" />
                             <ToggleSwitch x:Name="AutoStartSwitch" Header="Auto-start queue" Toggled="Setting_Toggled" />
-                            <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch accounts in parallel" Toggled="Setting_Toggled"
+                            <ToggleSwitch x:Name="ParallelAccountsSwitch" Header="Watch with every account at once" Toggled="Setting_Toggled"
                                 ToolTipService.ToolTip="Each account watches its own stream at the same time." />
                             <ToggleSwitch x:Name="AutoClaimRewardsSwitch" Header="Claim reward cases" Toggled="Setting_Toggled"
                                 ToolTipService.ToolTip="Claim Kick's daily, weekly and event reward cases as soon as the watch time is reached." />
@@ -152,21 +188,7 @@
                             <TextBlock x:Name="ManualCheckStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="1" Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
-                        <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Add drops automatically" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again." />
-                            <VariableSizedWrapGrid x:Name="AutoGamesPanel" Orientation="Horizontal" ItemHeight="36" />
-                            <TextBlock x:Name="AutoGamesEmpty" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No games chosen." />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <AutoSuggestBox x:Name="AutoGameBox" MinWidth="220" PlaceholderText="Rust"
-                                                TextChanged="AutoGame_TextChanged" QuerySubmitted="AutoGame_QuerySubmitted" />
-                                <Button Click="AutoGameAdd_Click" Content="Add game" />
-                            </StackPanel>
-                            <ComboBox x:Name="AutoAccountBox" Header="For account" MinWidth="220" SelectionChanged="AutoAccount_SelectionChanged" />
-                        </StackPanel>
-                    </Border>
+
                 </Grid>
 
                 <!-- Twitch: channel points on every followed channel -->
@@ -181,19 +203,32 @@
                             <ToggleSwitch x:Name="TwitchRaidsSwitch" Tag="twitch_follow_raids" Header="Follow raids" Toggled="TwitchSwitch_Toggled" />
                             <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Header="Keep watch streaks (watch new streams first)" Toggled="TwitchSwitch_Toggled" />
                             <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Header="Sit in chat of live channels (never types)" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchDropsSwitch" Tag="twitch_drops" Header="Farm Twitch drops on channels you follow, and on any channel for games on your auto-add list" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchDropsAllSwitch" Tag="twitch_drops_all" Header="Farm every new Twitch drop, also games you don't follow anyone for" Toggled="TwitchSwitch_Toggled" />
-                            <ToggleSwitch x:Name="TwitchFollowedOnlySwitch" Tag="twitch_drops_followed_only" Header="Only channels you follow (campaigns you add may still use the top stream)" Toggled="TwitchSwitch_Toggled" />
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
-                                       Text="Predictions are on the Twitch Points page, under Predictions." />
+                                       Text="Predictions are set on Twitch Points, under Predictions." />
                         </StackPanel>
                     </Border>
                 </StackPanel>
 
+                <!-- Twitch: drops -->
+                <Border x:Name="TwitchDropsPanel" Style="{StaticResource SettingsCard}" MaxWidth="560" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Drops" />
+                        <ComboBox x:Name="TwitchDropsModeBox" Header="Which channels count" MinWidth="280" SelectionChanged="TwitchDropsMode_SelectionChanged">
+                            <ComboBoxItem Content="Off" Tag="off" />
+                            <ComboBoxItem Content="Only channels you follow" Tag="followed" />
+                            <ComboBoxItem Content="Followed, then top (your games)" Tag="auto" />
+                            <ComboBoxItem Content="Followed, then top (all drops)" Tag="all" />
+                        </ComboBox>
+                        <TextBlock x:Name="TwitchDropsModeNote" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                        <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                   Text="The order is set on the Main menu; games to farm by themselves are on General." />
+                    </StackPanel>
+                </Border>
+
                 <!-- Player -->
                 <Border x:Name="PlayerPanel" Style="{StaticResource SettingsCard}" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed">
                     <StackPanel Spacing="8">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Player" />
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Kick player" />
                         <ToggleSwitch x:Name="LightModeSwitch" Toggled="Setting_Toggled">
                             <ToggleSwitch.Header>
                                 <StackPanel>
@@ -236,6 +271,16 @@
                             <TextBlock FontSize="18" FontWeight="SemiBold" Text="What goes where" />
                             <ToggleSwitch x:Name="NotificationsSwitch" Header="Notifications" Toggled="Setting_Toggled"
                                 ToolTipService.ToolTip="Turns every notification on or off." />
+                            <StackPanel Orientation="Horizontal" Spacing="24">
+                                <ToggleSwitch x:Name="NotifyKickSwitch" Header="About Kick" Tag="notify_kick" Toggled="NotifySite_Toggled" />
+                                <ToggleSwitch x:Name="NotifyTwitchSwitch" Header="About Twitch" Tag="notify_twitch" Toggled="NotifySite_Toggled" />
+                            </StackPanel>
+                            <ComboBox x:Name="NotifyBatchBox" Header="Discord and Pushover" MinWidth="320" SelectionChanged="NotifyBatch_SelectionChanged">
+                                <ComboBoxItem Content="Send each one at once" Tag="0" />
+                                <ComboBoxItem Content="Combine what comes within 1 minute" Tag="60" />
+                                <ComboBoxItem Content="Combine what comes within 5 minutes" Tag="300" />
+                                <ComboBoxItem Content="Combine what comes within 15 minutes" Tag="900" />
+                            </ComboBox>
                             <Grid x:Name="NotifyGrid" MaxWidth="640" HorizontalAlignment="Left" ColumnSpacing="8" RowSpacing="2" />
                             <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
                                        Text="Windows is a notification from the app; Discord and Pushover need their keys below." />

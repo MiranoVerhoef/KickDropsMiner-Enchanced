@@ -26,10 +26,10 @@
                 <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding Creator}" TextTrimming="CharacterEllipsis" />
                 <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
                     <TextBlock FontWeight="SemiBold" Text="{Binding Drop}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding StatusLabel}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
                 <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Time}" />
-                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" />
+                <Button Grid.Column="4" MinWidth="82" VerticalAlignment="Center" Click="AddCampaign_Click" Content="+ Add" IsEnabled="{Binding CanAdd}" Tag="{Binding}" Visibility="{Binding AddVisibility}" />
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="UpcomingTemplate">
@@ -228,7 +228,7 @@
             <ScrollViewer Grid.Row="1">
                 <ItemsRepeater x:Name="TwitchCampaigns" Margin="0,0,12,12">
                     <ItemsRepeater.Layout>
-                        <UniformGridLayout ItemsStretch="Fill" MinColumnSpacing="12" MinItemWidth="340" MinRowSpacing="12" />
+                        <StackLayout Spacing="12" />
                     </ItemsRepeater.Layout>
                 </ItemsRepeater>
             </ScrollViewer>

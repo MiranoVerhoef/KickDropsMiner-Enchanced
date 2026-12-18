@@ -28,7 +28,7 @@ public sealed class TwitchDropRow
 }
 
 /// <summary>A channel earning Twitch points right now, for the Main menu strip.</summary>
-public sealed class EarningCard
+public sealed record EarningCard
 {
     public string Name { get; init; } = "";
     public string Subtitle { get; init; } = "";

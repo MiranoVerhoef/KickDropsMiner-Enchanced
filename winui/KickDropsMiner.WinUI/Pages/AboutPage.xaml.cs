@@ -200,9 +200,22 @@ public sealed partial class AboutPage : Page
         {
             InsertByStart(item);
         }
-        else
+        else if (item.IsClaimed)
         {
             _campaigns.Add(item);
+        }
+        else
+        {
+            // claimed ones stay at the bottom
+            var firstClaimed = _campaigns.Select((c, i) => (c, i)).FirstOrDefault(x => x.c.IsClaimed);
+            if (firstClaimed.c is null)
+            {
+                _campaigns.Add(item);
+            }
+            else
+            {
+                _campaigns.Insert(firstClaimed.i, item);
+            }
         }
         RefreshSeries();
         UpdateCampaignCounts();
@@ -568,12 +581,25 @@ public sealed partial class AboutPage : Page
         }
         LoadProgress.Visibility = !twitch && LoadProgress.IsActive ? Visibility.Visible : Visibility.Collapsed;
         TwitchRefreshButton.Visibility = twitch ? Visibility.Visible : Visibility.Collapsed;
+        // the line under the title is Kick's campaign count; Twitch says its own thing
+        if (twitch)
+        {
+            _kickStatus = StatusText.Text;
+            StatusText.Text = "Twitch drop campaigns.";
+        }
+        else if (_kickStatus is { } kick)
+        {
+            StatusText.Text = kick;
+            _kickStatus = null;
+        }
         if (twitch)
         {
             RenderTwitch();
             _ = AppServices.State.LoadTwitchDropsAsync();
         }
     }
+
+    private string? _kickStatus;
 
     private void TwitchRefresh_Click(object sender, RoutedEventArgs e) => _ = AppServices.State.LoadTwitchDropsAsync(refresh: true);
 
@@ -594,26 +620,38 @@ public sealed partial class AboutPage : Page
     private static bool Flag(System.Text.Json.JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
 
-    /// <summary>What a Twitch campaign is doing, as (text, kind): active, warn, claimed or "".</summary>
+    private static bool IsOpenDrop(System.Text.Json.JsonElement d) => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0;
+
+    private static bool IsUpcoming(System.Text.Json.JsonElement c) =>
+        Flag(c, "upcoming") || (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) && at > DateTimeOffset.Now);
+
+    private static bool HasEndedAt(System.Text.Json.JsonElement c) =>
+        DateTimeOffset.TryParse(Str(c, "ends_at"), out var at) && at <= DateTimeOffset.Now;
+
+    /// <summary>What a Twitch campaign is doing, as (text, kind): active, warn, claimed or "" (same as the Docker page).</summary>
     private static (string Text, string Kind) TwitchStatus(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops)
     {
-        if (Flag(c, "upcoming")) return ("Starts " + (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) ? at.ToLocalTime().ToString("d MMM") : "soon"), "");
+        if (IsUpcoming(c)) return ("Starts " + (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) ? at.ToLocalTime().ToString("d MMM") : "soon"), "");
         if (drops.Count == 0) return ("Twitch shares no details yet", "");
         if (drops.All(d => Flag(d, "claimed"))) return ("Done", "claimed");
-        if (!Flag(c, "connected")) return ("Link your account", "warn");
+        // sub drops come from subscribing, not watching: say so instead of a button that can't do anything
+        if (!drops.Any(IsOpenDrop) && drops.Any(d => !Flag(d, "claimed") && Num(d, "subs") > 0)) return ("Needs a sub", "");
+        if (!Flag(c, "connected") && !AppServices.State.TwitchAddedDrops.Contains(Str(c, "id"))) return ("Not linked", "warn");
         if (Str(c, "watching") is { Length: > 0 } who) return ($"Watching {who}", "active");
-        if (!drops.Any(d => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0)) return ("Needs a sub", "");
+        if (!drops.Any(IsOpenDrop)) return ("Nothing to watch", "");
         if (drops.Any(d => Num(d, "current") > 0 && !Flag(d, "claimed"))) return ("In progress", "active");
         return ("Waiting for a channel", "");
     }
+
+    private static readonly HashSet<string> _openTwitchGroups = [];
 
     private void RenderTwitch()
     {
         var signedIn = AppServices.State.AllAccounts.Any(a => a.IsTwitch);
         TwitchNote.Text = !signedIn
             ? "Add a Twitch account on the Accounts page to see its drops."
-            : "Drops are farmed by themselves: on channels you follow that stream the game, and on any channel for games on your auto-add list (Settings, Queue). Finished drops are claimed for you.";
-        var cards = new List<(int Rank, string Ends, UIElement Card)>();
+            : "Drops are farmed by themselves; which channels count is under Settings, Twitch, Drops. Add a campaign to put it first and let it use the top stream when none of your channels is live. Set the order on the Main menu. Finished drops are claimed for you.";
+        var list = new List<(System.Text.Json.JsonElement C, List<System.Text.Json.JsonElement> Drops, string Status, string Kind, string Account)>();
         if (AppServices.State.TwitchDrops is { } accounts)
         {
             var several = accounts.GetArrayLength() > 1;
@@ -628,25 +666,115 @@ public sealed partial class AboutPage : Page
                     var drops = c.TryGetProperty("drops", out var ds) && ds.ValueKind == System.Text.Json.JsonValueKind.Array
                         ? ds.EnumerateArray().ToList() : [];
                     var (status, kind) = TwitchStatus(c, drops);
-                    var rank = kind switch { "active" => 0, "warn" => 1, "claimed" => 3, _ => 2 };
-                    cards.Add((rank, Str(c, "ends_at"), TwitchCard(c, drops, status, kind, several ? Str(account, "login") : "")));
+                    list.Add((c, drops, status, kind, several ? Str(account, "login") : ""));
                 }
             }
         }
-        var ordered = cards.OrderBy(x => x.Rank).ThenBy(x => x.Ends, StringComparer.Ordinal).Select(x => x.Card).ToList();
-        if (ordered.Count == 0 && signedIn)
+        int Rank(string kind) => kind switch { "active" => 0, "warn" => 1, "claimed" => 3, _ => 2 };
+        var byRank = list.OrderBy(x => Rank(x.Kind)).ThenBy(x => Str(x.C, "ends_at"), StringComparer.Ordinal).ToList();
+        bool Bare(System.Text.Json.JsonElement c) => !(c.TryGetProperty("drops", out var ds) && ds.ValueKind == System.Text.Json.JsonValueKind.Array && ds.GetArrayLength() > 0);
+        var groups = new (string Key, string Title, List<(System.Text.Json.JsonElement C, List<System.Text.Json.JsonElement> Drops, string Status, string Kind, string Account)> Items, bool Fold)[]
+        {
+            ("active", "Active", byRank.Where(x => !Bare(x.C) && !IsUpcoming(x.C) && !HasEndedAt(x.C) && Rank(x.Kind) < 3).ToList(), false),
+            ("upcoming", "Upcoming", list.Where(x => !Bare(x.C) && IsUpcoming(x.C) && !HasEndedAt(x.C)).OrderBy(x => Str(x.C, "starts_at"), StringComparer.Ordinal).ToList(), true),
+            ("claimed", "Claimed", byRank.Where(x => !Bare(x.C) && !IsUpcoming(x.C) && !HasEndedAt(x.C) && Rank(x.Kind) == 3).ToList(), true),
+            ("other", "Other", byRank.Where(x => Bare(x.C) && !HasEndedAt(x.C)).ToList(), true),
+        };
+        var nodes = new List<UIElement>();
+        foreach (var (key, title, items, fold) in groups)
+        {
+            if (items.Count == 0)
+            {
+                continue;
+            }
+            var panel = new ItemsRepeater
+            {
+                Layout = new UniformGridLayout { ItemsStretch = UniformGridLayoutItemsStretch.Fill, MinColumnSpacing = 12, MinRowSpacing = 12, MinItemWidth = 340 },
+                ItemsSource = items.Select(x => TwitchCard(x.C, x.Drops, x.Status, x.Kind, x.Account)).ToList(),
+            };
+            if (!fold)
+            {
+                nodes.Add(new TextBlock { Text = $"{title} ({items.Count})", FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 0) });
+                nodes.Add(panel);
+                continue;
+            }
+            var expander = new Expander
+            {
+                Header = $"{title} ({items.Count})" + (key == "other" ? " · running on channels you follow; Twitch shares no drop details for these" : ""),
+                Content = panel,
+                IsExpanded = _openTwitchGroups.Contains(key),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            expander.Expanding += (_, _) => _openTwitchGroups.Add(key);
+            expander.Collapsed += (_, _) => _openTwitchGroups.Remove(key);
+            nodes.Add(expander);
+        }
+        if (nodes.Count == 0 && signedIn)
         {
             TwitchNote.Text += " No Twitch drop campaigns right now, or they're still loading.";
         }
-        TwitchCampaigns.ItemsSource = ordered;
+        TwitchCampaigns.ItemsSource = nodes;
+    }
+
+    /// <summary>Add: farm this campaign first, on a channel you follow or else the biggest stream with drops on.</summary>
+    private Button? TwitchAddButton(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops, string kind)
+    {
+        if (kind == "claimed" || !drops.Any(IsOpenDrop))
+        {
+            return null;
+        }
+        var id = Str(c, "id");
+        var name = Str(c, "name");
+        var added = AppServices.State.TwitchAddedDrops.Contains(id);
+        var upcoming = IsUpcoming(c);
+        var button = new Button
+        {
+            Content = added ? "Remove" : upcoming ? "Add for later" : "Add",
+            Style = added ? null : (Style)Application.Current.Resources["AccentButtonStyle"],
+        };
+        ToolTipService.SetToolTip(button, added ? "Stop putting this campaign first" : "Farm this one first: on a channel you follow, otherwise the biggest stream with drops");
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            var list = AppServices.State.TwitchAddedDrops.Where(x => x != id).ToList();
+            if (!added)
+            {
+                list.Add(id);
+            }
+            var result = await AppServices.Bridge.SendCommandAsync("update_settings", new Dictionary<string, object> { ["twitch_added_drops"] = list });
+            if (result.HasValue)
+            {
+                AppServices.State.ApplyBackendState(result.Value);
+                StatusText.Text = added ? $"Removed {name}." : upcoming ? $"Added {name}: farming starts when the drop begins." : $"Added {name}.";
+            }
+            RenderTwitch();
+            await Task.Delay(4000);
+            _ = AppServices.State.LoadTwitchDropsAsync();
+        };
+        return button;
     }
 
     private UIElement TwitchCard(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops, string status, string kind, string account)
     {
         var twitch = DropEntry.BrushFor("twitch");
         var muted = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        var warn = (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
         var body = new StackPanel { Spacing = 4 };
-        body.Children.Add(new TextBlock { Text = Str(c, "name"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords });
+        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        title.Children.Add(new TextBlock { Text = Str(c, "name"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords });
+        if (Num(c, "priority") > 0 && !Flag(c, "added") && drops.Any(IsOpenDrop))
+        {
+            var auto = new Border
+            {
+                Padding = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = twitch,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = "Auto", FontSize = 11, Foreground = twitch },
+            };
+            ToolTipService.SetToolTip(auto, "Farmed without adding it: it can run on a channel you follow" + (Flag(c, "anywhere") ? ", or the top stream" : "") + ". Add it to put it first.");
+            title.Children.Add(auto);
+        }
+        body.Children.Add(title);
         var ends = DateTimeOffset.TryParse(Str(c, "ends_at"), out var end) ? "ends " + end.ToLocalTime().ToString("d MMM") : "";
         body.Children.Add(new TextBlock
         {
@@ -682,12 +810,16 @@ public sealed partial class AboutPage : Page
         footer.Children.Add(new Border
         {
             Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            BorderBrush = kind is "active" ? twitch : muted, VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = status, FontSize = 12, Foreground = kind is "active" ? twitch : muted },
+            BorderBrush = kind is "active" ? twitch : kind is "warn" ? warn : muted, VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = status, FontSize = 12, Foreground = kind is "active" ? twitch : kind is "warn" ? warn : muted },
         });
         if (!Flag(c, "connected") && Str(c, "link_url") is { Length: > 0 } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
         {
             footer.Children.Add(new HyperlinkButton { Content = "Link account", NavigateUri = uri });
+        }
+        if (TwitchAddButton(c, drops, kind) is { } add)
+        {
+            footer.Children.Add(add);
         }
         body.Children.Add(footer);
 
