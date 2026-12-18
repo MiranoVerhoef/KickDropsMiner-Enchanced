@@ -319,7 +319,11 @@ async function refreshDrops() {
   try {
     const result = await command("fetch_drops");
     lastDropsFetch = Date.now();
-    if (result.ok) { campaigns = result.campaigns || []; renderCampaigns(); kickStatus(`${campaigns.length} campaigns.`); }
+    if (result.ok) {
+      campaigns = result.campaigns || [];
+      renderCampaigns();
+      kickStatus(`${campaigns.length} campaigns · checked ${new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.`);
+    }
   } finally {
     fetchingDrops = false;
     $("drops-refresh").disabled = false;
@@ -442,9 +446,12 @@ const openGroups = new Set();  // which collapsed groups the user opened
 
 function renderCampaigns() {
   const byStart = (a, b) => (Date.parse(a.starts_at) || 0) - (Date.parse(b.starts_at) || 0);
+  // the same groups, in the same order, as the Twitch tab
+  const claimed = (c) => c.status === "claimed";
   const groups = [
+    ["active", "Active", campaigns.filter((c) => campaignKind(c) === "active" && !claimed(c)), false],
     ["upcoming", "Upcoming", campaigns.filter((c) => campaignKind(c) === "soon").sort(byStart), true],
-    ["active", "Active", campaigns.filter((c) => campaignKind(c) === "active"), false],
+    ["claimed", "Claimed", campaigns.filter((c) => campaignKind(c) === "active" && claimed(c)), true],
     ["ended", "Ended", campaigns.filter((c) => campaignKind(c) === "ended"), true],
   ];
   const nodes = [];
@@ -631,7 +638,7 @@ function renderTwitchCampaigns() {
   const groups = [
     ["tw-active", "Active", list.filter(([c]) => !bare(c) && !upcoming(c) && !ended(c) && rank(c) < 3).sort(byRank), false],
     ["tw-upcoming", "Upcoming", list.filter(([c]) => !bare(c) && upcoming(c) && !ended(c)).sort(byStart), true],
-    ["tw-done", "Done", list.filter(([c]) => !bare(c) && !upcoming(c) && !ended(c) && rank(c) === 3).sort(byRank), true],
+    ["tw-done", "Claimed", list.filter(([c]) => !bare(c) && !upcoming(c) && !ended(c) && rank(c) === 3).sort(byRank), true],
     ["tw-other", "Other", list.filter(([c]) => bare(c) && !ended(c)).sort(byRank), true],
   ];
   const nodes = [];
