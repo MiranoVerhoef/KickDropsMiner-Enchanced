@@ -205,11 +205,13 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ComboBox x:Name="HistoryChannel" MinWidth="220" PlaceholderText="Choose a channel" SelectionChanged="HistoryChannel_Changed" />
-                    <ComboBox x:Name="HistoryRange" Grid.Column="1" MinWidth="120" SelectionChanged="HistoryChannel_Changed" />
-                    <TextBlock x:Name="HistorySummary" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Muted}" />
+                    <TextBox x:Name="HistorySearch" Width="200" PlaceholderText="Search channel" TextChanged="HistorySearch_Changed" />
+                    <ComboBox x:Name="HistoryChannel" Grid.Column="1" MinWidth="220" PlaceholderText="Choose a channel" SelectionChanged="HistoryChannel_Changed" />
+                    <ComboBox x:Name="HistoryRange" Grid.Column="2" MinWidth="120" SelectionChanged="HistoryChannel_Changed" />
+                    <TextBlock x:Name="HistorySummary" Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Muted}" />
                 </Grid>
                 <Border Grid.Row="1" Padding="16,12" Style="{StaticResource Card}">
                     <Grid x:Name="HistoryChartHost" />

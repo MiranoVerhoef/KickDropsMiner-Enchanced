@@ -16,9 +16,15 @@ public sealed class SubscriptionEntry
     public string Gifter { get; init; } = "";
     public DateTimeOffset? ReceivedAt { get; init; }
     public DateTimeOffset? EndsAt { get; init; }
+    public bool Renews { get; init; }  // your own sub that renews by itself
 
     public bool Active => EndsAt is { } end && end > DateTimeOffset.Now;
-    public string GifterText => Kind == "gift" ? (Gifter.Length > 0 ? Gifter : "Anonymous") : "You";
+    public string GifterText => Kind switch
+    {
+        "gift" => Gifter.Length > 0 ? Gifter : "Anonymous",
+        "prime" => "Prime",
+        _ => "You",
+    };
     public string TierText => Tier.Length > 0 ? Tier : "Sub";
     public string ReceivedText => ReceivedAt is { } at ? at.ToLocalTime().ToString("d MMM", CultureInfo.CurrentCulture) : "";
     public string ReceivedTooltip => ReceivedAt is { } at ? at.ToLocalTime().ToString("f", CultureInfo.CurrentCulture) : "Unknown";
@@ -38,7 +44,11 @@ public sealed class SubscriptionEntry
                 return "Ended " + end.ToLocalTime().ToString("d MMM yyyy", CultureInfo.CurrentCulture);
             }
             var days = (int)Math.Floor(DaysLeft);
-            return days switch { 0 => "Ends today", 1 => "in 1 day", _ => $"in {days} days" };
+            if (days <= 0)
+            {
+                return Renews ? "Renews today" : "Ends today";
+            }
+            return $"{(Renews ? "renews " : "")}in {days} day{(days == 1 ? "" : "s")}";
         }
     }
 

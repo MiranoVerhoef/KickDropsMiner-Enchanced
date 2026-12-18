@@ -101,6 +101,7 @@ public sealed partial class SubscriptionsPage : Page
                 Gifter = Str(row, "gifter"),
                 ReceivedAt = Time(row, "received_at"),
                 EndsAt = Time(row, "ends_at"),
+                Renews = row.TryGetProperty("renews", out var renews) && renews.ValueKind == System.Text.Json.JsonValueKind.True,
             });
         }
         var culture = CultureInfo.CurrentCulture;

@@ -369,7 +369,9 @@ public sealed partial class SettingsPage : Page
         _loading = false;
     }
 
-    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
+    private ToggleSwitch[] TwitchSwitches => [TwitchPointsSwitch, TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch,
+        TwitchDropsSwitch, TwitchDropsAllSwitch];
+    private ToggleSwitch[] TwitchPointSwitches => [TwitchChestsSwitch, TwitchRaidsSwitch, TwitchStreaksSwitch, TwitchChatSwitch];
     private bool _fillingTwitch;
 
     private async Task LoadTwitchSwitchesAsync()
@@ -390,10 +392,11 @@ public sealed partial class SettingsPage : Page
 
     private void UpdateTwitchSwitches()
     {
-        foreach (var toggle in TwitchSwitches.Skip(1))
+        foreach (var toggle in TwitchPointSwitches)
         {
             toggle.IsEnabled = TwitchPointsSwitch.IsOn;
         }
+        TwitchDropsAllSwitch.IsEnabled = TwitchDropsSwitch.IsOn;
     }
 
     private async void TwitchSwitch_Toggled(object sender, RoutedEventArgs e)

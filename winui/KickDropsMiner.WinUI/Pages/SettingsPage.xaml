@@ -181,6 +181,8 @@
                             <ToggleSwitch x:Name="TwitchRaidsSwitch" Tag="twitch_follow_raids" Header="Follow raids" Toggled="TwitchSwitch_Toggled" />
                             <ToggleSwitch x:Name="TwitchStreaksSwitch" Tag="twitch_watch_streaks" Header="Keep watch streaks (watch new streams first)" Toggled="TwitchSwitch_Toggled" />
                             <ToggleSwitch x:Name="TwitchChatSwitch" Tag="twitch_chat" Header="Sit in chat of live channels (never types)" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchDropsSwitch" Tag="twitch_drops" Header="Farm Twitch drops on channels you follow, and on any channel for games on your auto-add list" Toggled="TwitchSwitch_Toggled" />
+                            <ToggleSwitch x:Name="TwitchDropsAllSwitch" Tag="twitch_drops_all" Header="Farm every new Twitch drop, also games you don't follow anyone for" Toggled="TwitchSwitch_Toggled" />
                             <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
                                        Text="Predictions are on the Points page, under Predictions." />
                         </StackPanel>

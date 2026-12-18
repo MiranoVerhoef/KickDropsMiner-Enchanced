@@ -185,12 +185,26 @@ public sealed partial class PointsPage : Page
         options.AddRange(accounts.OrderBy(a => a, StringComparer.CurrentCultureIgnoreCase));
         AccountFilter.ItemsSource = options;
         AccountFilter.SelectedItem = current is not null && options.Contains(current) ? current : AllAccounts;
-        var picked = HistoryChannel.SelectedItem as string;
-        var names = _channels.Select(Key).ToList();
-        HistoryChannel.ItemsSource = names;
-        HistoryChannel.SelectedItem = picked is not null && names.Contains(picked) ? picked : names.FirstOrDefault();
+        FillHistoryChannels();
         _filling = false;
         ApplyFilter();
+    }
+
+    // History's channel list, narrowed by the search box (channel or account); keeps the choice when it still fits.
+    private void FillHistoryChannels()
+    {
+        var search = HistorySearch.Text.Trim();
+        var picked = HistoryChannel.SelectedItem as string;
+        var names = _channels
+            .Where(c => search.Length == 0 || $"{c.Channel} {c.Account}".Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Select(Key).ToList();
+        HistoryChannel.ItemsSource = names;
+        HistoryChannel.SelectedItem = picked is not null && names.Contains(picked) ? picked : names.FirstOrDefault();
+    }
+
+    private void HistorySearch_Changed(object sender, TextChangedEventArgs e)
+    {
+        FillHistoryChannels();  // a changed choice loads its chart through HistoryChannel_Changed
     }
 
     private string Key(PointsChannel c) =>
@@ -234,6 +248,8 @@ public sealed partial class PointsPage : Page
         if (e.ClickedItem is PointsChannel channel)
         {
             _filling = true;
+            HistorySearch.Text = "";
+            FillHistoryChannels();
             HistoryChannel.SelectedItem = Key(channel);
             _filling = false;
             ShowTab("history");

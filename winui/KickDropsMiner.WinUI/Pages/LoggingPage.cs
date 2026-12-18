@@ -13,6 +13,8 @@ public sealed class LoggingPage : Page
     private readonly ComboBox _dropFilter = new() { Header = "Drop", MinWidth = 260 };
     private readonly ComboBox _creatorFilter = new() { Header = "Creator", MinWidth = 220 };
     private readonly ListView _logList = new();
+    private readonly SelectorBar _platformBar = new();
+    private string _platform = "";  // "", "kick" or "twitch"
     private readonly TextBlock _status = new()
     {
         Text = "Queue, creator switching, and progress history.",
@@ -24,6 +26,18 @@ public sealed class LoggingPage : Page
         Content = BuildContent();
         _dropFilter.SelectionChanged += Filter_SelectionChanged;
         _creatorFilter.SelectionChanged += Filter_SelectionChanged;
+        foreach (var (text, tag) in new[] { ("All", ""), ("Kick", "kick"), ("Twitch", "twitch") })
+        {
+            _platformBar.Items.Add(new SelectorBarItem { Text = text, Tag = tag, IsSelected = tag == "" });
+        }
+        _platformBar.SelectionChanged += (_, _) =>
+        {
+            _platform = _platformBar.SelectedItem?.Tag as string ?? "";
+            RefreshLogs();
+        };
+        // new lines show up while the page is open
+        Loaded += (_, _) => AppServices.State.Logs.CollectionChanged += Logs_CollectionChanged;
+        Unloaded += (_, _) => AppServices.State.Logs.CollectionChanged -= Logs_CollectionChanged;
         RefreshFilters();
         RefreshLogs();
     }
@@ -35,6 +49,7 @@ public sealed class LoggingPage : Page
             Padding = new Thickness(28, 24, 28, 24),
             RowSpacing = 18
         };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -79,7 +94,9 @@ public sealed class LoggingPage : Page
         };
         filters.Children.Add(_dropFilter);
         filters.Children.Add(_creatorFilter);
-        Grid.SetRow(filters, 1);
+        Grid.SetRow(_platformBar, 1);
+        root.Children.Add(_platformBar);
+        Grid.SetRow(filters, 2);
         root.Children.Add(filters);
 
         var border = new Border
@@ -89,7 +106,7 @@ public sealed class LoggingPage : Page
             BorderBrush = new SolidColorBrush(Colors.Gray),
             Child = _logList
         };
-        Grid.SetRow(border, 2);
+        Grid.SetRow(border, 3);
         root.Children.Add(border);
 
         return root;
@@ -112,6 +129,15 @@ public sealed class LoggingPage : Page
         _logList.ItemsSource = FilteredLogs()
             .Select(log => $"[{log.Time:HH:mm:ss}] {log.Drop} | {log.Creator} | {log.Message}")
             .ToArray();
+    }
+
+    private void Logs_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshFilters();
+            RefreshLogs();
+        });
     }
 
     private void Filter_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -143,6 +169,7 @@ public sealed class LoggingPage : Page
         var builder = new StringBuilder();
         builder.AppendLine("StreamDrop Miner logs");
         builder.AppendLine($"Exported: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+        builder.AppendLine($"Platform: {(_platform == "" ? "All" : _platform)}");
         builder.AppendLine($"Drop filter: {_dropFilter.SelectedItem as string ?? "All drops"}");
         builder.AppendLine($"Creator filter: {_creatorFilter.SelectedItem as string ?? "All creators"}");
         builder.AppendLine();
@@ -161,6 +188,10 @@ public sealed class LoggingPage : Page
         var drop = _dropFilter.SelectedItem as string ?? "All drops";
         var creator = _creatorFilter.SelectedItem as string ?? "All creators";
         IEnumerable<LogEntry> logs = AppServices.State.Logs;
+        if (_platform != "")
+        {
+            logs = logs.Where(l => l.Platform == _platform);
+        }
         if (drop != "All drops")
         {
             logs = logs.Where(l => l.Drop == drop);

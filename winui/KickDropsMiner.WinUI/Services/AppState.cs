@@ -299,7 +299,7 @@ public sealed class AppState : INotifyPropertyChanged
                 var typeValue = type.GetString();
                 if (typeValue == "log" && eventElement.TryGetProperty("log", out var log))
                 {
-                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"));
+                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"), ReadString(log, "platform"));
                 }
                 else if (typeValue == "reward_history" && eventElement.TryGetProperty("history", out var history))
                 {
@@ -769,7 +769,7 @@ public sealed class AppState : INotifyPropertyChanged
         AddLog(current.Drop, current.Creator, $"Skipped creator: {current.Creator}.");
     }
 
-    public void AddLog(string drop, string creator, string message)
+    public void AddLog(string drop, string creator, string message, string platform = "")
     {
         void Add()
         {
@@ -777,7 +777,8 @@ public sealed class AppState : INotifyPropertyChanged
             {
                 Drop = drop,
                 Creator = creator,
-                Message = message
+                Message = message,
+                Platform = platform ?? ""
             });
             while (Logs.Count > MaxLogEntries)
             {
