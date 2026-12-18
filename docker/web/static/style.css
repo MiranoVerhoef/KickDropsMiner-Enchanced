@@ -316,6 +316,13 @@ tr.clickable:hover { background: var(--surface-2); }
   /* eight pages in the bottom bar */
   .nav .nav-item { font-size: 11.5px; padding: 12px 0; }
 }
+.earn-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.earn-card { padding: 10px 12px; }
+.earn-card .meta { font-size: 12px; color: var(--muted); }
+.twitch-chip { display: inline-block; background: #9146ff; color: #fff; font-size: 10px; font-weight: 600; border-radius: 3px; padding: 0 5px; margin-right: 6px; vertical-align: 1px; }
+.tw-drop { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 8px; }
+.tw-drop img, .tw-drop .tile-img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; background: var(--track); }
+.tw-drop .done { color: var(--drop); }
 .kick-chip { display: inline-block; background: #53fc18; color: #000; font-size: 10px; font-weight: 600; border-radius: 3px; padding: 0 5px; margin-right: 6px; vertical-align: 1px; }
 .device-code { font-size: 32px; font-weight: 600; letter-spacing: 0.2em; margin: 6px 0; user-select: all; }
 .device-code-row { display: flex; align-items: center; gap: 16px; margin: 6px 0; }

@@ -54,6 +54,10 @@
       <div id="waiting" class="card waiting hidden"><span class="spinner"></span><span id="waiting-text"></span></div>
       <h3 id="watching-title" class="hidden">Now watching</h3>
       <div class="grid" id="watching"></div>
+      <div id="earning" class="hidden">
+        <h3>Earning points now</h3>
+        <div class="earn-strip" id="earning-cards"></div>
+      </div>
       <div class="card table-card">
         <table class="queue-table">
           <thead><tr><th title="The queue watches drops in this order; a drop higher up takes over when it can run">Order</th><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
@@ -67,9 +71,18 @@
     <section class="page hidden" id="page-drops">
       <header class="page-head">
         <div><h1>Browse drops</h1><p class="muted" id="drops-status">Kick drop campaigns.</p></div>
-        <div class="row"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
+        <div class="row" id="drops-kick-tools"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
+        <div class="row hidden" id="drops-twitch-tools"><button id="twitch-drops-refresh">Refresh</button></div>
       </header>
-      <div id="campaigns"></div>
+      <div class="tabs" role="tablist" id="drops-tabs">
+        <button role="tab" data-dtab="kick">Kick</button>
+        <button role="tab" data-dtab="twitch">Twitch</button>
+      </div>
+      <div id="campaigns" data-dpanel="kick"></div>
+      <div class="hidden" data-dpanel="twitch">
+        <p class="muted small" id="twitch-drops-note"></p>
+        <div id="twitch-campaigns"></div>
+      </div>
     </section>
 
     <!-- Points (Twitch channel points) -->
@@ -108,6 +121,7 @@
       </div>
       <div data-ppanel="history" class="hidden">
         <div class="filters">
+          <input id="ph-search" type="search" placeholder="Search channel" autocomplete="off">
           <select id="ph-channel"></select>
           <select id="ph-range"></select>
           <span class="muted push" id="ph-summary"></span>
@@ -333,6 +347,8 @@
           <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
           <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_drops"><span>Farm Twitch drops on channels you follow, and on any channel for games on your auto-add list</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_drops_all"><span>Farm every new Twitch drop, also games you don't follow anyone for</span></label>
           <p class="muted small">Predictions are on the Points page, under Predictions.</p>
         </div>
         <div class="card" data-panel="queue">

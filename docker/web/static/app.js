@@ -2,6 +2,7 @@
 // StreamDrop Miner web interface: talks to docker/web/server.py.
 
 const $ = (id) => document.getElementById(id);
+let dropsTab = "kick";
 let state = { items: [], accounts: [], settings: {}, reward_cases: [] };
 let rewardHistory = [];
 let dropHistory = [];
@@ -131,7 +132,9 @@ function renderMain() {
   $("waiting").classList.toggle("hidden", !waiting);
   $("waiting-text").textContent = state.status || "Waiting";
 
-  $("queue-empty").classList.toggle("hidden", items.length > 0);
+  const twitchRows = twitchQueueRows();
+  $("queue-empty").classList.toggle("hidden", items.length + twitchRows.length > 0);
+  renderEarning();
   // The queue watches drops top to bottom; reward-case rows (farm:) are not part of that order.
   const ordered = items.filter((i) => !String(i.id || "").startsWith("farm:"));
   const move = (item, direction) => command("move_item", { item_id: item.id, direction });
@@ -144,14 +147,14 @@ function renderMain() {
         onclick: () => move(item, "up") }, "↑"),
       h("button", { class: "link arrow", title: "Move down", "aria-label": "Move down", disabled: position === ordered.length - 1 ? "" : null,
         onclick: () => move(item, "down") }, "↓"))),
-    h("td", { class: "drop-td" }, ...dropCell(item)),
+    h("td", { class: "drop-td" }, ...dropCell(item, true)),
     h("td", { "data-label": "Creator" }, item.creator || ""),
     h("td", { "data-label": "Progress" }, item.progress || (item.target_seconds ? `${clock(item.watched_seconds)} / ${clock(item.target_seconds)}` : clock(item.watched_seconds))),
     h("td", { "data-label": "Account" }, item.account || ""),
     h("td", { "data-label": "Status" }, h("span", { class: `badge${item.wont_finish ? " warn" : ""}${item.status === "Upcoming" ? " upcoming" : ""}` }, item.wont_finish ? `${item.status} · late` : (item.status || ""))),
     h("td", {}, h("button", { class: "link", title: "Remove", onclick: () => command("remove", { item_id: item.id }) }, "✕")),
     );
-  }));
+  }), ...twitchRows);
 }
 
 // The game's icon, the drop, and for several rewards one tile per reward with its own progress.
@@ -173,11 +176,11 @@ function dropNotes(item) {
   return notes;
 }
 
-function dropCell(item) {
+function dropCell(item, chip) {
   const minutes = (s) => `${Math.floor((s || 0) / 60)}m`;
   const body = item.rewards?.length
     ? [
-      h("div", { class: "drop-title" }, item.title || item.drop || "Drop"),
+      h("div", { class: "drop-title" }, chip ? h("span", { class: "kick-chip" }, "Kick") : null, item.title || item.drop || "Drop"),
       item.subtitle ? h("div", { class: "url" }, item.subtitle) : null,
       h("div", { class: "reward-tiles" }, ...item.rewards.map((r) => h("div", { class: `reward-tile${r.done ? " done" : ""}` },
         r.image ? h("img", { src: imageUrl(r.image), alt: "", loading: "lazy", onerror: (e) => e.target.remove() }) : h("span", { class: "tile-img" }),
@@ -186,7 +189,7 @@ function dropCell(item) {
           h("div", { class: "reward-progress" }, r.done ? "Done" : `${minutes(r.watched_seconds)} / ${minutes(r.target_seconds)}`),
           bar(r.target_seconds ? r.watched_seconds * 100 / r.target_seconds : 0, cssVar("--drop")))))),
     ]
-    : [h("div", {}, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
+    : [h("div", {}, chip ? h("span", { class: "kick-chip" }, "Kick") : null, item.drop || "Drop"), h("div", { class: "url" }, item.url || "")];
   return [h("div", { class: "drop-cell" }, gameIcon(item), h("div", { class: "drop-body" }, ...body, ...dropNotes(item)))];
 }
 
@@ -253,7 +256,7 @@ $("add-link").onsubmit = async (event) => {
 async function loadCachedDrops() {
   const result = await command("cached_drops");
   if (result.campaigns?.length) { campaigns = result.campaigns; renderCampaigns(); }
-  $("drops-status").textContent = campaigns.length ? `${campaigns.length} campaigns (saved list). Refresh to load the latest from Kick.` : "No saved list yet. Refresh to load drops from Kick.";
+  kickStatus(campaigns.length ? `${campaigns.length} campaigns (saved list). Refresh to load the latest from Kick.` : "No saved list yet. Refresh to load drops from Kick.");
 }
 
 // Opening Browse drops shows the saved list at once and fetches the latest from Kick
@@ -265,11 +268,11 @@ async function refreshDrops() {
   if (fetchingDrops) return;
   fetchingDrops = true;
   $("drops-refresh").disabled = true;
-  $("drops-status").textContent = campaigns.length ? `${campaigns.length} campaigns. Updating from Kick…` : "Loading Kick drops…";
+  kickStatus(campaigns.length ? `${campaigns.length} campaigns. Updating from Kick…` : "Loading Kick drops…");
   try {
     const result = await command("fetch_drops");
     lastDropsFetch = Date.now();
-    if (result.ok) { campaigns = result.campaigns || []; renderCampaigns(); $("drops-status").textContent = `${campaigns.length} campaigns.`; }
+    if (result.ok) { campaigns = result.campaigns || []; renderCampaigns(); kickStatus(`${campaigns.length} campaigns.`); }
   } finally {
     fetchingDrops = false;
     $("drops-refresh").disabled = false;
@@ -422,6 +425,138 @@ function renderCampaigns() {
     nodes.push(details);
   }
   $("campaigns").replaceChildren(...nodes);
+}
+
+// ---- Twitch drops ---------------------------------------------------------------
+
+// Kick's loading messages only show while the Kick tab is open.
+function kickStatus(text) {
+  if (dropsTab === "kick") $("drops-status").textContent = text;
+}
+
+let twitchDrops = [];  // [{login, target, campaigns: [...]}] per signed-in Twitch account
+
+async function loadTwitchDrops() {
+  const result = await command("twitch_drops");
+  if (!result.ok) return;
+  twitchDrops = result.accounts || [];
+  renderTwitchCampaigns();
+  renderMain();
+}
+$("twitch-drops-refresh").onclick = loadTwitchDrops;
+
+function showDropsTab(tab) {
+  dropsTab = tab;
+  document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.dtab === tab);
+    b.setAttribute("aria-selected", b.dataset.dtab === tab ? "true" : "false");
+  });
+  document.querySelectorAll("[data-dpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.dpanel !== tab));
+  $("drops-kick-tools").classList.toggle("hidden", tab !== "kick");
+  $("drops-twitch-tools").classList.toggle("hidden", tab !== "twitch");
+  $("drops-status").textContent = tab === "kick" ? "Kick drop campaigns." : "Twitch drop campaigns for your signed-in accounts.";
+  if (tab === "twitch") loadTwitchDrops();
+}
+document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => b.addEventListener("click", () => showDropsTab(b.dataset.dtab)));
+showDropsTab("kick");
+setTimeout(loadTwitchDrops, 500);
+
+const boxArt = (url) => String(url || "").replace("{width}", "144").replace("{height}", "192");
+const isOpen = (d) => !d.claimed && !d.subs && d.required > 0;
+
+// What a Twitch campaign is doing for one account, as a short status.
+function twitchCampaignStatus(c) {
+  if (c.drops.length && c.drops.every((d) => d.claimed)) return ["Done", "claimed"];
+  if (!c.connected) return ["Link your account", "warn"];
+  if (c.watching) return [`Watching ${c.watching}`, "active"];
+  if (!c.drops.some(isOpen)) return ["Needs a sub", ""];
+  if (c.drops.some((d) => d.current > 0 && !d.claimed)) return ["In progress", "active"];
+  return ["Waiting for a channel", ""];
+}
+
+function twitchCampaignCard(c, account) {
+  const [status, kind] = twitchCampaignStatus(c);
+  const ends = c.ends_at && !isNaN(new Date(c.ends_at)) ? new Date(c.ends_at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+  const channels = c.allowed ? c.allowed.map((a) => a.name).slice(0, 6).join(", ") + (c.allowed.length > 6 ? ` +${c.allowed.length - 6}` : "") : "Any channel with drops";
+  return h("div", { class: "card campaign" },
+    h("div", { class: "campaign-top" },
+      c.game_image ? h("img", { src: boxArt(c.game_image), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+      h("div", {},
+        h("b", {}, c.name),
+        h("div", { class: "meta" }, [c.game, ends ? `ends ${ends}` : "", account].filter(Boolean).join(" · ")),
+        h("div", { class: "meta" }, `Channels: ${channels}`),
+        ...c.drops.map((d) => {
+          const image = d.benefits?.[0]?.image;
+          const done = d.claimed || (d.required && d.current >= d.required);
+          return h("div", { class: "tw-drop" },
+            image ? h("img", { src: image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("span", { class: "tile-img" }),
+            h("div", {},
+              h("div", {}, d.name, " ", h("span", { class: `muted small${done ? " done" : ""}` },
+                d.claimed ? "Claimed" : d.subs ? `needs ${d.subs} sub(s)` : `${d.current} / ${d.required} min`)),
+              d.subs ? null : bar(d.required ? d.current * 100 / d.required : 0, cssVar("--twitch"))));
+        }))),
+    h("div", { class: "actions" },
+      h("span", { class: `badge ${kind}` }, status),
+      !c.connected && c.link_url ? h("a", { class: "button", href: c.link_url, target: "_blank", rel: "noopener" }, "Link account") : null));
+}
+
+function renderTwitchCampaigns() {
+  const signedIn = (state.twitch_accounts || []).length;
+  const list = [];
+  for (const account of twitchDrops) for (const c of account.campaigns || []) list.push([c, twitchDrops.length > 1 ? account.login : ""]);
+  $("twitch-drops-note").textContent = !signedIn
+    ? "Add a Twitch account on the Accounts page to see its drops."
+    : "Drops are farmed by themselves: on channels you follow that stream the game, and on any channel for games on your auto-add list (Settings, Queue). Finished drops are claimed for you.";
+  const rank = (c) => ({ active: 0, warn: 1, "": 2, claimed: 3 }[twitchCampaignStatus(c)[1]] ?? 2);
+  list.sort((a, b) => rank(a[0]) - rank(b[0]) || String(a[0].ends_at).localeCompare(String(b[0].ends_at)));
+  $("twitch-campaigns").replaceChildren(list.length
+    ? h("div", { class: "grid wide" }, ...list.map(([c, account]) => twitchCampaignCard(c, account)))
+    : h("p", { class: "empty muted" }, signedIn ? "No Twitch drop campaigns right now, or they're still loading." : ""));
+}
+
+// Main menu: the Twitch drops being farmed, as queue rows with a Twitch chip.
+function twitchQueueRows() {
+  const rows = [];
+  for (const account of twitchDrops) {
+    for (const c of account.campaigns || []) {
+      const open = c.drops.filter(isOpen);
+      if (!c.connected || !open.length || !(c.watching || open.some((d) => d.current > 0))) continue;
+      const d = open.find((x) => x.current < x.required) || open[0];
+      rows.push(h("tr", {},
+        h("td", { class: "order" }, ""),
+        h("td", { class: "drop-td" }, h("div", { class: "drop-cell" },
+          c.game_image ? h("img", { class: "game-icon", src: boxArt(c.game_image), alt: "", loading: "lazy" }) : h("span", { class: "game-icon letter" }, (c.game || "?").slice(0, 1)),
+          h("div", { class: "drop-body" },
+            h("div", { class: "drop-title" }, h("span", { class: "twitch-chip" }, "Twitch"), d.name),
+            h("div", { class: "url" }, `${c.game} · ${c.name}`),
+            bar(d.required ? d.current * 100 / d.required : 0, cssVar("--twitch"))))),
+        h("td", { "data-label": "Creator" }, c.watching || ""),
+        h("td", { "data-label": "Progress" }, `${d.current} / ${d.required} min`),
+        h("td", { "data-label": "Account" }, account.login),
+        h("td", { "data-label": "Status" }, h("span", { class: "badge" }, c.watching ? "Watching" : "Waiting for a channel")),
+        h("td", {}, "")));
+    }
+  }
+  return rows;
+}
+
+function renderEarning() {
+  const accounts = (state.twitch_accounts || []).filter((a) => a.state === "running");
+  const cards = [];
+  for (const a of accounts) {
+    const target = twitchDrops.find((t) => t.login === a.login)?.target;
+    for (const name of a.watching || []) {
+      cards.push(h("div", { class: "card earn-card" },
+        h("div", {}, h("span", { class: "twitch-chip" }, "Twitch"), h("b", {}, name)),
+        h("div", { class: "meta" }, name === target ? "Watching for a drop, earning points too" : "Earning points"),
+        accounts.length > 1 ? h("div", { class: "meta" }, a.login) : null));
+    }
+    const rest = (a.online || 0) - (a.watching || []).length;
+    if (rest > 0) cards.push(h("div", { class: "card earn-card" },
+      h("div", {}, `${rest} more live`), h("div", { class: "meta" }, "In chat; chests, raids and predictions on")));
+  }
+  $("earning").classList.toggle("hidden", !cards.length);
+  $("earning-cards").replaceChildren(...cards);
 }
 
 // ---- rewards -------------------------------------------------------------------
@@ -936,10 +1071,7 @@ async function loadPoints() {
   $("pt-accounts").textContent = new Set(pointsChannels.map((c) => c.account).filter(Boolean)).size;
   lineChart($("pt-chart"), result.chart || []);
   fillFilter("pf-account", "All accounts", pointsChannels.map((c) => c.account));
-  const picked = $("ph-channel").value;
-  const keys = pointsChannels.map(channelKey);
-  $("ph-channel").replaceChildren(...keys.map((k) => h("option", { value: k }, k)));
-  $("ph-channel").value = keys.includes(picked) ? picked : (keys[0] || "");
+  fillHistoryChannels();
   renderPointRows();
 }
 
@@ -1023,6 +1155,20 @@ $("pt-range").addEventListener("change", loadPoints);
 $("pf-account").addEventListener("change", renderPointRows);
 $("pf-search").addEventListener("input", renderPointRows);
 $("ph-channel").addEventListener("change", loadPointsHistory);
+$("ph-search").addEventListener("input", () => {
+  const before = $("ph-channel").value;
+  fillHistoryChannels();
+  if ($("ph-channel").value !== before) loadPointsHistory();
+});
+
+// History's channel list, narrowed by the search box (channel or account name); keeps the choice when it still fits.
+function fillHistoryChannels() {
+  const search = $("ph-search").value.trim().toLowerCase();
+  const picked = $("ph-channel").value;
+  const keys = pointsChannels.filter((c) => !search || `${c.channel} ${c.account}`.toLowerCase().includes(search)).map(channelKey);
+  $("ph-channel").replaceChildren(...(keys.length ? keys.map((k) => h("option", { value: k }, k)) : [h("option", { value: "" }, "No channel matches")]));
+  $("ph-channel").value = keys.includes(picked) ? picked : (keys[0] || "");
+}
 $("ph-range").addEventListener("change", loadPointsHistory);
 $("points-refresh").onclick = () => { loadPoints(); if (pointsTab === "history") loadPointsHistory(); if (pointsTab === "predictions") loadPredictions(); };
 let resizeTimer = 0;
@@ -1137,13 +1283,14 @@ function connect() {
       case "notify": if (state.settings?.notifications !== false) toast(event.title, event.message); break;
       case "reward_history": rewardHistory = event.history || []; renderHistory(); break;
       case "drop_history": dropHistory = event.history || []; renderDrops(); break;
+      case "twitch_drops": loadTwitchDrops(); break;
       case "points": if (!$("page-points").classList.contains("hidden")) loadPoints(); break;
       case "subscriptions": if (!$("page-subs").classList.contains("hidden")) loadSubs(); break;
       case "twitch_import": importDone(event); break;
       case "twitch_login": twitchLoginDone(event); break;
       case "drops_campaign":
         // The shown list stays until the new one is complete (refreshDrops replaces it).
-        $("drops-status").textContent = `Loading Kick drops… ${event.loaded} of ${event.total}`;
+        kickStatus(`Loading Kick drops… ${event.loaded} of ${event.total}`);
         break;
       case "drops_error": toast("Could not load drops", event.message); break;
     }
