@@ -22,6 +22,15 @@ def _as_is(value):
     return value
 
 
+def _ids(value):
+    """A list of ids as strings, each once, in order."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if item not in (None, "") and str(item) not in out:
+            out.append(str(item))
+    return out[:200]
+
+
 def _quality(value):
     value = str(value or "160")
     return value if value in QUALITIES else "160"
@@ -98,6 +107,7 @@ SETTINGS = {
     "twitch_predictions": (True, _flag),
     "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
     "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
+    "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()

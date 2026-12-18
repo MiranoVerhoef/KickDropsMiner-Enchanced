@@ -200,6 +200,7 @@ class WinUIBackend(
                     "extension_path": self.config.extension_path,
                     **{key: bool(getattr(self.config, key, True)) for key in TWITCH_SWITCHES},
                     "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
+                    "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
                 },
             }
 
@@ -237,6 +238,9 @@ class WinUIBackend(
             for key in TWITCH_SWITCHES:
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
+            if isinstance(payload.get("twitch_added_drops"), list):
+                from core.config import _ids
+                self.config.twitch_added_drops = _ids(payload["twitch_added_drops"])
             if isinstance(payload.get("twitch_bet"), dict):
                 from core.config import _bet
                 self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
@@ -263,7 +267,7 @@ class WinUIBackend(
             self.config.save()
             if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
-            if {"twitch_drops", "twitch_drops_all", "auto_add_games"} & set(payload):
+            if {"twitch_drops", "twitch_drops_all", "twitch_added_drops", "auto_add_games"} & set(payload):
                 for miner in list(getattr(self, "_twitch_miners", {}).values()):
                     miner.drops_changed()
             if "show_in_viewer" in payload:

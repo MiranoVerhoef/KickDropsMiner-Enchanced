@@ -536,7 +536,31 @@ function twitchCampaignCard(c, account) {
         }))),
     h("div", { class: "actions" },
       h("span", { class: `badge ${kind}` }, status),
-      !c.connected && c.link_url ? h("a", { class: "button", href: c.link_url, target: "_blank", rel: "noopener" }, "Link account") : null));
+      !c.connected && c.link_url ? h("a", { class: "button", href: c.link_url, target: "_blank", rel: "noopener" }, "Link account") : null,
+      twitchAddButton(c, kind)));
+}
+
+// Add: farm this campaign first, on a channel you follow or else the biggest stream with drops on.
+function twitchAddButton(c, kind) {
+  if (kind === "claimed" || !c.drops.some((d) => !d.claimed && !d.subs)) return null;
+  const added = (state.settings?.twitch_added_drops || []).includes(c.id);
+  const upcoming = c.upcoming || Date.parse(c.starts_at) > Date.now();
+  return h("button", {
+    class: added ? "" : "primary",
+    title: added ? "Stop putting this campaign first" : "Farm this one first: on a channel you follow, otherwise the biggest stream with drops",
+    onclick: async (event) => {
+      event.target.disabled = true;
+      const list = (state.settings?.twitch_added_drops || []).filter((id) => id !== c.id);
+      if (!added) list.push(c.id);
+      const result = await command("update_settings", { twitch_added_drops: list });
+      if (result.ok) {
+        state.settings = { ...(state.settings || {}), twitch_added_drops: list };
+        toast(added ? "Removed" : "Added", added ? c.name : upcoming ? `${c.name} — farming starts when the drop begins` : c.name);
+        setTimeout(() => loadTwitchDrops(), 4000);
+      }
+      renderTwitchCampaigns();
+    },
+  }, added ? "Remove" : upcoming ? "Add for later" : "Add");
 }
 
 function renderTwitchCampaigns() {
@@ -547,7 +571,7 @@ function renderTwitchCampaigns() {
   for (const account of shown) for (const c of account.campaigns || []) list.push([c, shown.length > 1 ? account.login : ""]);
   $("twitch-drops-note").textContent = !signedIn
     ? "Add a Twitch account on the Accounts page to see its drops."
-    : "Drops are farmed by themselves: on channels you follow that stream the game, and on any channel for games on your auto-add list (Settings, Queue). Finished drops are claimed for you.";
+    : "Drops are farmed by themselves on channels you follow that stream the game. Add a campaign to farm it first, on a channel you follow or else the biggest stream with drops (same for games on your auto-add list). Finished drops are claimed for you.";
   const now = Date.now();
   const upcoming = (c) => c.upcoming || Date.parse(c.starts_at) > now;
   const ended = (c) => Date.parse(c.ends_at) <= now;

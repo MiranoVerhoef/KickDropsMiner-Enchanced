@@ -175,6 +175,7 @@ class TwitchMixin:
             "twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks", "twitch_chat",
             "twitch_predictions", "twitch_drops")}
         settings["twitch_drops_all"] = bool(getattr(self.config, "twitch_drops_all", False))
+        settings["twitch_added_drops"] = list(getattr(self.config, "twitch_added_drops", []) or [])
         settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings

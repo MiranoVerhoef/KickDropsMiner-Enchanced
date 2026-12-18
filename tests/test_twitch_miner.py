@@ -220,7 +220,7 @@ class DropClient:
         self.claimed.append(instance_id)
         return True
 
-    def stream_games(self, ids):
+    def stream_games(self, ids, viewers=False):
         return {i: g for i, g in self.games.items() if i in ids}
 
     def drop_streams(self, game):
@@ -403,6 +403,23 @@ class WebSocketTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddedDropTests(unittest.TestCase):
+    def test_added_campaigns_go_first_and_may_use_any_channel(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        apex = campaign("c2", "Apex", "511224", "2098-01-01T00:00:00Z", [("d2", "Charm", 60)])
+        found = m.wanted_campaigns({"c1": rust, "c2": apex}, {"auto_add_games": ["Apex"], "twitch_added_drops": ["c1"]})
+        self.assertEqual([("c1", True), ("c2", True)], [(c["id"], anywhere) for c, anywhere in found])
+
+    def test_limited_channels_pick_the_biggest_stream(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)],
+                        allowed=[{"id": "7", "login": "small", "name": "Small"}, {"id": "8", "login": "big", "name": "Big"}])
+        client = DropClient([rust], games={"7": ("263490", "Rust", 40), "8": ("263490", "Rust", 9000)})
+        miner, _ = DropTests.miner(DropTests(), client, {"twitch_added_drops": ["c1"]})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("big", miner.drop_target[0].login)
 
 
 class CampaignListTests(unittest.TestCase):

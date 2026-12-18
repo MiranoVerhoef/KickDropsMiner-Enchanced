@@ -52,13 +52,18 @@ def wanted_campaigns(campaigns, settings, now=None):
     """Campaigns to farm, most wanted first: games on the auto-add list in that order, then ending soonest.
     Each comes with whether it may be watched on channels you don't follow."""
     games = [str(g).lower() for g in settings.get("auto_add_games") or []]
+    added = [str(i) for i in settings.get("twitch_added_drops") or []]
     everything = bool(settings.get("twitch_drops_all", False))
     out = []
     for c in campaigns.values():
         if not c.get("connected") or not open_drops(c, now):
             continue
         game = (c.get("game") or "").lower()
-        rank = games.index(game) if game in games else len(games)
+        # campaigns you added come first (in the order added), then games on the auto-add list
+        if c["id"] in added:
+            rank = added.index(c["id"]) - len(added)
+        else:
+            rank = games.index(game) if game in games else len(games)
         out.append((rank, c.get("ends_at") or "9999", c["id"], c, rank < len(games) or everything))
     out.sort(key=lambda item: item[:3])
     return [(c, anywhere) for *_, c, anywhere in out]
@@ -850,10 +855,11 @@ class TwitchMiner:
         try:
             if allowed is not None:
                 ids = [a["id"] for a in campaign["allowed"]][:100]
-                games = self._call(self.client.stream_games, ids)
+                games = self._call(self.client.stream_games, ids, True)
                 names = {a["id"]: a for a in campaign["allowed"]}
-                options = [{"id": i, "login": names[i]["login"], "name": names[i]["name"], "viewers": 0}
-                           for i, (game_id, _g) in games.items() if game_id == campaign["game_id"]]
+                options = [{"id": i, "login": names[i]["login"], "name": names[i]["name"],
+                            "viewers": info[2] if len(info) > 2 else 0}
+                           for i, info in games.items() if info[0] == campaign["game_id"]]
             else:
                 options = self._call(self.client.drop_streams, campaign["game"])
         except tw.SignInNeeded:
@@ -918,6 +924,7 @@ class TwitchMiner:
                             "watching": target[0].name if target and target[1] == c["id"] else "",
                             "wanted": c["id"] in wanted and settings.get("twitch_drops", True),
                             "anywhere": bool(wanted.get(c["id"])),
+                            "added": c["id"] in (settings.get("twitch_added_drops") or []),
                             "upcoming": bool(c["starts_at"]) and c["starts_at"][:19] > now})
         out.sort(key=lambda c: c["ends_at"] or "9999")
         return {"login": self.login, "campaigns": out, "target": target[0].name if target else "",

@@ -385,16 +385,20 @@ class TwitchClient:
                             "name": who.get("displayName") or who["login"], "viewers": int(node.get("viewersCount") or 0)})
         return out
 
-    def stream_games(self, channel_ids):
-        """{channel id: (game id, game name)} for live channels."""
+    def stream_games(self, channel_ids, viewers=False):
+        """{channel id: (game id, game name)} for live channels; with viewers, (game id, game name, viewers)."""
         out = {}
         for start in range(0, len(channel_ids), 100):
             chunk = channel_ids[start:start + 100]
-            data = self.query("query($ids:[ID!]){users(ids:$ids){id stream{id game{id displayName}}}}", {"ids": chunk})
+            data = self.query("query($ids:[ID!]){users(ids:$ids){id stream{id viewersCount game{id displayName}}}}",
+                              {"ids": chunk})
             for user in data.get("users") or []:
                 game = dig(user or {}, "stream", "game") or {}
                 if user and game.get("id"):
-                    out[str(user["id"])] = (str(game["id"]), game.get("displayName") or "")
+                    found = (str(game["id"]), game.get("displayName") or "")
+                    if viewers:
+                        found += (int(dig(user, "stream", "viewersCount") or 0),)
+                    out[str(user["id"])] = found
         return out
 
     def gift_subs(self):
