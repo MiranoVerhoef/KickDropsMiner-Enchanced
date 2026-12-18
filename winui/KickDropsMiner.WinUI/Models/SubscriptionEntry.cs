@@ -51,7 +51,7 @@ public sealed class SubscriptionEntry
 
     public Brush LeftBrush => EndingSoon
         ? new SolidColorBrush(DropEntry.DarkTheme ? Color.FromArgb(255, 0xFF, 0xB8, 0x6B) : Color.FromArgb(255, 0xB4, 0x5A, 0x00))
-        : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+        : DropEntry.MutedBrush;
 
     public Brush BarBrush => DropEntry.BrushFor(Platform);
     public string Initial => Channel.Length > 0 ? Channel[..1].ToUpperInvariant() : "?";

@@ -48,9 +48,12 @@ public sealed class PointsChannel
         }
     }
 
-    public Brush GainBrush => Today > 0
-        ? new SolidColorBrush(DropEntry.DarkTheme ? Color.FromArgb(255, 0x7D, 0xDC, 0x6F) : Color.FromArgb(255, 0x1A, 0x7F, 0x37))
-        : (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+    public Brush GainBrush => Today switch
+    {
+        > 0 => new SolidColorBrush(DropEntry.DarkTheme ? Color.FromArgb(255, 0x7D, 0xDC, 0x6F) : Color.FromArgb(255, 0x1A, 0x7F, 0x37)),
+        < 0 => new SolidColorBrush(DropEntry.DarkTheme ? Color.FromArgb(255, 0xFF, 0x7B, 0x7B) : Color.FromArgb(255, 0xC4, 0x2B, 0x1C)),
+        _ => DropEntry.MutedBrush,
+    };
 
     public bool Matches(string account, string search) =>
         (account.Length == 0 || Account.Equals(account, StringComparison.OrdinalIgnoreCase))

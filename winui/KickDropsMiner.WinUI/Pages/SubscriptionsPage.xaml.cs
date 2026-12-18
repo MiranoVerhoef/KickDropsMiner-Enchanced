@@ -26,6 +26,15 @@ public sealed partial class SubscriptionsPage : Page
         SubList.ItemsSource = _shown;
         AppServices.State.PageEvent += State_PageEvent;
         Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+        // the theme is only known once the page is on screen
+        Loaded += (_, _) =>
+        {
+            if (DropEntry.DarkTheme != (ActualTheme == ElementTheme.Dark))
+            {
+                DropEntry.DarkTheme = ActualTheme == ElementTheme.Dark;
+                _ = LoadAsync();
+            }
+        };
         ActualThemeChanged += (_, _) =>
         {
             DropEntry.DarkTheme = ActualTheme == ElementTheme.Dark;

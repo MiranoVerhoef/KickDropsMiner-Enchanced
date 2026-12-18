@@ -90,6 +90,10 @@ public sealed class DropEntry
     public static bool DarkTheme { get; set; }
     public Brush PlatformBrush => BrushFor(Platform);
 
+    /// <summary>Secondary text that follows the page theme (the app-wide resource is the light one).</summary>
+    public static Brush MutedBrush => new SolidColorBrush(DarkTheme
+        ? Windows.UI.Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF) : Windows.UI.Color.FromArgb(0x9E, 0, 0, 0));
+
     /// <summary>Kick green or Twitch purple, readable on the current theme.</summary>
     public static Brush BrushFor(string platform) => new SolidColorBrush(platform == "twitch"
         ? (DarkTheme ? Windows.UI.Color.FromArgb(255, 0xC9, 0xA6, 0xFF) : Windows.UI.Color.FromArgb(255, 0x6B, 0x3F, 0xB8))
