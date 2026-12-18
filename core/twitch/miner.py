@@ -749,6 +749,7 @@ class TwitchMiner:
         with self._lock:
             self.campaigns = fresh
             self._drops_synced = datetime.now(timezone.utc).isoformat()
+        self._target_at = 0  # pick the drop channel again now that the campaigns are known
         if claimed and not self._history_synced:
             self._history_synced = True
             benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}

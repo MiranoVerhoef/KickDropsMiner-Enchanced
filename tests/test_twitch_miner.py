@@ -405,6 +405,16 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class DropTargetTimingTests(unittest.TestCase):
+    def test_a_fresh_campaign_list_picks_the_channel_right_away(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            games={"11": ("263490", "Rust")})
+        miner, _ = DropTests.miner(DropTests(), client)
+        miner._target_at = time.monotonic() + 300
+        miner._sync_drops()
+        self.assertEqual(0, miner._target_at)
+
+
 class AddedDropTests(unittest.TestCase):
     def test_added_campaigns_go_first_and_may_use_any_channel(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

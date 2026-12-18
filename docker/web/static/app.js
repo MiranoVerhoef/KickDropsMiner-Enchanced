@@ -505,6 +505,7 @@ function twitchCampaignStatus(c) {
     const at = new Date(c.starts_at);
     return [isNaN(at) ? "Starts soon" : `Starts ${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`, ""];
   }
+  if (!c.drops.length) return ["Twitch shares no details yet", ""];
   if (c.drops.length && c.drops.every((d) => d.claimed)) return ["Done", "claimed"];
   if (!c.connected) return ["Link your account", "warn"];
   if (c.watching) return [`Watching ${c.watching}`, "active"];
@@ -542,7 +543,7 @@ function twitchCampaignCard(c, account) {
 
 // Add: farm this campaign first, on a channel you follow or else the biggest stream with drops on.
 function twitchAddButton(c, kind) {
-  if (kind === "claimed" || !c.drops.some((d) => !d.claimed && !d.subs)) return null;
+  if (kind === "claimed" || !c.drops.some((d) => !d.claimed && !d.subs && d.required > 0)) return null;
   const added = (state.settings?.twitch_added_drops || []).includes(c.id);
   const upcoming = c.upcoming || Date.parse(c.starts_at) > Date.now();
   return h("button", {

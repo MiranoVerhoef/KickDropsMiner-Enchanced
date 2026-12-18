@@ -598,7 +598,8 @@ public sealed partial class AboutPage : Page
     private static (string Text, string Kind) TwitchStatus(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops)
     {
         if (Flag(c, "upcoming")) return ("Starts " + (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) ? at.ToLocalTime().ToString("d MMM") : "soon"), "");
-        if (drops.Count > 0 && drops.All(d => Flag(d, "claimed"))) return ("Done", "claimed");
+        if (drops.Count == 0) return ("Twitch shares no details yet", "");
+        if (drops.All(d => Flag(d, "claimed"))) return ("Done", "claimed");
         if (!Flag(c, "connected")) return ("Link your account", "warn");
         if (Str(c, "watching") is { Length: > 0 } who) return ($"Watching {who}", "active");
         if (!drops.Any(d => !Flag(d, "claimed") && Num(d, "subs") == 0 && Num(d, "required") > 0)) return ("Needs a sub", "");
