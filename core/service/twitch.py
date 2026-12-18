@@ -155,6 +155,57 @@ class TwitchMixin:
         self._twitch_sync_miners()
         self._emit_state()
 
+    def _twitch_manual(self):
+        entries = getattr(self.config, "twitch_manual", None)
+        return entries if isinstance(entries, list) else []
+
+    def add_twitch_link(self, channel, minutes, account=None):
+        """Add link with a twitch.tv address: watch that channel for the minutes given (0: until removed)."""
+        channel = channel.strip().strip("/").lower()
+        logins = [a.get("login") for a in self._twitch_accounts() if a.get("login")]
+        if not logins:
+            return {"ok": False, "error": "Add a Twitch account first"}
+        account = account if account in logins else logins[0]
+        with self._lock:
+            entries = [e for e in self._twitch_manual() if not (e.get("channel") == channel and e.get("account") == account)]
+            entries.append({"id": uuid.uuid4().hex, "channel": channel, "account": account,
+                            "minutes": max(0, int(minutes or 0)), "watched": 0})
+            self.config.twitch_manual = entries
+            self.config.save()
+        self._log(f"Added {channel} to watch on Twitch ({account})", "Queue", channel, platform="twitch")
+        miner = getattr(self, "_twitch_miners", {}).get(account)
+        if miner:
+            miner.drops_changed()
+        return {"ok": True, **self.state()}
+
+    def remove_twitch_link(self, payload):
+        entry_id = str((payload or {}).get("id") or "")
+        with self._lock:
+            self.config.twitch_manual = [e for e in self._twitch_manual() if e.get("id") != entry_id]
+            self.config.save()
+        for miner in list(getattr(self, "_twitch_miners", {}).values()):
+            miner.drops_changed()
+        return {"ok": True, **self.state()}
+
+    def _twitch_manual_watched(self, account, channel, seconds):
+        """Count watch time for an Add link channel; drop it when its minutes are done."""
+        finished = None
+        with self._lock:
+            keep = []
+            for e in self._twitch_manual():
+                if e.get("account") == account and e.get("channel") == channel:
+                    e["watched"] = int(e.get("watched") or 0) + int(seconds)
+                    if e.get("minutes") and e["watched"] >= e["minutes"] * 60:
+                        finished = e
+                        continue
+                keep.append(e)
+            self.config.twitch_manual = keep
+            if finished or int(time.time()) % 60 < 25:
+                self.config.save()
+        if finished:
+            self._log(f"Watched {channel} for {finished['minutes']} minutes on Twitch, done", "Queue", channel, platform="twitch")
+        self._emit_state()
+
     def _twitch_drops_running(self, running):
         """Start/Stop queue: Twitch drops follow the Kick queue; channel points keep going."""
         if getattr(self, "_shutting_down", False):
@@ -212,6 +263,7 @@ class TwitchMixin:
         settings["twitch_drop_order"] = list(getattr(self.config, "twitch_drop_order", []) or [])
         settings["twitch_drops_followed_only"] = bool(getattr(self.config, "twitch_drops_followed_only", False))
         settings["twitch_drops_paused"] = bool(getattr(self.config, "twitch_drops_paused", False))
+        settings["twitch_manual"] = [dict(e) for e in self._twitch_manual()]
         settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
@@ -240,6 +292,7 @@ class TwitchMixin:
                 on_status=self._emit_state,
                 on_drops=self._twitch_drops_changed,
                 on_claimed=self._twitch_drops_claimed,
+                on_manual=lambda channel, seconds, login=login: self._twitch_manual_watched(login, channel, seconds),
                 on_watch=lambda channel, text: self._notify("Started watching", f"Watching {channel} for {text}",
                                                             event="watch_started", platform="twitch"),
             )

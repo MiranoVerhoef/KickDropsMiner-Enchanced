@@ -150,7 +150,7 @@ function renderMain() {
   const active = items.filter((i) => i.status === "Watching");
   $("watching-title").classList.toggle("hidden", !active.length && !twitchNow.length);
   $("watching").replaceChildren(...active.map(watchCard), ...twitchNow.map(twitchWatchCard));
-  const waiting = state.queue_running && !active.length;
+  const waiting = state.queue_running && !active.length && !twitchNow.length;
   $("waiting").classList.toggle("hidden", !waiting);
   $("waiting-text").textContent = state.status || "Waiting";
 
@@ -288,13 +288,24 @@ $("sync").onclick = async () => {
   $("sync").disabled = !(state.accounts || []).length;
   if (result.ok) toast("Progress synced", result.updated ? `${result.updated} drop(s) updated from Kick.` : "Everything already matches Kick.");
 };
-$("add-link-open").onclick = () => $("add-link").classList.remove("hidden");
+$("add-link-open").onclick = () => { $("add-link").classList.remove("hidden"); addLinkSite(); };
+// A twitch.tv address picks a Twitch account, anything else a Kick account.
+function addLinkSite() {
+  const twitch = /(^|\/\/|\.)twitch\.tv\//i.test($("add-link-url").value) || /^twitch\.tv/i.test($("add-link-url").value);
+  const logins = (state.twitch_accounts || []).map((a) => a.login);
+  const pick = $("add-link-twitch");
+  if ([...pick.options].map((o) => o.value).join() !== logins.join()) pick.replaceChildren(...logins.map((l) => h("option", { value: l }, l)));
+  pick.classList.toggle("hidden", !twitch || logins.length < 2);
+  $("add-link-kick").classList.toggle("hidden", twitch);
+}
+$("add-link-url").addEventListener("input", addLinkSite);
 $("add-link-close").onclick = () => $("add-link").classList.add("hidden");
 $("add-link").onsubmit = async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
   const result = await command("add_manual", {
     url: form.get("url"), minutes: Number(form.get("minutes") || 0), account_id: form.get("account_id") || null,
+    twitch_account: form.get("twitch_account") || null,
   });
   if (result.ok) { event.target.reset(); $("add-link").classList.add("hidden"); }
 };
@@ -561,8 +572,7 @@ function twitchCampaignStatus(c) {
   }
   if (!c.drops.length) return ["Twitch shares no details yet", ""];
   if (c.drops.length && c.drops.every((d) => d.claimed)) return ["Done", "claimed"];
-  if (!c.connected) return [(state.settings?.twitch_added_drops || []).includes(c.id)
-    ? "Added · starts once linked" : "Link your account", "warn"];
+  if (!c.connected && !(state.settings?.twitch_added_drops || []).includes(c.id)) return ["Link your account", "warn"];
   if (c.watching) return [`Watching ${c.watching}`, "active"];
   if (!c.drops.some(isOpen)) return ["Needs a sub", ""];
   if (c.drops.some((d) => d.current > 0 && !d.claimed)) return ["In progress", "active"];
@@ -692,6 +702,7 @@ function renderTwitchQueue() {
     }
   }
   ranked.sort((a, b) => a[0].priority - b[0].priority);
+  const paused = !!state.settings?.twitch_drops_paused;
   const ids = [...new Set(ranked.map(([c]) => c.id))];
   const started = (c) => c.drops.some((d) => d.current > 0 && !d.claimed);
   const important = ([c]) => c.watching || c.cares || c.added || started(c);
@@ -711,7 +722,7 @@ function renderTwitchQueue() {
     const open = c.drops.filter(isOpen);
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
     const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
-    const status = c.watching ? "Watching" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
+    const status = paused ? "Stopped" : c.watching ? "Watching" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
     const tip = c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
       : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
       : "Waits until a channel you follow streams this game. Add it to let it use the top stream.";
@@ -723,7 +734,8 @@ function renderTwitchQueue() {
           h("div", { class: "drop-title" }, d.name),
           h("div", { class: "url" }, `${c.game} · ${c.name}`),
           bar(d.required ? d.current * 100 / d.required : 0, cssVar("--twitch")),
-          h("div", { class: "qmeta" }, [c.watching, d.required ? `${d.current} / ${d.required} min` : "", many ? login : ""].filter(Boolean).join(" · "))))],
+          h("div", { class: "qmeta" }, [c.watching, d.required ? `${d.current} / ${d.required} min` : "", many ? login : "",
+            c.connected ? "" : "link your account to claim"].filter(Boolean).join(" · "))))],
       h("span", { class: `badge${c.watching ? " active" : ""}`, title: tip }, status),
       c.added ? h("button", { class: "link", title: "Remove from the queue", "aria-label": "Remove", onclick: async () => {
         const added = (state.settings?.twitch_added_drops || []).filter((x) => x !== c.id);
@@ -750,6 +762,21 @@ function renderTwitchQueue() {
       c.link_url ? h("a", { class: "button", href: c.link_url, target: "_blank", rel: "noopener" }, "Link account") : h("span", { class: "badge warn" }, "Link your account"),
       null));
   }
+  const live = new Set((state.twitch_accounts || []).flatMap((a) => (a.watching || []).map((n) => `${a.login}|${n.toLowerCase()}`)));
+  const manual = (state.settings?.twitch_manual || []).map((e) => {
+    const on = live.has(`${e.account}|${e.channel}`);
+    const watched = Number(e.watched || 0), target = Number(e.minutes || 0) * 60;
+    return queueRow(null,
+      [h("div", { class: "drop-cell" }, h("span", { class: "game-icon letter" }, e.channel.slice(0, 1).toUpperCase()),
+        h("div", { class: "drop-body" },
+          h("div", { class: "drop-title" }, e.channel),
+          h("div", { class: "url" }, `twitch.tv/${e.channel}`),
+          target ? bar(watched * 100 / target, cssVar("--twitch")) : null,
+          h("div", { class: "qmeta" }, [target ? `${clock(watched)} / ${clock(target)}` : `watched ${clock(watched)}`, many ? e.account : ""].filter(Boolean).join(" · "))))],
+      h("span", { class: `badge${on && !paused ? " active" : ""}` }, on ? "Watching" : "Waiting for live"),
+      h("button", { class: "link", title: "Remove", "aria-label": "Remove", onclick: () => command("remove_twitch_link", { id: e.id }) }, "✕"));
+  });
+  rows.unshift(...manual);
   $("twitch-queue").replaceChildren(...rows);
   $("twitch-queue-empty").classList.toggle("hidden", rows.length > 0);
 }
@@ -763,7 +790,8 @@ function renderEarning() {
       if (name === target) continue;  // shown under Now watching
       cards.push(h("div", { class: "card earn-card" },
         h("div", {}, h("span", { class: "twitch-chip" }, "Twitch"), h("b", {}, name)),
-        h("div", { class: "meta" }, "Earning points"),
+        h("div", { class: "meta" }, (state.settings?.twitch_manual || []).some((e) => e.account === a.login && e.channel === name.toLowerCase())
+          ? "Added with Add link, earning points" : "Earning points"),
         accounts.length > 1 ? h("div", { class: "meta" }, a.login) : null));
     }
     const rest = (a.online || 0) - (a.watching || []).length;

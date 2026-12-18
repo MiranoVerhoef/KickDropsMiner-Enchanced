@@ -361,3 +361,7 @@ tr.clickable:hover { background: var(--surface-2); }
 .status-gap { margin-left: 14px; }
 #logs.one-site .log-site { display: none; }
 .status { max-width: 760px; }
+.campaign .actions { flex-wrap: wrap; gap: 8px; }
+.campaign .actions .badge { margin-right: auto; }
+.campaign .actions button, .campaign .actions .button { white-space: nowrap; }
+@media (max-width: 760px) { .campaign .actions .badge { flex-basis: 100%; } }

@@ -13,6 +13,10 @@ class QueueMixin:
         account_id = payload.get("account_id")
         if not url:
             return {"ok": False, "error": "Missing url"}
+        import re
+        twitch = re.match(r"^(?:https?://)?(?:www\.|m\.)?twitch\.tv/([A-Za-z0-9_]{2,25})/?$", url, re.I)
+        if twitch:
+            return self.add_twitch_link(twitch.group(1), minutes, payload.get("twitch_account"))
         if not url.lower().startswith(("http://", "https://")):
             url = "https://" + url
         if not domain_from_url(url):

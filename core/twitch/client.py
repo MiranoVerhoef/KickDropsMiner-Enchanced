@@ -518,6 +518,20 @@ class TwitchClient:
                             "name": who.get("displayName") or who["login"], "viewers": int(node.get("viewersCount") or 0)})
         return out
 
+    def channels_by_login(self, logins):
+        """{login: {id, login, name, live}} for the Twitch channels that exist."""
+        out = {}
+        logins = [str(l).lower() for l in logins if l]
+        for start in range(0, len(logins), 100):
+            data = self.query("query($l:[String!]){users(logins:$l){id login displayName stream{id}}}",
+                              {"l": logins[start:start + 100]})
+            for user in data.get("users") or []:
+                if user and user.get("id"):
+                    out[str(user["login"]).lower()] = {"id": str(user["id"]), "login": user["login"],
+                                                       "name": user.get("displayName") or user["login"],
+                                                       "live": bool(dig(user, "stream", "id"))}
+        return out
+
     def stream_games(self, channel_ids, viewers=False):
         """{channel id: (game id, game name)} for live channels; with viewers, (game id, game name, viewers)."""
         out = {}

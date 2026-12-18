@@ -77,7 +77,8 @@ def wanted_campaigns(campaigns, settings, now=None):
     big = 10 ** 6
     out = []
     for c in campaigns.values():
-        if not c.get("connected") or not open_drops(c, now):
+        # an unlinked campaign only when you added it: it watches now and is claimed once you link
+        if not open_drops(c, now) or (not c.get("connected") and c["id"] not in added):
             continue
         game = (c.get("game") or "").lower()
         key = (order.index(c["id"]) if c["id"] in order else big,
@@ -196,7 +197,7 @@ class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
     def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None,
-                 on_watch=None):
+                 on_watch=None, on_manual=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
@@ -209,6 +210,8 @@ class TwitchMiner:
         self.campaigns = {}  # id -> parse_campaign dict with progress
         self.drop_target = None  # (Channel, campaign id) being watched for a drop
         self._extra = {}  # channel id -> Channel watched for drops but not followed
+        self._manual = {}  # channel login -> Channel added with Add link on the Main menu
+        self.on_manual = on_manual  # (channel login, seconds watched): time on an Add link channel
         self._skip_until = {}  # channel id -> monotonic time: no drop progress there, leave it alone
         self._drop_watch = {"channel": "", "since": 0.0, "progress_at": 0.0}
         self._drops_at = self._target_at = 0.0
@@ -392,6 +395,7 @@ class TwitchMiner:
             if now >= self._target_at:
                 self._target_at = now + DROP_TARGET_SECONDS
                 self._choose_drop_target()
+                self._check_manual()
             if now >= self._gift_sync_at:
                 self._gift_sync_at = now + 30 * 60
                 self._sync_gift_subs()
@@ -407,6 +411,29 @@ class TwitchMiner:
             for _ in range(15):
                 if self._drops_at <= time.monotonic() or self._sleep(1):
                     break
+
+    def _check_manual(self):
+        """The channels added with Add link: which exist and are live."""
+        wanted = [str(e.get("channel") or "").lower() for e in self.settings().get("twitch_manual") or []
+                  if str(e.get("account") or "").lower() == self.login.lower() and e.get("channel")]
+        if not wanted:
+            self._manual = {}
+            return
+        try:
+            found = self._call(self.client.channels_by_login, wanted) or {}
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            return
+        manual = {}
+        for login in wanted:
+            info = found.get(login)
+            if not info:
+                continue
+            c = self._channel(info["id"]) or self._manual.get(login) or Channel(info["id"], info["login"], info["name"])
+            c.online = info["live"]
+            manual[login] = c
+        self._manual = manual
 
     def _refresh_live(self):
         """Backup for missed stream-up/stream-down messages."""
@@ -1060,22 +1087,25 @@ class TwitchMiner:
     # ---- watching ------------------------------------------------------------------------
 
     def _pick(self):
-        """What to watch: the drop channel first, then an open watch streak, then the most points."""
+        """What to watch: the drop channel first, then channels added with Add link, then an open watch
+        streak, then the most points."""
         streaks = self.settings().get("twitch_watch_streaks", True)
         target = self.drop_target[0] if self.drop_target else None
+        manual = [c for c in self._manual.values() if c.online and not (target and c.id == target.id)]
+        taken = {c.id for c in manual} | ({target.id} if target else set())
         with self._lock:
-            live = [c for c in self.channels.values() if c.online and c.points_enabled
-                    and not (target and c.id == target.id)]
+            live = [c for c in self.channels.values() if c.online and c.points_enabled and c.id not in taken]
 
         def key(c):
             open_streak = streaks and not c.streak_done and c.watched < STREAK_SECONDS
             return (0 if open_streak else 1, -(c.balance or 0), c.login)
 
         picked = sorted(live, key=key)
+        if not self.settings().get("twitch_points", True):
+            picked = []
+        picked = manual + picked
         if target and target.online:
             picked.insert(0, target)
-        if not self.settings().get("twitch_points", True):
-            picked = picked[:1] if target and target.online else []
         return picked[:SLOTS]
 
     def _watch_loop(self, gen):
@@ -1094,6 +1124,8 @@ class TwitchMiner:
                 try:
                     if self._watch_once(c):
                         c.watched += WATCH_SECONDS
+                        if c.login.lower() in self._manual and self.on_manual:
+                            self.on_manual(c.login.lower(), WATCH_SECONDS)
                 except tw.SignInNeeded as exc:
                     try:
                         self._refresh()

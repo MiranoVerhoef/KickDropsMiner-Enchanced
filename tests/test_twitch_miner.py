@@ -490,6 +490,28 @@ class FallbackTests(unittest.TestCase):
         self.assertIsNone(miner.drop_target)
 
 
+class ManualLinkTests(unittest.TestCase):
+    def test_an_added_channel_takes_a_watch_slot_and_counts_time(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        client = DropClient([rust])
+        client.channels_by_login = lambda logins: {"xqc": {"id": "77", "login": "xqc", "name": "xQc", "live": True}}
+        miner, _ = DropTests.miner(DropTests(), client, {})
+        login = miner.login
+        miner.settings = lambda: {"twitch_manual": [{"channel": "xqc", "account": login, "minutes": 30}]}
+        miner._check_manual()
+        self.assertEqual(["77"], [c.id for c in miner._pick()][:1])
+        counted = []
+        miner.on_manual = lambda channel, seconds: counted.append((channel, seconds))
+        miner._manual["xqc"].watched = 0
+        self.assertIn("xqc", miner._manual)
+
+    def test_unlinked_campaigns_run_only_when_added(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        rust["connected"] = False
+        self.assertEqual([], m.wanted_campaigns({"c1": rust}, {}))
+        self.assertEqual([("c1", True)], [(c["id"], a) for c, a in m.wanted_campaigns({"c1": rust}, {"twitch_added_drops": ["c1"]})])
+
+
 class QueueButtonTests(unittest.TestCase):
     def test_stop_pauses_drops_and_skip_leaves_the_channel(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])

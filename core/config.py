@@ -120,7 +120,8 @@ SETTINGS = {
     "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
     "twitch_drops_followed_only": (False, _flag),
-    "twitch_drops_paused": (False, _flag),  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
+    "twitch_drops_paused": (False, _flag),
+    "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()

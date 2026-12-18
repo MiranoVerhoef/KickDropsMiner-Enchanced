@@ -45,9 +45,10 @@
         <span class="status muted" id="status">Ready</span>
       </div>
       <form class="card form-inline hidden" id="add-link">
-        <input name="url" placeholder="kick.com/channel or URL" required>
+        <input name="url" id="add-link-url" placeholder="kick.com/channel or twitch.tv/channel" required>
         <input name="minutes" type="number" min="0" value="60" title="Minutes to watch (0 = until stopped)">
-        <select name="account_id" class="account-select"></select>
+        <select name="account_id" class="account-select" id="add-link-kick"></select>
+        <select name="twitch_account" id="add-link-twitch" class="hidden" aria-label="Twitch account"></select>
         <button class="primary" type="submit">Add</button>
         <button type="button" id="add-link-close">Cancel</button>
       </form>
