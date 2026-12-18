@@ -1,4 +1,4 @@
-using Microsoft.UI.Dispatching;
+﻿using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -180,6 +180,12 @@ public sealed partial class MainWindow : Window
                     break;
                 case "drops":
                     NavFrame.Navigate(typeof(AboutPage));
+                    break;
+                case "points":
+                    NavFrame.Navigate(typeof(PointsPage));
+                    break;
+                case "subscriptions":
+                    NavFrame.Navigate(typeof(SubscriptionsPage));
                     break;
                 case "rewards":
                     NavFrame.Navigate(typeof(RewardsPage));

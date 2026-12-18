@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -88,7 +88,10 @@ public sealed class DropEntry
 
     // Kick green / Twitch purple chips, readable in both themes.
     public static bool DarkTheme { get; set; }
-    public Brush PlatformBrush => new SolidColorBrush(Platform == "twitch"
+    public Brush PlatformBrush => BrushFor(Platform);
+
+    /// <summary>Kick green or Twitch purple, readable on the current theme.</summary>
+    public static Brush BrushFor(string platform) => new SolidColorBrush(platform == "twitch"
         ? (DarkTheme ? Windows.UI.Color.FromArgb(255, 0xC9, 0xA6, 0xFF) : Windows.UI.Color.FromArgb(255, 0x6B, 0x3F, 0xB8))
         : (DarkTheme ? Windows.UI.Color.FromArgb(255, 0x53, 0xFC, 0x18) : Windows.UI.Color.FromArgb(255, 0x2E, 0x7D, 0x0A)));
 }

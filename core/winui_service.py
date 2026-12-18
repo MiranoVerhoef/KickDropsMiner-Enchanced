@@ -18,6 +18,9 @@ from core.service.transfer import TransferMixin
 from core.service.drop_history import DropHistoryMixin
 from core.service.points import PointsMixin
 
+TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
+                   "twitch_chat", "twitch_predictions")
+
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
@@ -116,6 +119,7 @@ class WinUIBackend(
             "drop_history": self.drop_history,
             "points_overview": self.points_overview,
             "points_channel": self.points_channel,
+            "points_predictions": self.points_predictions,
             "subscriptions": self.subscriptions,
             "twitch_import": self.twitch_import,
             "shutdown": self.shutdown,
@@ -185,6 +189,8 @@ class WinUIBackend(
                     "language": self.config.language,
                     "chromedriver_path": self.config.chromedriver_path,
                     "extension_path": self.config.extension_path,
+                    **{key: bool(getattr(self.config, key, True)) for key in TWITCH_SWITCHES},
+                    "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
                 },
             }
 
@@ -219,6 +225,12 @@ class WinUIBackend(
                 self.config.dark_mode = self.config.theme_mode == "dark"
             if "show_in_viewer" in payload:
                 self.config.show_in_viewer = bool(payload["show_in_viewer"])
+            for key in TWITCH_SWITCHES:
+                if key in payload:
+                    setattr(self.config, key, bool(payload[key]))
+            if isinstance(payload.get("twitch_bet"), dict):
+                from core.config import _bet
+                self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
             if isinstance(payload.get("notify_events"), dict):
                 table = notify.routes(self.config)
                 for event, row in payload["notify_events"].items():

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -283,6 +283,9 @@ public sealed class AppState : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Backend events a page handles itself: points, subscriptions, twitch_import.</summary>
+    public event Action<string, JsonElement>? PageEvent;
+
     public void ApplyBridgeEvent(JsonElement eventElement)
     {
         void Apply()
@@ -301,6 +304,10 @@ public sealed class AppState : INotifyPropertyChanged
                 else if (typeValue == "drop_history" && eventElement.TryGetProperty("history", out var drops))
                 {
                     ApplyDropHistory(drops);
+                }
+                else if (typeValue is "points" or "subscriptions" or "twitch_import")
+                {
+                    PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }
                 else if (typeValue == "notify")
                 {

@@ -223,6 +223,20 @@ class PointsMixin:
             events = [e for e in events if e[0] >= since]
         return {"ok": True, "account": account, "channel": channel, "series": _thin(series), "events": events[-500:]}
 
+    def points_predictions(self, _payload=None):
+        """Predictions made, won and lost on every channel, newest first."""
+        found = []
+        for account, channel in self._points_channels():
+            _series, events = self._read_points(account, channel)
+            for x, kind, text in events:
+                if kind in ("prediction", "win", "lose"):
+                    found.append({"x": x, "kind": kind, "text": text, "channel": channel, "account": account})
+        found.sort(key=lambda e: e["x"], reverse=True)
+        won = sum(1 for e in found if e["kind"] == "win")
+        lost = sum(1 for e in found if e["kind"] == "lose")
+        return {"ok": True, "predictions": found[:300], "won": won, "lost": lost,
+                "made": sum(1 for e in found if e["kind"] == "prediction")}
+
     # ---- import --------------------------------------------------------------------------
 
     def twitch_import(self, payload):
