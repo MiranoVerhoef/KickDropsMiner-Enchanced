@@ -190,3 +190,51 @@ class PointsBackendTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AliasMergeTests(unittest.TestCase):
+    def test_imported_label_merges_into_signed_in_account(self):
+        import tempfile
+        from unittest import mock
+        from core.service import points as pts
+        tmp = tempfile.mkdtemp()
+        with mock.patch.object(pts, "POINTS_DIR", os.path.join(tmp, "p")), \
+             mock.patch.object(pts, "SUBSCRIPTIONS_FILE", os.path.join(tmp, "s.json")), \
+             mock.patch.object(pts, "IMPORT_STATE_FILE", os.path.join(tmp, "i.json")):
+            svc = pts.PointsMixin()
+            svc.config = type("C", (), {"twitch_accounts": [{"login": "dutchsnuggie"}]})()
+            svc._log = lambda *a: None
+            svc.emit = lambda *a: None
+            for ch, bal in (("shroud", 2_510_000), ("mikars", 1_350_000), ("b0aty", 1_310_000), ("eslcs", 4_440_000)):
+                svc._write_points("miranov", ch, [[1, bal - 100, "Watch"], [2, bal, "Watch"]], [[1, "win", "WIN"]])
+            for ch, bal in (("shroud", 2_510_000), ("mikars", 1_350_050), ("b0aty", 1_310_000)):
+                svc._write_points("dutchsnuggie", ch, [[3, bal, "Watch"]], [])
+            sub = {"platform": "twitch", "kind": "gift", "channel": "MikaRS", "received_at": "2026-12-18"}
+            svc._save_subscriptions([dict(sub, account="miranov", key="twitch|miranov|mikars|2026-12-25T18:50"),
+                                     dict(sub, account="dutchsnuggie", received_at="",
+                                          key="twitch|dutchsnuggie|mikars|2026-12-25T18:50")])
+            self.assertEqual(["miranov"], svc._twitch_find_alias("dutchsnuggie"))
+            self.assertEqual({"dutchsnuggie"}, {a for a, _ in svc._points_channels()})
+            series, events = svc._read_points("dutchsnuggie", "shroud")
+            self.assertEqual([1, 2, 3], [p[0] for p in series])
+            self.assertEqual(1, len(events))
+            self.assertTrue(svc._read_points("dutchsnuggie", "eslcs")[0])
+            subs = svc._load_subscriptions()
+            self.assertEqual(1, len(subs))
+            self.assertEqual("2026-12-18", subs[0]["received_at"])
+            self.assertEqual({"miranov": "dutchsnuggie"}, svc._import_aliases())
+
+    def test_different_account_is_left_alone(self):
+        import tempfile
+        from unittest import mock
+        from core.service import points as pts
+        tmp = tempfile.mkdtemp()
+        with mock.patch.object(pts, "POINTS_DIR", os.path.join(tmp, "p")), \
+             mock.patch.object(pts, "IMPORT_STATE_FILE", os.path.join(tmp, "i.json")):
+            svc = pts.PointsMixin()
+            svc.config = type("C", (), {"twitch_accounts": [{"login": "a"}]})()
+            for ch in ("x", "y", "z"):
+                svc._write_points("a", ch, [[1, 1000, "Watch"]], [])
+                svc._write_points("b", ch, [[1, 90_000, "Watch"]], [])
+            self.assertEqual([], svc._twitch_find_alias("a"))
+

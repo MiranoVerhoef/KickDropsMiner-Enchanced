@@ -14,6 +14,7 @@ SUBSCRIPTIONS_LIMIT = 5000
 CHART_POINTS = 800  # most points sent for one line on a chart
 DAY_MS = 86_400_000
 SAFE_NAME = re.compile(r"[^a-z0-9_]")
+ALIAS_MIN_MATCHES = 3  # channels whose balances must agree before an imported account is merged
 
 
 def _safe(name):
@@ -168,6 +169,97 @@ class PointsMixin:
             sub["active"] = bool(sub.get("ends_at")) and sub["ends_at"] > now
         return {"ok": True, "subscriptions": subs}
 
+    # ---- imported account name -> signed-in account ----------------------------------------
+    # The old miner's run.py username is only a label: it farms with whatever account its cookies belong to.
+    # When an imported account's balances match a signed-in account, its history is moved there.
+
+    def _import_aliases(self):
+        return dict(_read_json(IMPORT_STATE_FILE).get("aliases") or {})
+
+    def _twitch_find_alias(self, login):
+        """Merge every imported account whose balances match `login`'s. Returns the merged names."""
+        login = _safe(login)
+        signed_in = {_safe(a.get("login")) for a in (getattr(self.config, "twitch_accounts", None) or [])}
+        mine = {}
+        for account, channel in self._points_channels():
+            if account == login:
+                series, _ = self._read_points(account, channel)
+                if series:
+                    mine[channel] = series[-1][1]
+        if len(mine) < ALIAS_MIN_MATCHES:
+            return []
+        merged = []
+        for other in sorted({a for a, _ in self._points_channels()} - signed_in - {login}):
+            matches = common = 0
+            for channel, balance in mine.items():
+                series, _ = self._read_points(other, channel)
+                if not series:
+                    continue
+                common += 1
+                old = series[-1][1]
+                if abs(balance - old) <= max(500, old * 0.02):
+                    matches += 1
+            if matches >= ALIAS_MIN_MATCHES and matches * 10 >= common * 7:
+                self._merge_points_account(other, login)
+                merged.append(other)
+        if merged:
+            self._log(f"Twitch import: history of {', '.join(merged)} belongs to {login}, merged into it.", "Points", "")
+            try:
+                self.emit({"type": "points"})
+                self.emit({"type": "subscriptions"})
+            except Exception:
+                pass
+        return merged
+
+    def _merge_points_account(self, source, target):
+        with self._points_lock():
+            for account, channel in self._points_channels():
+                if account != source:
+                    continue
+                series, events = self._read_points(source, channel)
+                old_series, old_events = self._read_points(target, channel)
+                self._write_points(target, channel, _merge(series, old_series), _merge(events, old_events))
+                try:
+                    os.remove(self._points_file(source, channel))
+                except OSError:
+                    pass
+            try:
+                os.rmdir(os.path.join(POINTS_DIR, source))
+            except OSError:
+                pass
+            subs, by_key = [], {}
+            for sub in self._load_subscriptions():
+                if sub.get("platform") == "twitch" and sub.get("account") == source:
+                    sub["account"] = target
+                    sub["key"] = sub["key"].replace(f"twitch|{source}|", f"twitch|{target}|", 1)
+                old = by_key.get(sub["key"])
+                if old:
+                    if sub.get("received_at") and (not old.get("received_at") or sub["received_at"] < old["received_at"]):
+                        old["received_at"] = sub["received_at"]
+                    continue
+                by_key[sub["key"]] = sub
+                subs.append(sub)
+            self._save_subscriptions(subs)
+            state = _read_json(IMPORT_STATE_FILE)
+            aliases = dict(state.get("aliases") or {})
+            aliases[source] = target
+            for name, to in list(aliases.items()):
+                if to == source:
+                    aliases[name] = target
+            state["aliases"] = aliases
+            _write_json(IMPORT_STATE_FILE, state)
+        lock = getattr(self, "_lock", None)
+        if lock is not None and hasattr(self, "_drop_history"):
+            with lock:
+                changed = False
+                for entry in self._drop_history:
+                    if entry.get("platform") == "twitch" and entry.get("account") == source:
+                        entry["account"], entry["account_id"] = target, f"twitch:{target}"
+                        entry["key"] = str(entry.get("key", "")).replace(f"twitch|{source}|", f"twitch|{target}|", 1)
+                        changed = True
+                if changed:
+                    self._save_drop_history()
+
     # ---- pages ---------------------------------------------------------------------------
 
     def points_overview(self, payload=None):
@@ -278,11 +370,13 @@ class PointsMixin:
         found = importer.read_zip(source)
         run = importer.parse_run_py(found["run_py"])
         default_account = run.get("username") or ""
+        aliases = self._import_aliases()
         channels = points = events = 0
         accounts = set()
         with self._points_lock():
             for (account, channel), data in found["analytics"].items():
                 account = account or default_account or "twitch"
+                account = aliases.get(_safe(account), account)
                 series, notes = importer.parse_analytics(data)
                 if not series and not notes:
                     continue
@@ -296,16 +390,22 @@ class PointsMixin:
                 accounts.add(account)
         subs, drops = [], []
         for account, texts in found["logs"].items():
-            got_subs, got_drops = importer.parse_logs(account or default_account, texts)
+            name = account or default_account
+            got_subs, got_drops = importer.parse_logs(aliases.get(_safe(name), name), texts)
             subs += got_subs
             drops += got_drops
             accounts.add(account)
         new_subs = self.add_subscriptions(subs)
+        for sub in new_subs:
+            accounts.add(sub.get("account") or "")
         new_drops = self._add_drop_entries(drops)
         # settings only when run.py changed since the last import, so a re-import keeps what you changed here
         settings = []
         wanted = {"streamer": run.get("streamer") or {}, "bet": run.get("bet") or {}}
         fingerprint = json.dumps(wanted, sort_keys=True, default=str)
+        for login in [a.get("login") for a in (getattr(self.config, "twitch_accounts", None) or [])]:
+            if login:
+                self._twitch_find_alias(login)
         state = _read_json(IMPORT_STATE_FILE)
         if wanted["streamer"] or wanted["bet"]:
             if state.get("settings") != fingerprint:
