@@ -711,7 +711,10 @@ class TwitchMiner:
             self._report_drops()
             return
         try:
-            campaigns = self._call(self.client.drop_campaigns)
+            with self._lock:
+                live_ids = [c.id for c in self.channels.values() if c.online]
+            games = list(settings.get("auto_add_games") or [])
+            campaigns = self._call(self.client.drop_campaigns, live_ids, games)
         except tw.SignInNeeded:
             raise
         except Exception as exc:

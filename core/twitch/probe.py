@@ -56,7 +56,14 @@ def main():
 
     print("\n== Through the app")
     try:
-        found = client.drop_campaigns()
+        try:
+            ids = [str(f.get("id")) for f in client.follows() if f.get("id")]
+        except Exception as exc:
+            print(f"follows failed: {exc}")
+            ids = []
+        found = client.drop_campaigns(ids, ["Rust", "Marvel Rivals", "Deadlock"])
+        for c in found[:15]:
+            print(f"  - {c['name']} ({c['game']}): {len(c['drops'])} drops, connected={c['connected']}")
         print(f"drop_campaigns: {len(found)} campaigns; dashboard said {getattr(client, 'last_dashboard', {})}")
     except Exception as exc:
         print(f"drop_campaigns failed: {exc}")

@@ -364,30 +364,75 @@ class TwitchClient:
                 results.append(None)
         return results + [None] * (len(variable_sets) - len(results))
 
-    def drop_campaigns(self):
-        """Running and upcoming campaigns with their drops: [parse_campaign dicts]."""
-        data = self.query(self._DASHBOARD)
-        if not isinstance(dig(data, "currentUser", "dropCampaigns"), list):
-            # Twitch left the list out: say why instead of showing "no campaigns"
-            reason = "; ".join(data.get("__errors") or []) or (
-                "not signed in for this" if dig(data, "currentUser") is None
-                else f"no campaign list in the answer ({', '.join(sorted(data.get('currentUser') or {})) or 'empty'})")
-            raise TwitchError(f"Twitch didn't give the drops list: {reason}")
-        every = dig(data, "currentUser", "dropCampaigns")
+    _DETAIL_FIELDS = (" allow{isEnabled channels{id name displayName}} timeBasedDrops{id name requiredMinutesWatched"
+                      " requiredSubs startAt endAt benefitEdges{benefit{id name imageAssetURL}}}")
+    _IN_PROGRESS = ("query{currentUser{inventory{dropCampaignsInProgress{" + _CAMPAIGN_FIELDS
+                    + _DETAIL_FIELDS + "}}}}")
+    _CHANNEL_CAMPAIGNS = ("query($id:ID!){channelDropCampaignsProgress(channelID:$id){id name startAt endAt "
+                          "game{id name}}}")
+    _GAME_CAMPAIGNS = "query($name:String!){game(name:$name){activeDropCampaigns{" + _CAMPAIGN_FIELDS + "}}}"
+
+    def drop_campaigns(self, channel_ids=(), games=()):
+        """Running and upcoming campaigns with their drops: [parse_campaign dicts].
+
+        Twitch's full list stays empty for some sign-ins; then the campaigns come from the inventory
+        (started ones), the live channels given (what runs on them) and the games given.
+        """
         self.last_dashboard = {}
-        for c in every:
-            status = str(c.get("status") or "?").upper()
-            self.last_dashboard[status] = self.last_dashboard.get(status, 0) + 1
-        # Running and upcoming ones, like Twitch's own drops page; upcoming drops can't be earned yet.
-        listed = [c for c in every if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
+        data = self.query(self._DASHBOARD)
+        every = dig(data, "currentUser", "dropCampaigns")
+        if isinstance(every, list):
+            for c in every:
+                status = str(c.get("status") or "?").upper()
+                self.last_dashboard[status] = self.last_dashboard.get(status, 0) + 1
+            listed = [c for c in every if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
+            return self._campaign_details(listed)
+        if dig(data, "currentUser") is None:
+            reason = "; ".join(data.get("__errors") or []) or "not signed in for this"
+            raise TwitchError(f"Twitch didn't give the drops list: {reason}")
+
+        found = {}  # id: short campaign
+        full = {}   # id: campaign with its drops
+        inventory = self.query(self._IN_PROGRESS)
+        for c in dig(inventory, "currentUser", "inventory", "dropCampaignsInProgress") or []:
+            if c.get("id"):
+                full[str(c["id"])] = c
+        self.last_dashboard["in progress"] = len(full)
+        seen = 0
+        for answer in self.query_many(self._CHANNEL_CAMPAIGNS, [{"id": str(i)} for i in list(channel_ids)[:40]]):
+            for c in dig(answer or {}, "channelDropCampaignsProgress") or []:
+                if c.get("id"):
+                    seen += 1
+                    found.setdefault(str(c["id"]), dict(c, status="ACTIVE"))
+        self.last_dashboard["on live channels"] = seen
+        seen = 0
+        for answer in self.query_many(self._GAME_CAMPAIGNS, [{"name": g} for g in list(games)[:20]]):
+            for c in dig(answer or {}, "game", "activeDropCampaigns") or []:
+                if c.get("id"):
+                    seen += 1
+                    found.setdefault(str(c["id"]), c)
+        self.last_dashboard["for your games"] = seen
+        if not full and not found and (data.get("__errors") or inventory.get("__errors")):
+            raise TwitchError("Twitch didn't give the drops list: " + "; ".join(
+                (data.get("__errors") or []) + (inventory.get("__errors") or [])))
+        listed = [c for i, c in found.items() if i not in full]
+        return [parse_campaign(c) for c in full.values()] + self._campaign_details(listed)
+
+    def _campaign_details(self, listed):
         campaigns = []
         for start in range(0, len(listed), 20):
             chunk = listed[start:start + 20]
             answers = self.query_many(self._DETAILS, [{"user": str(self.user_id), "id": str(c["id"])} for c in chunk])
             for short, data in zip(chunk, answers):
                 raw = dig(data, "user", "dropCampaign")
-                # When the details don't come, still show the campaign with what the list says.
-                campaigns.append(parse_campaign(raw if raw and raw.get("id") else short))
+                if raw and raw.get("id"):
+                    campaigns.append(parse_campaign(raw))
+                else:
+                    # When the details don't come, still show the campaign with what the list says.
+                    parsed = parse_campaign(short)
+                    if "self" not in short:
+                        parsed["connected"] = True  # unknown: watching shows soon enough
+                    campaigns.append(parsed)
         return campaigns
 
     def drop_inventory(self):

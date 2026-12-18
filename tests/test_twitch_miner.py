@@ -209,7 +209,7 @@ class DropClient:
         self.games, self.streams = games or {}, streams or []
         self.claimed = []
 
-    def drop_campaigns(self):
+    def drop_campaigns(self, channel_ids=(), games=()):
         import copy
         return copy.deepcopy(self.campaigns)
 
@@ -423,12 +423,15 @@ class AddedDropTests(unittest.TestCase):
 
 
 class CampaignListTests(unittest.TestCase):
-    def test_a_missing_list_says_why(self):
+    def test_campaigns_come_from_live_channels_when_the_full_list_is_empty(self):
         from core.twitch import client as tw
         client = tw.TwitchClient.__new__(tw.TwitchClient)
+        client.user_id = "1"
         client.query = lambda text, variables=None: {"currentUser": {"id": "1"}}
-        with self.assertRaisesRegex(tw.TwitchError, "no campaign list"):
-            client.drop_campaigns()
+        client.query_many = lambda text, sets: [{"channelDropCampaignsProgress": [
+            {"id": "c7", "name": "Rust drops", "game": {"id": "263490", "name": "Rust"}}]} for _ in sets]
+        found = client.drop_campaigns(["5"], [])
+        self.assertEqual([("c7", "Rust", True)], [(c["id"], c["game"], c["connected"]) for c in found])
 
     def test_upcoming_campaigns_show_and_failed_details_fall_back_to_the_list(self):
         from core.twitch import client as tw
