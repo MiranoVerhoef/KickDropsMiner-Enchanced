@@ -41,7 +41,6 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock FontSize="32" FontWeight="SemiBold" Text="Rewards" />
-                <TextBlock x:Name="Subtitle" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Drops the miner claimed for you, newest first." />
             </StackPanel>
             <Button
                 Grid.Column="1"

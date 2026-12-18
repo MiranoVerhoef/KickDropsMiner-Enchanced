@@ -57,16 +57,20 @@ class DropHistoryMixin:
         by_miner: the miner claimed them just now. Rewards seen during an account's first fill-in
         were claimed before the history existed, so they get no date.
         """
-        added = []
+        added, dated = [], 0
         with self._lock:
-            known = {entry.get("key") for entry in self._drop_history}
+            known = {entry.get("key"): entry for entry in self._drop_history}
             first_fill = not by_miner and str(account_id or "") not in self._drop_history_filled
             now = datetime.now(timezone.utc).isoformat()
             for campaign, reward in pairs:
                 key = f"kick|{account_id or ''}|{campaign.get('id')}|{reward.get('id')}"
                 if key in known:
+                    # entries saved before the campaign dates were kept get them now
+                    old = known[key]
+                    if old is not None and not old.get("campaign_ends_at") and campaign.get("ends_at"):
+                        old.update(campaign_starts_at=campaign.get("starts_at") or "", campaign_ends_at=campaign["ends_at"])
+                        dated += 1
                     continue
-                known.add(key)
                 name, game, game_image = self._drop_details(campaign)
                 added.append({
                     "key": key,
@@ -80,22 +84,33 @@ class DropHistoryMixin:
                     "game": game,
                     "game_image": game_image,
                     "claimed_at": "" if first_fill else now,
+                    # Kick keeps no claim time; an undated drop was claimed during this campaign
+                    "campaign_starts_at": campaign.get("starts_at") or "",
+                    "campaign_ends_at": campaign.get("ends_at") or "",
                     "by_miner": bool(by_miner),
                 })
+                known[key] = added[-1]
             if not by_miner:
                 self._drop_history_filled.add(str(account_id or ""))
-            if added:
-                # dated entries newest first, the undated (claimed before the history) after them
-                self._drop_history = sorted(added + self._drop_history,
-                                            key=lambda e: e.get("claimed_at") or "", reverse=True)[:DROP_HISTORY_LIMIT]
+            if added or dated:
+                self._drop_history = sorted(added + self._drop_history, key=self._drop_sort_key, reverse=True)[:DROP_HISTORY_LIMIT]
             self._save_drop_history()
             history = list(self._drop_history)
-        if added:
+        if added or dated:
             try:
                 self.emit({"type": "drop_history", "history": history})
             except Exception:
                 pass
         return len(added)
+
+    @staticmethod
+    def _drop_sort_key(entry):
+        """Newest first: the claim time, or for older drops the end of their campaign (never later than now)."""
+        if entry.get("claimed_at"):
+            return entry["claimed_at"]
+        end = entry.get("campaign_ends_at") or ""
+        now = datetime.now(timezone.utc).isoformat()
+        return min(end, now) if end else ""
 
     def drop_history(self, _payload=None):
         with self._lock:

@@ -78,9 +78,6 @@ public sealed partial class RewardsPage : Page
         }
         DropsPanel.Visibility = tab == "drops" ? Visibility.Visible : Visibility.Collapsed;
         CasesPanel.Visibility = tab == "cases" ? Visibility.Visible : Visibility.Collapsed;
-        Subtitle.Text = tab == "drops"
-            ? "Drops the miner claimed for you, newest first."
-            : "What your reward cases gave, newest first.";
     }
 
     // ---- drops: filters ---------------------------------------------------------------

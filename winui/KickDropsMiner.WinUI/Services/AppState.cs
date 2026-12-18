@@ -114,8 +114,9 @@ public sealed class AppState : INotifyPropertyChanged
         DropHistory.Clear();
         foreach (var entry in history.EnumerateArray())
         {
-            DateTimeOffset? claimedAt = DateTimeOffset.TryParse(ReadString(entry, "claimed_at"), System.Globalization.CultureInfo.InvariantCulture,
+            DateTimeOffset? Date(string property) => DateTimeOffset.TryParse(ReadString(entry, property), System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : null;
+            var claimedAt = Date("claimed_at");
             DropHistory.Add(new DropEntry
             {
                 Reward = ReadString(entry, "reward"),
@@ -126,6 +127,8 @@ public sealed class AppState : INotifyPropertyChanged
                 Image = ReadString(entry, "image"),
                 GameImage = ReadString(entry, "game_image"),
                 ClaimedAt = claimedAt,
+                CampaignStart = Date("campaign_starts_at"),
+                CampaignEnd = Date("campaign_ends_at"),
             });
         }
         var culture = System.Globalization.CultureInfo.CurrentCulture;

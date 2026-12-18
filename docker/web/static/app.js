@@ -440,7 +440,6 @@ function showRewardsTab(tab) {
     b.setAttribute("aria-selected", b.dataset.rtab === tab ? "true" : "false");
   });
   document.querySelectorAll("[data-rpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.rpanel !== tab));
-  $("rewards-sub").textContent = tab === "drops" ? "Drops the miner claimed for you, newest first." : "What your reward cases gave, newest first.";
 }
 document.querySelectorAll("#rewards-tabs [data-rtab]").forEach((b) => b.addEventListener("click", () => showRewardsTab(b.dataset.rtab)));
 showRewardsTab("drops");
@@ -471,8 +470,13 @@ function renderDrops() {
   renderDropRows();
 }
 
-function dropTime(value) {
-  if (!value) return "Earlier";
+// Kick keeps no claim time: older drops show the end of their campaign (or today while it runs).
+function dropTime(value, d = {}) {
+  if (!value) {
+    if (!d.campaign_ends_at) return "Earlier";
+    const by = new Date(Math.min(Date.now(), new Date(d.campaign_ends_at).getTime()));
+    return isNaN(by) ? "Earlier" : `~${by.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+  }
   const when = new Date(value);
   if (isNaN(when)) return "";
   const time = when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -480,6 +484,14 @@ function dropTime(value) {
   if (days === 0) return `Today, ${time}`;
   if (days === 1) return `Yesterday, ${time}`;
   return `${when.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
+function dropTip(d) {
+  if (d.claimed_at) return new Date(d.claimed_at).toLocaleString();
+  if (!d.campaign_ends_at) return "Claimed before StreamDrop Miner kept this list";
+  const day = (v, year) => new Date(v).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+  const from = d.campaign_starts_at ? `${day(d.campaign_starts_at)} to ` : "before ";
+  return `Kick doesn't keep the claim date. It was claimed during the campaign, ${from}${day(d.campaign_ends_at, true)}.`;
 }
 
 function renderDropRows() {
@@ -501,7 +513,7 @@ function renderDropRows() {
         h("div", { class: "url drop-more" }, [d.game, d.account].filter(Boolean).join(" · "))),
       h("td", { class: "wide-only" }, d.game || ""),
       h("td", { class: "wide-only" }, d.account || ""),
-      h("td", { class: "muted", title: d.claimed_at ? new Date(d.claimed_at).toLocaleString() : "Claimed before StreamDrop Miner kept this list" }, dropTime(d.claimed_at)),
+      h("td", { class: "muted", title: dropTip(d) }, dropTime(d.claimed_at, d)),
       h("td", {}, h("span", { class: `rarity platform-${d.platform === "twitch" ? "twitch" : "kick"}` }, platformName)));
   }));
 }

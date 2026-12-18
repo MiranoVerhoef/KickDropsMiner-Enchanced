@@ -85,6 +85,31 @@ class DropHistoryTests(unittest.TestCase):
         self.assertEqual("Reward r1", backend._drop_history[0]["reward"])
         self.assertTrue(backend._drop_history[0]["by_miner"])
 
+    def test_old_drops_keep_their_campaign_dates_and_sort_by_them(self):
+        backend = self.make()
+        june = campaign("c1", reward("r1"), starts_at="2026-06-11T20:00:00Z", ends_at="2026-06-21T23:00:00Z")
+        july = campaign("c2", reward("r2"), starts_at="2026-07-01T00:00:00Z", ends_at="2026-07-10T00:00:00Z")
+        backend._record_drops("a1", claimed_rewards([june, july]))
+        entries = backend.drop_history()["history"]
+        self.assertEqual(["r2", "r1"], [e["key"].rsplit("|", 1)[1] for e in entries])
+        self.assertEqual(("", "2026-06-21T23:00:00Z"), (entries[1]["claimed_at"], entries[1]["campaign_ends_at"]))
+        backend._record_drops("a1", [(campaign("c3"), reward("r3"))], by_miner=True)
+        self.assertEqual("Reward r3", backend.drop_history()["history"][0]["reward"])  # claimed now: newest
+
+    def test_entries_without_dates_get_them_on_the_next_fill(self):
+        backend = self.make()
+        backend._drop_history = [{"key": "kick|a1|c1|r1", "reward": "Old", "claimed_at": ""}]
+        backend._drop_history_filled = {"a1"}
+        with_dates = campaign("c1", reward("r1"), starts_at="2026-06-11T20:00:00Z", ends_at="2026-06-21T23:00:00Z")
+        self.assertEqual(0, backend._record_drops("a1", claimed_rewards([with_dates])))
+        self.assertEqual("2026-06-21T23:00:00Z", backend._drop_history[0]["campaign_ends_at"])
+        self.assertEqual("drop_history", self.events[-1]["type"])
+
+    def test_the_same_reward_twice_in_one_batch_is_one_entry(self):
+        backend = self.make()
+        pair = (campaign("c1"), reward("r1"))
+        self.assertEqual(1, backend._record_drops("a1", [pair, pair], by_miner=True))
+
 
 if __name__ == "__main__":
     unittest.main()

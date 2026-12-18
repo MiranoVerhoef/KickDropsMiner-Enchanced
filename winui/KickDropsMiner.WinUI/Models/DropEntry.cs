@@ -17,6 +17,12 @@ public sealed class DropEntry
     public string GameImage { get; init; } = "";
     /// <summary>Null for drops claimed before the history existed.</summary>
     public DateTimeOffset? ClaimedAt { get; init; }
+    /// <summary>When the campaign ran; an undated drop was claimed in this window.</summary>
+    public DateTimeOffset? CampaignStart { get; init; }
+    public DateTimeOffset? CampaignEnd { get; init; }
+
+    /// <summary>The latest it can have been claimed: the campaign's end, or now while it still runs.</summary>
+    private DateTimeOffset? ClaimedBy => CampaignEnd is { } end ? (end > DateTimeOffset.Now ? DateTimeOffset.Now : end) : null;
 
     public string PlatformText => Platform == "twitch" ? "Twitch" : "Kick";
 
@@ -26,7 +32,7 @@ public sealed class DropEntry
         {
             if (ClaimedAt is not { } claimed)
             {
-                return "Earlier";
+                return ClaimedBy is { } by ? "~" + by.ToLocalTime().ToString("d MMM yyyy", CultureInfo.CurrentCulture) : "Earlier";
             }
             var local = claimed.ToLocalTime();
             var days = (DateTime.Today - local.Date).Days;
@@ -39,9 +45,22 @@ public sealed class DropEntry
         }
     }
 
-    public string TimeTooltip => ClaimedAt is { } claimed
-        ? claimed.ToLocalTime().ToString("f", CultureInfo.CurrentCulture)
-        : "Claimed before StreamDrop Miner kept this list";
+    public string TimeTooltip
+    {
+        get
+        {
+            if (ClaimedAt is { } claimed)
+            {
+                return claimed.ToLocalTime().ToString("f", CultureInfo.CurrentCulture);
+            }
+            if (CampaignEnd is { } end)
+            {
+                var from = CampaignStart is { } start ? start.ToLocalTime().ToString("d MMM", CultureInfo.CurrentCulture) + " to " : "before ";
+                return $"Kick doesn't keep the claim date. It was claimed during the campaign, {from}{end.ToLocalTime().ToString("d MMM yyyy", CultureInfo.CurrentCulture)}.";
+            }
+            return "Claimed before StreamDrop Miner kept this list";
+        }
+    }
 
     private static string FullUrl(string url) =>
         string.IsNullOrWhiteSpace(url) ? ""
