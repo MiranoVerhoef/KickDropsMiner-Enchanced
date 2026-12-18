@@ -181,7 +181,31 @@ def release_notes(limit=8):
         with open(os.path.join(NOTES_DIR, name), encoding="utf-8") as file:
             notes.append((key, {"version": version, "text": file.read()}))
     notes.sort(key=lambda entry: entry[0], reverse=True)
-    return [note for _, note in notes[:limit]]
+    return test_build_notes() + [note for _, note in notes[:limit]]
+
+
+def test_build_notes(running=None):
+    """For a test build (3.0.0-beta.N): the changes per beta, up to this one, newest first."""
+    running = running if running is not None else os.environ.get("KDM_VERSION", "")
+    if "-beta." not in running:
+        return []
+    base = running.split("-beta.")[0]
+    try:
+        with open(os.path.join(NOTES_DIR, f"v{base}-beta.md"), encoding="utf-8") as file:
+            text = file.read()
+    except OSError:
+        return []
+    out = []
+    for block in text.split("\n## ")[1:]:
+        title, _, body = block.partition("\n")
+        version = title.strip()
+        try:
+            newer = int(version.split("-beta.")[1]) > int(running.split("-beta.")[1])
+        except (IndexError, ValueError):
+            continue
+        if not newer:
+            out.append({"version": version, "text": body.strip()})
+    return out
 
 
 class UpdateCheck:

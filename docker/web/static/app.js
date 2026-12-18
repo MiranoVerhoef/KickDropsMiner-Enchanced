@@ -1668,7 +1668,9 @@ function markdownBlock(text) {
 }
 
 async function showWhatsNew(force = false) {
-  const current = String(info.version || "").split("-")[0];
+  // a test build (3.0.0-beta.N) shows its changes every time the beta number goes up
+  const full = String(info.version || "");
+  const current = full.includes("-beta.") ? full : full.split("-")[0];
   if (!force && (!current || current === "dev" || localStorage.getItem("kdm-whats-new") === current)) return;
   let notes = [];
   try { notes = (await (await fetch("api/release-notes")).json()).notes || []; } catch { return; }
