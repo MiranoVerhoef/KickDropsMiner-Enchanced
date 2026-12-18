@@ -36,6 +36,11 @@ def _now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def box_art(url):
+    """Twitch box art comes with {width}x{height} placeholders; history wants a real picture."""
+    return (url or "").replace("{width}", "144").replace("{height}", "192")
+
+
 def open_drops(campaign, now=None):
     """Drops of a campaign that can still be earned by watching."""
     now = now or _now_iso()
@@ -716,7 +721,8 @@ class TwitchMiner:
             self.campaigns = fresh
         if claimed and not self._history_synced:
             self._history_synced = True
-            self.on_claimed([self._history_entry(e) for e in claimed], True)
+            benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}
+            self.on_claimed([self._history_entry(e, benefits) for e in claimed], True)
         for c in fresh.values():
             if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
                 self._said.add(c["id"])
@@ -729,11 +735,20 @@ class TwitchMiner:
         games = [str(g).lower() for g in settings.get("auto_add_games") or []]
         return settings.get("twitch_drops_all", False) or (campaign.get("game") or "").lower() in games
 
-    def _history_entry(self, event):
-        return {"key": f"twitch|{self.login}|{event['id']}", "platform": "twitch", "account_id": f"twitch:{self.login}",
-                "account": self.login, "reward": event["name"], "image": event["image"], "campaign_id": "",
-                "campaign": event["name"], "game": event["game"], "game_image": "", "claimed_at": event["at"],
-                "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False}
+    def _history_entry(self, event, benefits=None):
+        """A claimed reward from the inventory, filled in from its campaign when that is still listed."""
+        entry = {"key": f"twitch|{self.login}|{event['id']}", "platform": "twitch", "account_id": f"twitch:{self.login}",
+                 "account": self.login, "reward": event["name"], "image": event["image"], "campaign_id": "",
+                 "campaign": event["name"], "game": event["game"], "game_image": "", "claimed_at": event["at"],
+                 "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False}
+        found = (benefits or {}).get(event["id"])
+        if found:
+            c, b = found
+            entry.update(reward=b["name"] or entry["reward"], image=b["image"] or entry["image"], campaign_id=c["id"],
+                         campaign=c["name"] or entry["campaign"], game=c["game"] or entry["game"],
+                         game_image=box_art(c["game_image"]), campaign_starts_at=c["starts_at"],
+                         campaign_ends_at=c["ends_at"])
+        return entry
 
     def _claim_ready(self):
         with self._lock:
@@ -757,7 +772,7 @@ class TwitchMiner:
             entries = [{"key": f"twitch|{self.login}|{b['id'] or d['id']}", "platform": "twitch",
                         "account_id": f"twitch:{self.login}", "account": self.login, "reward": b["name"],
                         "image": b["image"] or image, "campaign_id": c["id"], "campaign": c["name"], "game": c["game"],
-                        "game_image": c["game_image"], "claimed_at": now, "campaign_starts_at": c["starts_at"],
+                        "game_image": box_art(c["game_image"]), "claimed_at": now, "campaign_starts_at": c["starts_at"],
                         "campaign_ends_at": c["ends_at"], "by_miner": True}
                        for b in (d["benefits"] or [{"id": d["id"], "name": d["name"], "image": ""}])]
             self.on_claimed(entries, False)

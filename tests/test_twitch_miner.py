@@ -251,6 +251,16 @@ class DropTests(unittest.TestCase):
         self.assertEqual([([miner._history_entry({"id": "old1", "name": "Old skin", "image": "", "game": "Rust",
                                                    "at": "2026-11-01"})], True)], out["claimed"])
 
+    def test_claimed_rewards_take_names_and_pictures_from_their_campaign(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        rust["game_image"] = "https://x.test/box-{width}x{height}.jpg"
+        rust["drops"][0]["benefits"][0].update(name="Hazmat Hoodie", image="https://x.test/hoodie.png")
+        miner, _ = self.miner(DropClient([rust]))
+        entry = miner._history_entry({"id": "b-d1", "name": "Hoodie", "image": "", "game": "Rust", "at": "2026-12-01"},
+                                     {"b-d1": (rust, rust["drops"][0]["benefits"][0])})
+        self.assertEqual(("Hazmat Hoodie", "https://x.test/hoodie.png", "Rust drops", "c1", "https://x.test/box-144x192.jpg"),
+                         (entry["reward"], entry["image"], entry["campaign"], entry["campaign_id"], entry["game_image"]))
+
     def test_other_games_need_the_auto_list_or_the_all_switch(self):
         rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
         client = DropClient([rust], streams=[{"id": "99", "login": "oilrats", "name": "Oilrats", "viewers": 8000,

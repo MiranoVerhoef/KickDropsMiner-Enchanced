@@ -106,14 +106,31 @@ class DropHistoryMixin:
     def _add_drop_entries(self, entries):
         """Add ready-made entries (Twitch, imports) once each by key. Returns how many were new."""
         with self._lock:
-            known = {entry.get("key") for entry in self._drop_history}
+            known = {entry.get("key"): entry for entry in self._drop_history}
             added = [e for e in entries if e.get("key") and e["key"] not in known]
+            # A row saved bare (Twitch lists old claims with only a short name) gets the full details later.
+            improved = False
+            for e in entries:
+                old = known.get(e.get("key"))
+                if old is None:
+                    continue
+                bare = not old.get("campaign_id") and e.get("campaign_id")
+                for field, value in e.items():
+                    if field in ("key", "claimed_at", "by_miner") or not value:
+                        continue
+                    if not old.get(field) or (bare and field in ("reward", "campaign", "image", "game", "game_image",
+                                                                  "campaign_id", "campaign_starts_at", "campaign_ends_at")):
+                        if old.get(field) != value:
+                            old[field] = value
+                            improved = True
+            if improved and not added:
+                self._save_drop_history()
             if added:
                 self._drop_history = sorted(added + self._drop_history, key=self._drop_sort_key,
                                             reverse=True)[:DROP_HISTORY_LIMIT]
                 self._save_drop_history()
             history = list(self._drop_history)
-        if added:
+        if added or improved:
             try:
                 self.emit({"type": "drop_history", "history": history})
             except Exception:
