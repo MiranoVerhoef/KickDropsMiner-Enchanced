@@ -106,6 +106,7 @@ function applyState(next) {
   $("sync").disabled = noAccount;
   $("sync").title = noAccount ? "Add a Kick account first" : "Read drop progress from Kick";
   renderMain();
+  twitchAccountOptions();
   renderAccounts();
   renderSettings();
   renderCases();
@@ -436,14 +437,44 @@ function kickStatus(text) {
 
 let twitchDrops = [];  // [{login, target, campaigns: [...]}] per signed-in Twitch account
 
-async function loadTwitchDrops() {
-  const result = await command("twitch_drops");
+let twitchRefreshing = false;
+let lastTwitchFetch = 0;
+
+async function loadTwitchDrops(refresh = false) {
+  const result = await command("twitch_drops", refresh ? { refresh: true } : {});
   if (!result.ok) return;
   twitchDrops = result.accounts || [];
+  if (refresh && result.refreshing) {
+    // the answer is the saved list; the fresh one comes with the next twitch_drops event
+    twitchRefreshing = true;
+    lastTwitchFetch = Date.now();
+    $("twitch-drops-refresh").disabled = true;
+    clearTimeout(loadTwitchDrops.timer);
+    loadTwitchDrops.timer = setTimeout(() => { twitchRefreshing = false; $("twitch-drops-refresh").disabled = false; renderTwitchCampaigns(); }, 45_000);
+  } else if (!refresh && twitchRefreshing && twitchDrops.some((a) => a.synced && Date.parse(a.synced) >= lastTwitchFetch - 1000)) {
+    twitchRefreshing = false;
+    $("twitch-drops-refresh").disabled = false;
+    clearTimeout(loadTwitchDrops.timer);
+  }
   renderTwitchCampaigns();
   renderMain();
 }
-$("twitch-drops-refresh").onclick = loadTwitchDrops;
+$("twitch-drops-refresh").onclick = () => loadTwitchDrops(true);
+$("twitch-drops-account").onchange = () => renderTwitchCampaigns();
+
+function twitchAccountOptions() {
+  const select = $("twitch-drops-account");
+  const current = select.value;
+  const logins = (state.twitch_accounts || []).map((a) => [a.login, a.name || a.login]).filter(([l]) => l);
+  select.replaceChildren(...(logins.length > 1 ? [h("option", { value: "" }, "All accounts")] : []),
+    ...logins.map(([login, name]) => h("option", { value: login }, name)));
+  if (!logins.length) select.append(h("option", { value: "" }, "No Twitch account"));
+  if ([...select.options].some((o) => o.value === current)) select.value = current;
+}
+
+function twitchStatus(text) {
+  if (dropsTab === "twitch") $("drops-status").textContent = text;
+}
 
 function showDropsTab(tab) {
   dropsTab = tab;
@@ -454,8 +485,12 @@ function showDropsTab(tab) {
   document.querySelectorAll("[data-dpanel]").forEach((p) => p.classList.toggle("hidden", p.dataset.dpanel !== tab));
   $("drops-kick-tools").classList.toggle("hidden", tab !== "kick");
   $("drops-twitch-tools").classList.toggle("hidden", tab !== "twitch");
-  $("drops-status").textContent = tab === "kick" ? "Kick drop campaigns." : "Twitch drop campaigns for your signed-in accounts.";
-  if (tab === "twitch") loadTwitchDrops();
+  $("drops-status").textContent = tab === "kick" ? (campaigns.length ? `${campaigns.length} campaigns.` : "Kick drop campaigns.") : "";
+  if (tab === "twitch") {
+    twitchAccountOptions();
+    // like Kick: show the saved list at once, and check Twitch when that's over a minute ago
+    loadTwitchDrops(Date.now() - lastTwitchFetch > 60_000);
+  }
 }
 document.querySelectorAll("#drops-tabs [data-dtab]").forEach((b) => b.addEventListener("click", () => showDropsTab(b.dataset.dtab)));
 showDropsTab("kick");
@@ -466,6 +501,10 @@ const isOpen = (d) => !d.claimed && !d.subs && d.required > 0;
 
 // What a Twitch campaign is doing for one account, as a short status.
 function twitchCampaignStatus(c) {
+  if (c.upcoming || Date.parse(c.starts_at) > Date.now()) {
+    const at = new Date(c.starts_at);
+    return [isNaN(at) ? "Starts soon" : `Starts ${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`, ""];
+  }
   if (c.drops.length && c.drops.every((d) => d.claimed)) return ["Done", "claimed"];
   if (!c.connected) return ["Link your account", "warn"];
   if (c.watching) return [`Watching ${c.watching}`, "active"];
@@ -502,16 +541,41 @@ function twitchCampaignCard(c, account) {
 
 function renderTwitchCampaigns() {
   const signedIn = (state.twitch_accounts || []).length;
+  const pick = $("twitch-drops-account").value;
+  const shown = twitchDrops.filter((a) => !pick || a.login === pick);
   const list = [];
-  for (const account of twitchDrops) for (const c of account.campaigns || []) list.push([c, twitchDrops.length > 1 ? account.login : ""]);
+  for (const account of shown) for (const c of account.campaigns || []) list.push([c, shown.length > 1 ? account.login : ""]);
   $("twitch-drops-note").textContent = !signedIn
     ? "Add a Twitch account on the Accounts page to see its drops."
     : "Drops are farmed by themselves: on channels you follow that stream the game, and on any channel for games on your auto-add list (Settings, Queue). Finished drops are claimed for you.";
+  const now = Date.now();
+  const upcoming = (c) => c.upcoming || Date.parse(c.starts_at) > now;
+  const ended = (c) => Date.parse(c.ends_at) <= now;
   const rank = (c) => ({ active: 0, warn: 1, "": 2, claimed: 3 }[twitchCampaignStatus(c)[1]] ?? 2);
-  list.sort((a, b) => rank(a[0]) - rank(b[0]) || String(a[0].ends_at).localeCompare(String(b[0].ends_at)));
-  $("twitch-campaigns").replaceChildren(list.length
-    ? h("div", { class: "grid wide" }, ...list.map(([c, account]) => twitchCampaignCard(c, account)))
-    : h("p", { class: "empty muted" }, signedIn ? "No Twitch drop campaigns right now, or they're still loading." : ""));
+  const byRank = (a, b) => rank(a[0]) - rank(b[0]) || String(a[0].ends_at).localeCompare(String(b[0].ends_at));
+  const byStart = (a, b) => String(a[0].starts_at).localeCompare(String(b[0].starts_at));
+  const groups = [
+    ["tw-active", "Active", list.filter(([c]) => !upcoming(c) && !ended(c) && rank(c) < 3).sort(byRank), false],
+    ["tw-upcoming", "Upcoming", list.filter(([c]) => upcoming(c) && !ended(c)).sort(byStart), true],
+    ["tw-done", "Done", list.filter(([c]) => !upcoming(c) && !ended(c) && rank(c) === 3).sort(byRank), true],
+  ];
+  const nodes = [];
+  for (const [key, title, items, collapsible] of groups) {
+    if (!items.length) continue;
+    const grid = h("div", { class: "grid wide" }, ...items.map(([c, account]) => twitchCampaignCard(c, account)));
+    if (!collapsible) { nodes.push(h("h2", { class: "group-title" }, `${title} (${items.length})`), grid); continue; }
+    const details = h("details", { class: "group" }, h("summary", { class: "group-title" }, `${title} (${items.length})`), grid);
+    details.open = openGroups.has(key);
+    details.addEventListener("toggle", () => { if (details.open) openGroups.add(key); else openGroups.delete(key); });
+    nodes.push(details);
+  }
+  const count = groups[0][2].length + groups[1][2].length + groups[2][2].length;
+  const synced = shown.map((a) => Date.parse(a.synced)).filter((t) => t > 0).sort().pop();
+  const when = synced ? new Date(synced).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
+  twitchStatus(!signedIn ? "" : twitchRefreshing ? (count ? `${count} campaigns. Updating from Twitch…` : "Loading Twitch drops…")
+    : count ? `${count} campaigns${when ? ` · checked ${when}` : ""}.` : "");
+  $("twitch-campaigns").replaceChildren(...(nodes.length ? nodes
+    : [h("p", { class: "empty muted" }, !signedIn ? "" : twitchRefreshing || !synced ? "Loading Twitch drops…" : "No Twitch drop campaigns right now.")]));
 }
 
 // Main menu: the Twitch drops being farmed, as queue rows with a Twitch chip.

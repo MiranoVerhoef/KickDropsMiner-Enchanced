@@ -7,6 +7,7 @@ from core.twitch.miner import TwitchMiner
 
 TWITCH_ACCOUNTS_DIR = os.path.join(DATA_DIR, "twitch", "accounts")
 POINTS_EMIT_SECONDS = 20  # the Points page refreshes at most this often from live points
+TWITCH_DROPS_CACHE = "twitch_drops_cache.json"  # Browse drops' Twitch list, as last seen
 
 
 class TokenStore:
@@ -208,10 +209,36 @@ class TwitchMixin:
 
     # ---- drops -----------------------------------------------------------------------------
 
+    def _twitch_drop_cache(self):
+        """Twitch campaigns per account as last seen, kept on disk so Browse drops has them right after a start."""
+        cache = self.__dict__.get("_twitch_drop_snapshots")
+        if cache is None:
+            cache = {}
+            try:
+                with open(os.path.join(DATA_DIR, TWITCH_DROPS_CACHE), encoding="utf-8") as handle:
+                    saved = json.load(handle)
+                if isinstance(saved, dict):
+                    cache = {k: dict(v, cached=True) for k, v in saved.items() if isinstance(v, dict)}
+            except (OSError, ValueError):
+                pass
+            self._twitch_drop_snapshots = cache
+        return cache
+
     def _twitch_drops_changed(self, snapshot):
-        self.__dict__.setdefault("_twitch_drop_snapshots", {})[snapshot["login"]] = snapshot
+        cache = self._twitch_drop_cache()
+        if not snapshot.get("synced") and cache.get(snapshot["login"]):
+            return  # nothing checked on Twitch yet since the start: keep the saved list
+        checked = snapshot.get("synced") != (cache.get(snapshot["login"]) or {}).get("synced")
+        cache[snapshot["login"]] = snapshot
+        try:
+            path = os.path.join(DATA_DIR, TWITCH_DROPS_CACHE)
+            with open(path + ".tmp", "w", encoding="utf-8") as handle:
+                json.dump(cache, handle)
+            os.replace(path + ".tmp", path)
+        except OSError as exc:
+            debug_print(f"Couldn't save the Twitch drops list: {exc}")
         now = time.monotonic()
-        if now - self.__dict__.get("_twitch_drops_emitted", 0.0) >= 5:
+        if checked or now - self.__dict__.get("_twitch_drops_emitted", 0.0) >= 5:
             self._twitch_drops_emitted = now
             try:
                 self.emit({"type": "twitch_drops"})
@@ -227,11 +254,18 @@ class TwitchMixin:
                 except Exception:
                     pass
 
-    def twitch_drops(self, _payload=None):
-        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Main menu."""
-        snapshots = dict(self.__dict__.get("_twitch_drop_snapshots") or {})
-        live = {login for login in getattr(self, "_twitch_miners", {})}
-        return {"ok": True, "accounts": [snapshots[l] for l in sorted(snapshots) if l in live]}
+    def twitch_drops(self, payload=None):
+        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Main menu.
+        {"refresh": true} checks Twitch again now; a twitch_drops event follows when that's done."""
+        miners = dict(getattr(self, "_twitch_miners", {}) or {})
+        refreshing = bool((payload or {}).get("refresh")) and bool(miners)
+        if refreshing:
+            for miner in miners.values():
+                miner.drops_changed()
+        snapshots = dict(self._twitch_drop_cache())
+        signed_in = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
+        return {"ok": True, "refreshing": refreshing,
+                "accounts": [snapshots[l] for l in sorted(snapshots) if l in signed_in]}
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)

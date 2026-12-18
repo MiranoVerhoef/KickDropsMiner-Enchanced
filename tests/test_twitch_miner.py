@@ -403,3 +403,49 @@ class WebSocketTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CampaignListTests(unittest.TestCase):
+    def test_upcoming_campaigns_show_and_failed_details_fall_back_to_the_list(self):
+        from core.twitch import client as tw
+        dash = [{"id": "a", "name": "Running", "status": "ACTIVE", "game": {"displayName": "Rust"}},
+                {"id": "u", "name": "Soon", "status": "UPCOMING", "game": {"displayName": "Deadlock"},
+                 "startAt": "2099-01-01T00:00:00Z"},
+                {"id": "x", "name": "Gone", "status": "EXPIRED"}]
+        client = tw.TwitchClient.__new__(tw.TwitchClient)
+        client.user_id = "1"
+        client.gql = lambda name, variables: {"currentUser": {"dropCampaigns": dash}}
+        client.gql_many = lambda calls: [{"user": {"dropCampaign": dict(dash[0], timeBasedDrops=[])}}, None]
+        found = client.drop_campaigns()
+        self.assertEqual([("a", "Running"), ("u", "Soon")], [(c["id"], c["name"]) for c in found])
+        self.assertEqual("Deadlock", found[1]["game"])
+        self.assertEqual([], m.open_drops(dict(found[1], drops=[{"claimed": False, "subs": 0, "required": 60,
+                                                                  "starts_at": "2099-01-01", "ends_at": ""}])))
+
+
+class TwitchDropsCacheTests(unittest.TestCase):
+    def test_list_is_saved_and_shown_after_a_restart(self):
+        import tempfile
+        from core.service import twitch as service
+        folder = tempfile.mkdtemp()
+        old = service.DATA_DIR
+        service.DATA_DIR = folder
+        try:
+            def make():
+                backend = service.TwitchMixin.__new__(service.TwitchMixin)
+                backend.emit = lambda event: None
+                backend._twitch_accounts = lambda: [{"login": "me"}]
+                backend._twitch_miners = {}
+                return backend
+            first = make()
+            first._twitch_drops_changed({"login": "me", "campaigns": [{"id": "c1"}], "synced": "2026-12-18T10:00:00"})
+            again = make()
+            # a fresh start reports an empty list before it has checked Twitch: the saved one stays
+            again._twitch_drops_changed({"login": "me", "campaigns": [], "synced": ""})
+            answer = again.twitch_drops({})
+            self.assertEqual([[{"id": "c1"}]], [a["campaigns"] for a in answer["accounts"]])
+            self.assertTrue(answer["accounts"][0]["cached"])
+        finally:
+            service.DATA_DIR = old
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)

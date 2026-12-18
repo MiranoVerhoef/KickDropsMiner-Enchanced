@@ -186,6 +186,7 @@ class TwitchMiner:
         self._drops_at = self._target_at = 0.0
         self._said = set()
         self._history_synced = False
+        self._drops_synced = ""
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self.channels = {}  # id -> Channel
@@ -719,6 +720,7 @@ class TwitchMiner:
             fresh[c["id"]] = c
         with self._lock:
             self.campaigns = fresh
+            self._drops_synced = datetime.now(timezone.utc).isoformat()
         if claimed and not self._history_synced:
             self._history_synced = True
             benefits = {b["id"]: (c, b) for c in campaigns for d in c["drops"] for b in d["benefits"] if b["id"]}
@@ -909,14 +911,17 @@ class TwitchMiner:
             target = self.drop_target
             wanted = {c["id"]: anywhere for c, anywhere in wanted_campaigns(self.campaigns, settings)}
             out = []
+            now = _now_iso()
             for c in self.campaigns.values():
                 # wanted: farmed when a channel fits; anywhere: also on channels you don't follow
                 out.append({**c, "drops": [dict(d) for d in c["drops"]],
                             "watching": target[0].name if target and target[1] == c["id"] else "",
                             "wanted": c["id"] in wanted and settings.get("twitch_drops", True),
-                            "anywhere": bool(wanted.get(c["id"]))})
+                            "anywhere": bool(wanted.get(c["id"])),
+                            "upcoming": bool(c["starts_at"]) and c["starts_at"][:19] > now})
         out.sort(key=lambda c: c["ends_at"] or "9999")
-        return {"login": self.login, "campaigns": out, "target": target[0].name if target else ""}
+        return {"login": self.login, "campaigns": out, "target": target[0].name if target else "",
+                "synced": self._drops_synced}
 
     def _report_drops(self):
         try:

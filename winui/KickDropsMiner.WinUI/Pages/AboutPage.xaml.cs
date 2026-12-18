@@ -575,7 +575,7 @@ public sealed partial class AboutPage : Page
         }
     }
 
-    private void TwitchRefresh_Click(object sender, RoutedEventArgs e) => _ = AppServices.State.LoadTwitchDropsAsync();
+    private void TwitchRefresh_Click(object sender, RoutedEventArgs e) => _ = AppServices.State.LoadTwitchDropsAsync(refresh: true);
 
     private void State_PageEvent(string type, System.Text.Json.JsonElement data)
     {
@@ -597,6 +597,7 @@ public sealed partial class AboutPage : Page
     /// <summary>What a Twitch campaign is doing, as (text, kind): active, warn, claimed or "".</summary>
     private static (string Text, string Kind) TwitchStatus(System.Text.Json.JsonElement c, List<System.Text.Json.JsonElement> drops)
     {
+        if (Flag(c, "upcoming")) return ("Starts " + (DateTimeOffset.TryParse(Str(c, "starts_at"), out var at) ? at.ToLocalTime().ToString("d MMM") : "soon"), "");
         if (drops.Count > 0 && drops.All(d => Flag(d, "claimed"))) return ("Done", "claimed");
         if (!Flag(c, "connected")) return ("Link your account", "warn");
         if (Str(c, "watching") is { Length: > 0 } who) return ($"Watching {who}", "active");

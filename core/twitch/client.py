@@ -335,16 +335,17 @@ class TwitchClient:
     def drop_campaigns(self):
         """Active campaigns with their drops: [parse_campaign dicts]."""
         data = self.gql("ViewerDropsDashboard", {"fetchRewardCampaigns": False})
-        ids = [str(c["id"]) for c in dig(data, "currentUser", "dropCampaigns") or []
-               if c.get("id") and str(c.get("status") or "").upper() == "ACTIVE"]
+        # Running and upcoming ones, like Twitch's own drops page; upcoming drops can't be earned yet.
+        listed = [c for c in dig(data, "currentUser", "dropCampaigns") or []
+                  if c.get("id") and str(c.get("status") or "").upper() in ("ACTIVE", "UPCOMING")]
         campaigns = []
-        for start in range(0, len(ids), 20):
-            chunk = ids[start:start + 20]
-            calls = [("DropCampaignDetails", {"dropID": cid, "channelLogin": str(self.user_id)}) for cid in chunk]
-            for data in self.gql_many(calls):
+        for start in range(0, len(listed), 20):
+            chunk = listed[start:start + 20]
+            calls = [("DropCampaignDetails", {"dropID": str(c["id"]), "channelLogin": str(self.user_id)}) for c in chunk]
+            for short, data in zip(chunk, self.gql_many(calls)):
                 raw = dig(data, "user", "dropCampaign") or dig(data, "user", "campaign")
-                if raw and raw.get("id"):
-                    campaigns.append(parse_campaign(raw))
+                # When the details don't come, still show the campaign with what the list says.
+                campaigns.append(parse_campaign(raw if raw and raw.get("id") else short))
         return campaigns
 
     def drop_inventory(self):

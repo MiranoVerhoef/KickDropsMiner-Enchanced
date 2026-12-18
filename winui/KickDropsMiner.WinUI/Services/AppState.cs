@@ -586,7 +586,7 @@ public sealed class AppState : INotifyPropertyChanged
         }
     }
 
-    public async Task LoadTwitchDropsAsync()
+    public async Task LoadTwitchDropsAsync(bool refresh = false)
     {
         if (_twitchDropsLoading)
         {
@@ -595,7 +595,9 @@ public sealed class AppState : INotifyPropertyChanged
         _twitchDropsLoading = true;
         try
         {
-            var result = await AppServices.Bridge.SendCommandAsync("twitch_drops");
+            var result = refresh
+                ? await AppServices.Bridge.SendCommandAsync("twitch_drops", new Dictionary<string, object> { ["refresh"] = true })
+                : await AppServices.Bridge.SendCommandAsync("twitch_drops");
             if (result is { } data && data.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
             {
                 _twitchDropsLoaded = DateTimeOffset.Now;
