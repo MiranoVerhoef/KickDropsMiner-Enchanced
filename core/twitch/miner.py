@@ -26,6 +26,66 @@ SLOTS = 2  # Twitch counts watch time on two channels per account at a time
 STREAK_SECONDS = 7 * 60  # a watch streak is in after a few minutes of a stream
 TOPICS_PER_SOCKET = 50
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
+MIN_BET = 10  # Twitch's smallest prediction
+
+
+def choose_bet(event, balance, bet):
+    """(outcome, points) for a prediction, with the old miner's strategies, or None to skip.
+
+    event: Twitch's prediction event (outcomes with total_users, total_points, top_predictors).
+    bet: the twitch_bet settings.
+    """
+    outcomes = [o for o in event.get("outcomes") or [] if o.get("id")]
+    if len(outcomes) < 2 or not balance or balance < int(bet.get("minimum_points") or 0):
+        return None
+    users = sum(int(o.get("total_users") or 0) for o in outcomes)
+    points = sum(int(o.get("total_points") or 0) for o in outcomes)
+
+    def share_users(o):
+        return 100 * int(o.get("total_users") or 0) / users if users else 0
+
+    def odds(o):
+        own = int(o.get("total_points") or 0)
+        return points / own if own else 0
+
+    def top_points(o):
+        return max([int(p.get("points") or 0) for p in o.get("top_predictors") or []] or [0])
+
+    strategy = str(bet.get("strategy") or "SMART").upper()
+    if strategy == "MOST_VOTED":
+        outcome = max(outcomes, key=share_users)
+    elif strategy == "HIGH_ODDS":
+        outcome = max(outcomes, key=odds)
+    elif strategy == "PERCENTAGE":
+        outcome = max(outcomes, key=lambda o: int(o.get("total_points") or 0))
+    elif strategy == "SMART_MONEY":
+        outcome = max(outcomes, key=top_points)
+    elif strategy.startswith("NUMBER_"):
+        index = int(strategy.split("_", 1)[1] or 1) - 1
+        if index >= len(outcomes):
+            return None
+        outcome = outcomes[index]
+    else:  # SMART: close call -> best odds, clear favourite -> most voted
+        gap = abs(share_users(outcomes[0]) - share_users(outcomes[1]))
+        outcome = max(outcomes, key=odds) if gap < int(bet.get("percentage_gap") or 20) else max(outcomes, key=share_users)
+    amount = min(int(balance * int(bet.get("percentage") or 5) / 100), int(bet.get("max_points") or 50000))
+    if bet.get("stealth_mode"):
+        amount = min(amount, top_points(outcome))  # never the top bet on that side
+    if amount < MIN_BET:
+        return None
+    return outcome, amount
+
+
+def bet_delay(event, bet):
+    """Seconds after the prediction opened at which to bet."""
+    window = float(event.get("prediction_window_seconds") or 0)
+    delay = float(bet.get("delay") or 0)
+    mode = str(bet.get("delay_mode") or "FROM_END").upper()
+    if mode == "FROM_START":
+        return min(delay, window)
+    if mode == "PERCENTAGE":
+        return window * max(min(delay, 1), 0)
+    return max(window - delay, 0)
 
 
 def short(points):
@@ -90,6 +150,7 @@ class TwitchMiner:
         self._topics_version = 0
         self._sockets = []
         self._raids = set()
+        self._predictions = {}  # event id -> {"event", "timer", "placed", "channel"}
         self._gift_sync_at = 0.0
         self._thread = None
         self._gen = 0  # each (re)start; threads of an older one end
@@ -304,10 +365,12 @@ class TwitchMiner:
 
     def _topics(self):
         uid = self.client.user_id
-        topics = [f"community-points-user-v1.{uid}", f"user-subscribe-events-v1.{uid}", f"onsite-notifications.{uid}"]
+        topics = [f"community-points-user-v1.{uid}", f"user-subscribe-events-v1.{uid}", f"onsite-notifications.{uid}",
+                  f"predictions-user-v1.{uid}"]
         with self._lock:
             for cid in self.channels:
-                topics += [f"video-playback-by-id.{cid}", f"raid.{cid}", f"community-moments-channel-v1.{cid}"]
+                topics += [f"video-playback-by-id.{cid}", f"raid.{cid}", f"community-moments-channel-v1.{cid}",
+                           f"predictions-channel-v1.{cid}"]
         return topics
 
     def _socket_manager(self, gen):
@@ -390,6 +453,10 @@ class TwitchMiner:
                 self._playback_message(ids, kind)
             elif name == "raid":
                 self._raid_message(ids, kind, message.get("raid") or {})
+            elif name == "predictions-channel-v1":
+                self._prediction_event(ids, kind, data.get("event") or {})
+            elif name == "predictions-user-v1":
+                self._prediction_result(kind, data.get("prediction") or {})
             elif name == "community-moments-channel-v1" and kind == "active":
                 self._moment(ids, data.get("moment_id"))
             elif name in ("user-subscribe-events-v1", "onsite-notifications"):
@@ -467,6 +534,87 @@ class TwitchMiner:
         self._log(f"🎭 Joining raid from {source.name if source else cid} to {raid.get('target_display_name') or raid.get('target_login')}!",
                   source)
         self._call(self.client.join_raid, raid["id"])
+
+    # ---- predictions -----------------------------------------------------------------------
+
+    def _prediction_event(self, cid, kind, event):
+        event_id = event.get("id")
+        c = self._channel(cid)
+        if not event_id or not c or kind not in ("event-created", "event-updated"):
+            return
+        with self._lock:
+            entry = self._predictions.setdefault(event_id, {"event": event, "timer": None, "placed": None, "channel": c})
+            entry["event"] = event
+            if len(self._predictions) > 200:
+                for old in list(self._predictions)[:50]:
+                    self._predictions.pop(old, None)
+        status = event.get("status")
+        if status != "ACTIVE":
+            if entry["timer"] and not entry["placed"]:
+                entry["timer"].cancel()
+            return
+        if entry["timer"] or not self.settings().get("twitch_predictions", True):
+            return
+        bet = self.settings().get("twitch_bet") or {}
+        try:
+            opened = datetime.fromisoformat(str(event.get("created_at")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            opened = time.time()
+        wait = max(0.0, opened + bet_delay(event, bet) - time.time())
+        entry["timer"] = threading.Timer(wait, self._place_bet, args=(event_id,))
+        entry["timer"].daemon = True
+        entry["timer"].start()
+        self._log(f"🔮 {c.name}: prediction \"{event.get('title', '')}\" opened, betting in {int(wait)}s.", c)
+
+    def _place_bet(self, event_id):
+        if self._stop.is_set():
+            return
+        entry = self._predictions.get(event_id) or {}
+        event, c = entry.get("event") or {}, entry.get("channel")
+        settings = self.settings()
+        if not c or event.get("status") != "ACTIVE" or entry.get("placed") or not settings.get("twitch_predictions", True):
+            return
+        if not c.online:
+            self._log(f"🔮 {c.name}: skipped the prediction, the stream is offline.", c)
+            return
+        choice = choose_bet(event, c.balance, settings.get("twitch_bet") or {})
+        if not choice:
+            self._log(f"🔮 {c.name}: skipped \"{event.get('title', '')}\" (too few points or no clear side).", c)
+            return
+        outcome, amount = choice
+        try:
+            self._call(self.client.make_prediction, event_id, outcome["id"], amount)
+        except tw.SignInNeeded:
+            raise
+        except Exception as exc:
+            self._log(f"🔮 {c.name}: prediction failed: {exc}", c)
+            return
+        entry["placed"] = {"outcome": outcome.get("title", ""), "points": amount}
+        title = outcome.get("title", "")
+        self._log(f"🍀 {c.name}: placed {amount:,} points on {title} - \"{event.get('title', '')}\".", c)
+        self.on_points(self.login, c.login, c.balance or 0, "Prediction", ("prediction", f"Prediction made: {amount} on {title}"))
+
+    def _prediction_result(self, kind, prediction):
+        if kind != "prediction-result":
+            return
+        result = prediction.get("result") or {}
+        c = self._channel(prediction.get("channel_id"))
+        if not c or not result.get("type"):
+            return
+        spent = int(prediction.get("points") or 0)
+        won = int(result.get("points_won") or 0)
+        kind = str(result["type"]).upper()
+        if kind == "WIN":
+            text, marker = f"WIN: +{won - spent}", "win"
+        elif kind == "LOSE":
+            text, marker = f"LOSE: -{spent}", "lose"
+        else:
+            text, marker = "REFUND", None
+        self._log(f"📊 {c.name}: prediction result {text}.", c)
+        if marker:
+            balance = (c.balance or 0) + (won if kind == "WIN" else 0)
+            c.balance = balance
+            self.on_points(self.login, c.login, balance, "Prediction", (marker, text))
 
     # ---- watching ------------------------------------------------------------------------
 

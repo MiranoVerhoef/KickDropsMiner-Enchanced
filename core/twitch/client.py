@@ -274,6 +274,13 @@ class TwitchClient:
     def join_raid(self, raid_id):
         self.gql("JoinRaid", {"input": {"raidID": raid_id}})
 
+    def make_prediction(self, event_id, outcome_id, points):
+        data = self.gql("MakePrediction", {"input": {"eventID": event_id, "outcomeID": outcome_id, "points": int(points),
+                                                     "transactionID": secrets.token_hex(16)}})
+        error = (data.get("makePrediction") or {}).get("error")
+        if error:
+            raise TwitchError(error.get("code") or "Twitch refused the prediction")
+
     def gift_subs(self):
         """Subscriptions gifted to this account: [{id, channel, channel_id, gifter, tier, ends_at, product}]."""
         subs, cursor = [], ""

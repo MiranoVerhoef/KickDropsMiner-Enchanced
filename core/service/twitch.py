@@ -155,9 +155,11 @@ class TwitchMixin:
     # ---- miners --------------------------------------------------------------------------
 
     def _twitch_settings(self):
-        return {key: bool(getattr(self.config, key, True)) for key in (
+        settings = {key: bool(getattr(self.config, key, True)) for key in (
             "twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks", "twitch_chat",
             "twitch_predictions")}
+        settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
+        return settings
 
     def _twitch_sync_miners(self):
         """Start a miner for every signed-in account (when Twitch points are on), stop the rest."""

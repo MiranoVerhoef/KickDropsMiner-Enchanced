@@ -129,6 +129,57 @@ class MinerTests(unittest.TestCase):
         self.assertFalse(out["subs"][-1][1])
 
 
+BET = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000, "minimum_points": 0,
+       "stealth_mode": False, "delay_mode": "FROM_END", "delay": 6}
+
+
+def event(users, points, top=(100_000, 100_000)):
+    return {"id": "e1", "status": "ACTIVE", "title": "Win?", "prediction_window_seconds": 120,
+            "created_at": "2026-12-18T12:00:00Z",
+            "outcomes": [{"id": f"o{i}", "title": t, "total_users": u, "total_points": p, "top_predictors": [{"points": tp}]}
+                         for i, (t, u, p, tp) in enumerate(zip(("Yes", "No"), users, points, top))]}
+
+
+class PredictionTests(unittest.TestCase):
+    def test_smart_follows_the_crowd_unless_it_is_close(self):
+        outcome, amount = m.choose_bet(event((80, 20), (10_000, 40_000)), 100_000, BET)
+        self.assertEqual(("Yes", 5000), (outcome["title"], amount))  # clear favourite
+        outcome, _ = m.choose_bet(event((55, 45), (40_000, 10_000)), 100_000, BET)
+        self.assertEqual("No", outcome["title"])  # close: best odds
+
+    def test_other_strategies_max_points_and_stealth(self):
+        e = event((10, 90), (90_000, 10_000), top=(70_000, 300))
+        self.assertEqual("No", m.choose_bet(e, 10_000_000, {**BET, "strategy": "MOST_VOTED"})[0]["title"])
+        self.assertEqual("No", m.choose_bet(e, 10_000_000, {**BET, "strategy": "HIGH_ODDS"})[0]["title"])
+        self.assertEqual("Yes", m.choose_bet(e, 10_000_000, {**BET, "strategy": "SMART_MONEY"})[0]["title"])
+        self.assertEqual(50_000, m.choose_bet(e, 10_000_000, {**BET, "strategy": "NUMBER_1"})[1])
+        self.assertEqual(300, m.choose_bet(e, 10_000_000, {**BET, "strategy": "NUMBER_2", "stealth_mode": True})[1])
+
+    def test_skips_tiny_bets_and_minimum_balance(self):
+        self.assertIsNone(m.choose_bet(event((80, 20), (1, 1)), 100, BET))
+        self.assertIsNone(m.choose_bet(event((80, 20), (1, 1)), 100_000, {**BET, "minimum_points": 200_000}))
+
+    def test_bet_timing(self):
+        e = event((1, 1), (1, 1))
+        self.assertEqual(114, m.bet_delay(e, BET))
+        self.assertEqual(6, m.bet_delay(e, {**BET, "delay_mode": "FROM_START"}))
+        self.assertEqual(60, m.bet_delay(e, {**BET, "delay_mode": "PERCENTAGE", "delay": 0.5}))
+
+    def test_bet_placed_and_result_marked(self):
+        miner, out = make_miner({"twitch_predictions": True, "twitch_bet": BET})
+        miner.client.made = []
+        miner.client.make_prediction = lambda *a: miner.client.made.append(a)
+        miner.channels["10"].went_live("b")
+        e = event((80, 20), (10_000, 40_000))
+        miner._predictions["e1"] = {"event": e, "timer": None, "placed": None, "channel": miner.channels["10"]}
+        miner._place_bet("e1")
+        self.assertEqual([("e1", "o0", 50_000)], miner.client.made)
+        self.assertEqual(("prediction", "Prediction made: 50000 on Yes"), out["points"][-1][4])
+        miner._handle("predictions-user-v1.1", {"type": "prediction-result", "data": {"prediction": {
+            "channel_id": "10", "event_id": "e1", "points": 50_000, "result": {"type": "WIN", "points_won": 120_000}}}})
+        self.assertEqual(("win", "WIN: +70000"), out["points"][-1][4])
+
+
 class WebSocketTests(unittest.TestCase):
     def test_handshake_text_ping_and_close(self):
         server = socket.socket()
