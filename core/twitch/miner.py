@@ -215,6 +215,7 @@ class TwitchMiner:
         self._skip_until = {}  # channel id -> monotonic time: no drop progress there, leave it alone
         self._drop_watch = {"channel": "", "since": 0.0, "progress_at": 0.0}
         self._drops_at = self._target_at = 0.0
+        self.searching = False  # Start queue pressed: looking for the drop channel
         self._said = set()
         self._history_synced = False
         self._drops_synced = ""
@@ -394,7 +395,12 @@ class TwitchMiner:
                 self._sync_drops()
             if now >= self._target_at:
                 self._target_at = now + DROP_TARGET_SECONDS
-                self._choose_drop_target()
+                try:
+                    self._choose_drop_target()
+                finally:
+                    if self.searching:
+                        self.searching = False
+                        self._report_drops()
                 self._check_manual()
             if now >= self._gift_sync_at:
                 self._gift_sync_at = now + 30 * 60
@@ -409,7 +415,7 @@ class TwitchMiner:
                 return
             # wake within a second when a refresh asks for a check now
             for _ in range(15):
-                if self._drops_at <= time.monotonic() or self._sleep(1):
+                if min(self._drops_at, self._target_at) <= time.monotonic() or self._sleep(1):
                     break
 
     def _check_manual(self):
@@ -1010,6 +1016,8 @@ class TwitchMiner:
             if old:
                 self._log(f"📦 [{self.login}] No Twitch drops to watch right now.")
             self.drop_target = None
+        elif self.settings().get("twitch_drops_paused", False):
+            return  # Stop queue was pressed while this channel was being found
         else:
             self.drop_target = (channel, campaign["id"])
             if not old or old[0].id != channel.id or old[1] != campaign["id"]:
@@ -1050,6 +1058,21 @@ class TwitchMiner:
         self._report_drops()
         return channel.name
 
+    def drops_paused(self, paused):
+        """Stop queue leaves the drop channel at once; Start queue picks one from the known campaigns
+        right away and checks Twitch for news after that."""
+        if paused:
+            self.searching = False
+            if self.drop_target:
+                self._set_drop_target(None)
+            else:
+                self._report_drops()
+        else:
+            self.searching = bool(self.campaigns)
+            self._target_at = 0
+            self._drops_at = min(self._drops_at, time.monotonic() + 30)
+            self._report_drops()
+
     def drops_changed(self):
         """Settings changed: check campaigns and the drop channel again soon."""
         self._drops_at = min(self._drops_at, time.monotonic() + 2)
@@ -1076,6 +1099,7 @@ class TwitchMiner:
                             "upcoming": bool(c["starts_at"]) and c["starts_at"][:19] > now})
         out.sort(key=lambda c: c["ends_at"] or "9999")
         return {"login": self.login, "campaigns": out, "target": target[0].name if target else "",
+                "searching": self.searching and not target,
                 "synced": self._drops_synced, "error": self._drops_error}
 
     def _report_drops(self):

@@ -218,7 +218,8 @@ class TwitchMixin:
             self._log("Twitch drops " + ("started" if running else "stopped; channel points keep going"),
                       "Queue", "", platform="twitch")
         for miner in list(getattr(self, "_twitch_miners", {}).values()):
-            miner.drops_changed()
+            miner.drops_paused(not running)
+        self._emit_state()
 
     def _twitch_skip(self):
         """Skip creator for Twitch: the names of the drop channels left."""
@@ -310,7 +311,10 @@ class TwitchMixin:
                 with open(os.path.join(DATA_DIR, TWITCH_DROPS_CACHE), encoding="utf-8") as handle:
                     saved = json.load(handle)
                 if isinstance(saved, dict):
-                    cache = {k: dict(v, cached=True) for k, v in saved.items() if isinstance(v, dict)}
+                    # what was being watched before a restart isn't watched now
+                    cache = {k: dict(v, cached=True, target="", searching=False,
+                                     campaigns=[dict(c, watching="") for c in v.get("campaigns") or [] if isinstance(c, dict)])
+                             for k, v in saved.items() if isinstance(v, dict)}
             except (OSError, ValueError):
                 pass
             self._twitch_drop_snapshots = cache
@@ -323,7 +327,9 @@ class TwitchMixin:
             if not snapshot.get("error"):
                 return  # nothing checked on Twitch yet since the start: keep the saved list
             snapshot = dict(saved, error=snapshot["error"])  # keep the list, show why it didn't update
-        checked = (snapshot.get("synced"), snapshot.get("error")) != (saved.get("synced"), saved.get("error"))
+        # a new sync, or the drop channel changed: the pages hear it now, not with the next 5-second round
+        keys = ("synced", "error", "target", "searching")
+        checked = tuple(snapshot.get(k) for k in keys) != tuple(saved.get(k) for k in keys)
         cache[snapshot["login"]] = snapshot
         try:
             path = os.path.join(DATA_DIR, TWITCH_DROPS_CACHE)

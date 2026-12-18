@@ -134,13 +134,22 @@ function twitchWatching() {
   return out;
 }
 
+// Accounts looking for a drop channel right after Start queue.
+function twitchSearching() {
+  if (state.settings?.twitch_drops_paused) return [];
+  const busy = new Set(twitchWatching().map((w) => w.login));
+  return twitchDrops.filter((a) => a.searching && !busy.has(a.login)).map((a) => a.login);
+}
+
 function renderMain() {
   const twitchNow = twitchWatching();
+  const finding = twitchSearching();
   const kickText = state.status || "Ready";
   const twitchText = twitchNow.length
-    ? twitchNow.map((w) => `${w.channel}: ${w.drop.current} / ${w.drop.required} min`).join(" · ")
+    ? twitchNow.map((w) => `Watching ${w.channel}: ${w.drop.current} / ${w.drop.required} min`).join(" · ")
     : !(state.twitch_accounts || []).length ? ""
-    : state.settings?.twitch_drops_paused ? "drops stopped (Start queue starts them)" : "no drop to watch";
+    : state.settings?.twitch_drops_paused ? "Stopped (Start queue starts drops)"
+    : finding.length ? "Finding a drop channel…" : "No drop to watch";
   $("status").replaceChildren(h("span", { class: "kick-chip" }, "Kick"), kickText,
     ...(twitchText ? [h("span", { class: "twitch-chip status-gap" }, "Twitch"), twitchText] : []));
   $("status").title = [kickText, twitchText].filter(Boolean).join("\n");
@@ -148,8 +157,8 @@ function renderMain() {
 
   const items = state.items || [];
   const active = items.filter((i) => i.status === "Watching");
-  $("watching-title").classList.toggle("hidden", !active.length && !twitchNow.length);
-  $("watching").replaceChildren(...active.map(watchCard), ...twitchNow.map(twitchWatchCard));
+  $("watching-title").classList.toggle("hidden", !active.length && !twitchNow.length && !finding.length);
+  $("watching").replaceChildren(...active.map(watchCard), ...twitchNow.map(twitchWatchCard), ...finding.map(twitchStartingCard));
   const waiting = state.queue_running && !active.length && !twitchNow.length;
   $("waiting").classList.toggle("hidden", !waiting);
   $("waiting-text").textContent = state.status || "Waiting";
@@ -264,6 +273,19 @@ function twitchWatchCard(w) {
     h("div", { class: "sub" }, `${clock(d.current * 60)} of ${clock(d.required * 60)} · ${clock(Math.max(0, d.required - d.current) * 60)} left`));
 }
 
+// Like Kick's "Starting…" card: Start queue was pressed and the drop channel is being found.
+function twitchStartingCard(login) {
+  const color = cssVar("--twitch");
+  const many = (state.twitch_accounts || []).length > 1;
+  return h("div", { class: "card" },
+    h("div", { class: "watch-head" },
+      h("span", { class: "spinner", style: `border-top-color:${color}` }),
+      h("span", { class: "twitch-chip" }, "Twitch"),
+      h("b", {}, "Starting…"),
+      h("span", { class: "pill", style: `color:${color};border-color:${color}` }, "Starting")),
+    h("div", { class: "sub" }, `Finding the best channel for your drops${many ? ` · ${login}` : ""}`));
+}
+
 function caseText(c) {
   const left = Math.max(0, c.target_seconds - c.watched_seconds);
   const minutes = `${Math.floor(c.watched_seconds / 60)} / ${Math.floor(c.target_seconds / 60)} min`;
@@ -278,8 +300,19 @@ function caseRow(c, color) {
 
 // ---- queue controls ------------------------------------------------------------
 
-$("start").onclick = () => command("start_queue");
-$("stop").onclick = () => command("stop_queue");
+// Twitch reacts on the page at once, like Kick; the backend's answer follows within a second or two.
+function twitchQueueNow(running) {
+  if (!(state.twitch_accounts || []).length) return;
+  state.settings = { ...state.settings, twitch_drops_paused: !running };
+  for (const account of twitchDrops) {
+    account.searching = running && !!account.campaigns?.length;
+    if (!running) for (const c of account.campaigns || []) c.watching = "";
+  }
+  renderMain();
+  renderTwitchCampaigns();
+}
+$("start").onclick = () => { twitchQueueNow(true); command("start_queue"); };
+$("stop").onclick = () => { twitchQueueNow(false); command("stop_queue"); };
 $("skip").onclick = () => command("skip_creator");
 $("sync").onclick = async () => {
   $("sync").disabled = true;
@@ -718,11 +751,12 @@ function renderTwitchQueue() {
     if (result.ok) { state.settings = { ...(state.settings || {}), twitch_drop_order: list }; setTimeout(() => loadTwitchDrops(), 1500); }
   };
   const many = new Set(ranked.map(([, login]) => login)).size > 1;
+  const finding = new Set(twitchSearching());
   const rows = shown.map(([c, login]) => {
     const open = c.drops.filter(isOpen);
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
     const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
-    const status = paused ? "Stopped" : c.watching ? "Watching" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
+    const status = paused ? "Stopped" : c.watching ? "Watching" : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
     const tip = c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
       : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
       : "Waits until a channel you follow streams this game. Add it to let it use the top stream.";

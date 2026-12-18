@@ -526,6 +526,27 @@ class QueueButtonTests(unittest.TestCase):
         miner._choose_drop_target()
         self.assertIsNone(miner.drop_target)
 
+    def test_stop_leaves_the_channel_at_once_and_start_looks_right_away(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        miner, _ = DropTests.miner(DropTests(), DropClient([rust]), {})
+        miner.campaigns = {"c1": rust}
+        seen = []
+        miner.on_drops = seen.append
+        miner._set_drop_target(m.Channel("1", "oilrats", "Oilrats"), rust)
+        settings = {"twitch_drops_paused": True}
+        miner.settings = lambda: settings
+        miner.drops_paused(True)
+        self.assertIsNone(miner.drop_target)
+        self.assertEqual("", seen[-1]["target"])
+        # a channel found while Stop was pressed isn't taken
+        miner._set_drop_target(m.Channel("2", "other", "Other"), rust)
+        self.assertIsNone(miner.drop_target)
+        settings["twitch_drops_paused"] = False
+        miner._target_at = miner._drops_at = 10 ** 9
+        miner.drops_paused(False)
+        self.assertTrue(seen[-1]["searching"])
+        self.assertEqual(0, miner._target_at)
+
 
 class DropOrderTests(unittest.TestCase):
     def campaigns(self):
@@ -636,7 +657,7 @@ class TwitchDropsCacheTests(unittest.TestCase):
             # a fresh start reports an empty list before it has checked Twitch: the saved one stays
             again._twitch_drops_changed({"login": "me", "campaigns": [], "synced": ""})
             answer = again.twitch_drops({})
-            self.assertEqual([[{"id": "c1"}]], [a["campaigns"] for a in answer["accounts"]])
+            self.assertEqual([[{"id": "c1", "watching": ""}]], [a["campaigns"] for a in answer["accounts"]])
             self.assertTrue(answer["accounts"][0]["cached"])
         finally:
             service.DATA_DIR = old
