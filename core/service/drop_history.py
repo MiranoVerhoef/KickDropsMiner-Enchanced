@@ -103,6 +103,23 @@ class DropHistoryMixin:
                 pass
         return len(added)
 
+    def _add_drop_entries(self, entries):
+        """Add ready-made entries (Twitch, imports) once each by key. Returns how many were new."""
+        with self._lock:
+            known = {entry.get("key") for entry in self._drop_history}
+            added = [e for e in entries if e.get("key") and e["key"] not in known]
+            if added:
+                self._drop_history = sorted(added + self._drop_history, key=self._drop_sort_key,
+                                            reverse=True)[:DROP_HISTORY_LIMIT]
+                self._save_drop_history()
+            history = list(self._drop_history)
+        if added:
+            try:
+                self.emit({"type": "drop_history", "history": history})
+            except Exception:
+                pass
+        return len(added)
+
     @staticmethod
     def _drop_sort_key(entry):
         """Newest first: the claim time, or for older drops the end of their campaign (never later than now)."""

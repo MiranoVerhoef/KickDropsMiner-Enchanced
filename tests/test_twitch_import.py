@@ -1,0 +1,169 @@
+"""Importing the old Twitch Channel Points Miner folder (zip) and the Points / Subscriptions pages."""
+import io
+import json
+import os
+import tempfile
+import time
+import unittest
+import zipfile
+from unittest.mock import patch
+
+import core.service.drop_history as drop_history
+import core.service.points as points
+from core.twitch import importer
+from test_stability import make_backend
+from core.config import BET_DEFAULTS
+
+NOW_MS = int(time.time() * 1000)
+HOUR = 3_600_000
+
+RUN_PY = """
+import logging
+from TwitchChannelPointsMiner import TwitchChannelPointsMiner
+from TwitchChannelPointsMiner.classes.Chat import ChatPresence
+from TwitchChannelPointsMiner.classes.entities.Bet import Strategy, BetSettings, DelayMode
+from TwitchChannelPointsMiner.classes.entities.Streamer import Streamer, StreamerSettings
+import os
+os.system("echo this must never run")
+twitch_miner = TwitchChannelPointsMiner(
+    username="MiranoV",
+    password="secret",
+    streamer_settings=StreamerSettings(
+        make_predictions=True, follow_raid=False, claim_drops=True, claim_moments=True,
+        watch_streak=True, chat=ChatPresence.ONLINE, points_limit=50_000,
+        bet=BetSettings(strategy=Strategy.PERCENTAGE, percentage=7, max_points=25_000,
+                        stealth_mode=False, delay_mode=DelayMode.FROM_END, delay=6)))
+twitch_miner.mine(["shroud", Streamer("enardo")], followers=True)
+"""
+
+LOG = "\n".join([
+    "18/12/26 11:46:01 - INFO - [set_online]:  🥳  Streamer(username=hjune, channel_id=1, channel_points=516.89k) is Online!",
+    "18/12/26 11:46:22 - INFO - [update_gift_sub]:  🎁  [miranov] Tier-1 Gift Sub from Mantax69 for MikaRS, "
+    "ends at 2026-12-25 19:50:00+01:00 (in 7 days)",
+    # logged again on the next start: still one gift sub, first time kept
+    "19/12/26 08:00:00 - INFO - [update_gift_sub]:  🎁  [miranov] Tier-1 Gift Sub from Mantax69 for MikaRS, "
+    "ends at 2026-12-25 19:50:00+01:00 (in 6 days)",
+    "17/12/26 10:00:00 - INFO - [update_gift_sub]:  🎁  [miranov] Tier-2 Gift Sub from Anonymous for hjune, "
+    "ends at 2027-01-16 10:00:00+00:00 (in 30 days)",
+    "16/12/26 09:00:00 - INFO - [claim_drop]:  📦  Claim Drop(id=d-1, name=Rivals Drop, benefit=Cool Spray, "
+    "minutes_required=60, has_preconditions_met=True, current_minutes_watched=60, percentage_progress=100%, "
+    "drop_instance_id=x, is_claimed=False)",
+])
+
+
+def analytics(*points_, notes=()):
+    return json.dumps({
+        "series": [{"x": x, "y": y, "z": z} for x, y, z in points_],
+        "annotations": [{"x": x, "borderColor": c, "label": {"style": {}, "text": t}} for x, c, t in notes],
+    })
+
+
+def make_zip(files, root="TwitchFarmer/"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(root + name, text)
+    return buffer.getvalue()
+
+
+SAMPLE = {
+    "run.py": RUN_PY,
+    "analytics/miranov/shroud.json": analytics((NOW_MS - 50 * HOUR, 2_500_000, "Watch"),
+                                               (NOW_MS - 1000, 2_510_000, "Watch Streak"),
+                                               notes=[(NOW_MS - 1000, "#45c1ff", "+450 - Watch Streak")]),
+    "analytics/miranov/enardo.json": analytics((NOW_MS - 30 * HOUR, 556_000, "Claim")),
+    "logs/miranov.log": LOG,
+    "logs/miranov.log.2026-12-15": "",
+    "cookies/miranov.pkl": "never read",
+    "../evil.json": "{}",
+}
+
+
+class ImporterTests(unittest.TestCase):
+    def test_reads_known_files_only_inside_one_folder(self):
+        found = importer.read_zip(io.BytesIO(make_zip(SAMPLE)))
+        self.assertEqual({("miranov", "shroud"), ("miranov", "enardo")}, set(found["analytics"]))
+        self.assertEqual(["miranov"], list(found["logs"]))
+        self.assertIn("TwitchChannelPointsMiner(", found["run_py"])
+
+    def test_not_a_zip_or_empty(self):
+        with self.assertRaises(importer.ImportError_):
+            importer.read_zip(io.BytesIO(b"nope"))
+        with self.assertRaises(importer.ImportError_):
+            importer.read_zip(io.BytesIO(make_zip({"readme.txt": "hi"})))
+
+    def test_run_py_is_parsed_not_run(self):
+        with patch("os.system") as system:
+            run = importer.parse_run_py(RUN_PY)
+        system.assert_not_called()
+        self.assertEqual("mirano" + "v", run["username"])
+        self.assertEqual(False, run["streamer"]["follow_raid"])
+        self.assertEqual("ONLINE", run["streamer"]["chat"])
+        self.assertEqual(("PERCENTAGE", 7, 25000, False), (run["bet"]["strategy"], run["bet"]["percentage"],
+                                                           run["bet"]["max_points"], run["bet"]["stealth_mode"]))
+        self.assertEqual(["shroud", "enardo"], run["streamers"])
+        self.assertTrue(run["followers"])
+
+    def test_logs_give_gift_subs_once_and_drops(self):
+        subs, drops = importer.parse_logs("miranov", [LOG])
+        self.assertEqual(2, len(subs))
+        mika = next(s for s in subs if s["channel"] == "MikaRS")
+        self.assertEqual(("Tier 1", "Mantax69", "2026-12-25T18:50:00+00:00"),
+                         (mika["tier"], mika["gifter"], mika["ends_at"]))
+        self.assertTrue(mika["received_at"].startswith("2026-12-18"))
+        self.assertEqual("", next(s for s in subs if s["channel"] == "hjune")["gifter"])
+        self.assertEqual([("Cool Spray", "Rivals Drop", "twitch")],
+                         [(d["reward"], d["campaign"], d["platform"]) for d in drops])
+
+    def test_analytics_markers(self):
+        series, events = importer.parse_analytics(json.loads(SAMPLE["analytics/miranov/shroud.json"]))
+        self.assertEqual(2_510_000, series[-1][1])
+        self.assertEqual("streak", events[0][1])
+
+
+class PointsBackendTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        root = self.folder.name
+        for module, name, path in ((points, "POINTS_DIR", os.path.join(root, "points")),
+                                   (points, "SUBSCRIPTIONS_FILE", os.path.join(root, "subs.json")),
+                                   (drop_history, "DROP_HISTORY_FILE", os.path.join(root, "drops.json"))):
+            patcher = patch.object(module, name, path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.backend = make_backend([])
+        self.backend._drop_history, self.backend._drop_history_filled = [], set()
+        self.backend.config.twitch_bet = dict(BET_DEFAULTS)
+        self.events = []
+        self.backend.emit = self.events.append
+        self.backend._log = lambda *a, **k: None
+
+    def test_import_merges_and_is_repeatable(self):
+        summary = self.backend.import_twitch_zip(io.BytesIO(make_zip(SAMPLE)))
+        self.assertEqual((2, 3, 2, 1), (summary["channels"], summary["points"], summary["subscriptions"],
+                                        summary["drops"]))
+        self.assertFalse(self.backend.config.twitch_follow_raids)
+        self.assertEqual(7, self.backend.config.twitch_bet["percentage"])
+        again = self.backend.import_twitch_zip(io.BytesIO(make_zip(SAMPLE)))
+        self.assertEqual((0, 0, 0), (again["points"], again["subscriptions"], again["drops"]))
+
+        overview = self.backend.points_overview({"days": 30})
+        self.assertEqual(["shroud", "enardo"], [c["channel"] for c in overview["channels"]])
+        self.assertEqual(2_510_000 + 556_000, overview["total"])
+        self.assertTrue(overview["chart"])
+        channel = self.backend.points_channel({"account": "miranov", "channel": "shroud", "days": 0})
+        self.assertEqual(2, len(channel["series"]))
+        self.assertEqual("streak", channel["events"][0][1])
+
+        subs = self.backend.subscriptions()["subscriptions"]
+        self.assertEqual(2, len(subs))
+        self.assertEqual("twitch", self.backend.drop_history()["history"][0]["platform"])
+
+    def test_web_import_needs_a_zip(self):
+        self.assertFalse(self.backend.twitch_import({})["ok"])
+        self.assertFalse(self.backend.twitch_import({"path": os.path.join(self.folder.name, "missing.zip")})["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

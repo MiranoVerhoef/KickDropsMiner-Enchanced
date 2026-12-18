@@ -16,11 +16,12 @@ from core.service.notifications import NotificationsMixin
 from core.service.planner import PlannerMixin
 from core.service.transfer import TransferMixin
 from core.service.drop_history import DropHistoryMixin
+from core.service.points import PointsMixin
 
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -113,6 +114,10 @@ class WinUIBackend(
             "check_accounts": self.check_accounts,
             "reward_history": self.reward_history,
             "drop_history": self.drop_history,
+            "points_overview": self.points_overview,
+            "points_channel": self.points_channel,
+            "subscriptions": self.subscriptions,
+            "twitch_import": self.twitch_import,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)

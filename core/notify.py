@@ -57,6 +57,7 @@ EVENTS = {
     "wont_finish": "Drop can't finish in time",
     "auto_added": "Drops added automatically",
     "update_available": "New version available",
+    "gift_sub": "Gift sub received",
 }
 CHANNELS = ("app", "discord", "pushover")
 

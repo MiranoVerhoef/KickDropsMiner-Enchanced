@@ -51,6 +51,8 @@ VNC_INTERNAL = ("127.0.0.1", 6080)
 VNC_TOKEN = secrets.token_urlsafe(24)
 VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 
+MAX_BODY = 300 * 1024 * 1024  # a zip of the old Twitch miner's folder, base64 in JSON
+
 # Commands the web interface may run. "shutdown" stays with the container.
 ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
@@ -58,6 +60,7 @@ ALLOWED_COMMANDS = {
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history", "drop_history",
+    "points_overview", "points_channel", "subscriptions", "twitch_import",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
@@ -332,11 +335,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(503, {"ok": False, "error": "Starting up"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                return self._send_json(413, {"ok": False, "error": "Upload too big (max 300 MB)."})
             payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
             if not isinstance(payload, dict):
                 payload = {}
         except Exception:
             return self._send_json(400, {"ok": False, "error": "Invalid JSON"})
+        if command == "twitch_import":
+            payload.pop("path", None)  # the web page uploads the zip; it never names files in the container
         if command == "update_settings":
             payload = {key: value for key, value in payload.items() if key not in BLOCKED_SETTINGS}
         try:

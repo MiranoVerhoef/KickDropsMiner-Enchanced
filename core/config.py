@@ -39,6 +39,27 @@ def _recent_ids(value):
     return [str(i) for i in value][-KEEP_AUTO_ADDED:] if isinstance(value, list) else []
 
 
+BET_DEFAULTS = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000,
+                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6}
+
+
+def _bet(value):
+    """Prediction settings: known keys only, the old miner's defaults for the rest."""
+    result = dict(BET_DEFAULTS)
+    if isinstance(value, dict):
+        for key, default in BET_DEFAULTS.items():
+            got = value.get(key)
+            if isinstance(default, bool):
+                if isinstance(got, bool):
+                    result[key] = got
+            elif isinstance(default, int):
+                if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
+                    result[key] = int(got)
+            elif isinstance(got, str) and got.strip():
+                result[key] = got.strip().upper()
+    return result
+
+
 # name: (default, how a saved value is read back). Order is the order in config.json.
 SETTINGS = {
     "chromedriver_path": (None, _as_is),
@@ -68,6 +89,14 @@ SETTINGS = {
     "auto_claim_rewards": (True, _flag),  # Kick's daily, weekly and event reward cases
     "farm_reward_cases": (True, _flag),  # watch for reward cases when no drop needs watching
     "farm_channel": ("", _text),  # favourite channel for that ("" = top live stream)
+    # Twitch channel points (all followed channels; watch time on 2 at a time per account)
+    "twitch_points": (True, _flag),
+    "twitch_bonus_chests": (True, _flag),  # +50 chests and moments
+    "twitch_follow_raids": (True, _flag),
+    "twitch_watch_streaks": (True, _flag),
+    "twitch_chat": (True, _flag),  # sit in chat without typing
+    "twitch_predictions": (True, _flag),
+    "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()
     "default_account_id": (None, _as_is),
