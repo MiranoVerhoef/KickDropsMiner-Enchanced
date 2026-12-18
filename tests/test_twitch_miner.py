@@ -203,6 +203,10 @@ def campaign(cid, game, game_id, ends, drops, allowed=None, connected=True):
                        "current": 0, "claimed": False, "instance_id": ""} for did, name, req in drops]}
 
 
+def rust_stream(cid, login, viewers):
+    return {"id": cid, "login": login, "name": login, "viewers": viewers, "game": "Rust"}
+
+
 class DropClient:
     def __init__(self, campaigns, progress=None, games=None, streams=None):
         self.campaigns, self.progress = campaigns, progress or {}
@@ -223,7 +227,7 @@ class DropClient:
     def stream_games(self, ids, viewers=False):
         return {i: g for i, g in self.games.items() if i in ids}
 
-    def drop_streams(self, game):
+    def drop_streams(self, game, limit=30):
         return [s for s in self.streams if s.get("game") == game]
 
 
@@ -241,13 +245,14 @@ class DropTests(unittest.TestCase):
 
     def test_followed_channel_streaming_the_game_is_watched_first(self):
         client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
-                            games={"11": ("263490", "Rust"), "10": ("1", "Just Chatting")})
+                            games={"11": ("263490", "Rust"), "10": ("1", "Just Chatting")},
+                            streams=[rust_stream("11", "b0aty", 300)])
         miner, out = self.miner(client)
         miner._sync_drops()
         miner._choose_drop_target()
         self.assertEqual("b0aty", miner.drop_target[0].login)
         self.assertEqual(["b0aty", "shroud"], [c.login for c in miner._pick()])
-        self.assertTrue(any("Watching b0aty for Rust: Hoodie" in line for line in out["logs"]))
+        self.assertTrue(any("Watching b0aty (a channel you follow) for Rust: Hoodie" in line for line in out["logs"]))
         self.assertEqual([([miner._history_entry({"id": "old1", "name": "Old skin", "image": "", "game": "Rust",
                                                    "at": "2026-11-01"})], True)], out["claimed"])
 
@@ -318,7 +323,8 @@ class DropTests(unittest.TestCase):
 
     def test_no_progress_moves_to_another_channel(self):
         client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
-                            games={"11": ("263490", "Rust"), "12": ("263490", "Rust")})
+                            games={"11": ("263490", "Rust"), "12": ("263490", "Rust")},
+                            streams=[rust_stream("11", "b0aty", 300), rust_stream("12", "enardo", 200)])
         miner, _ = self.miner(client)
         miner._sync_drops()
         miner._choose_drop_target()
@@ -403,6 +409,39 @@ class WebSocketTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DropChannelOrderTests(unittest.TestCase):
+    def rust(self):
+        return campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+
+    def test_followed_with_drops_beats_a_bigger_stream(self):
+        client = DropClient([self.rust()], games={"12": ("263490", "Rust", 600)},
+                            streams=[rust_stream("99", "oilrats", 9000), rust_stream("12", "enardo", 600)])
+        miner, out = DropTests.miner(DropTests(), client, {"twitch_added_drops": ["c1"]})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("enardo", miner.drop_target[0].login)
+        self.assertTrue(any("Watching enardo (a channel you follow)" in line for line in out["logs"]))
+
+    def test_followed_without_drops_falls_through_to_the_top_stream(self):
+        client = DropClient([self.rust()], games={"12": ("263490", "Rust", 600)},
+                            streams=[rust_stream("99", "oilrats", 9000)])
+        miner, out = DropTests.miner(DropTests(), client, {"twitch_added_drops": ["c1"]})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("oilrats", miner.drop_target[0].login)
+        self.assertTrue(any("top stream, 9,000 viewers" in line for line in out["logs"]))
+
+    def test_the_drop_channel_going_offline_looks_again_now(self):
+        client = DropClient([self.rust()], games={"12": ("263490", "Rust", 600)},
+                            streams=[rust_stream("12", "enardo", 600)])
+        miner, _ = DropTests.miner(DropTests(), client)
+        miner._sync_drops()
+        miner._choose_drop_target()
+        miner._target_at = time.monotonic() + 100
+        miner._playback_message("12", "stream-down")
+        self.assertEqual(0, miner._target_at)
 
 
 class DropTargetTimingTests(unittest.TestCase):

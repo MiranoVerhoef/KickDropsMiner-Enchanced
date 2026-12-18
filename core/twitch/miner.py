@@ -28,8 +28,8 @@ TOPICS_PER_SOCKET = 50
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
 DROPS_SYNC_SECONDS = 15 * 60
-DROP_TARGET_SECONDS = 5 * 60
-DROP_STUCK_SECONDS = 20 * 60  # watching for a drop this long without progress: try another channel
+DROP_TARGET_SECONDS = 2 * 60  # look again for the best drop channel this often
+DROP_STUCK_SECONDS = 15 * 60  # watching for a drop this long without progress: try another channel
 
 
 def _now_iso():
@@ -608,6 +608,8 @@ class TwitchMiner:
         elif kind == "stream-down" and c.online:
             c.went_offline()
             self._log(f"😴 {c.name} went offline.", c)
+            if self.drop_target and self.drop_target[0].id == c.id:
+                self._target_at = 0  # the drop channel left: find the next one now
 
     def _raid_message(self, cid, kind, raid):
         if kind != "raid_update_v2" or not raid.get("id") or raid["id"] in self._raids:
@@ -837,6 +839,11 @@ class TwitchMiner:
                 self._drops_at = min(self._drops_at, time.monotonic() + 10)
 
     def _choose_drop_target(self):
+        """The channel to watch for drops, per campaign in priority order:
+        1. a followed channel streaming the game with drops on (the current one, else the most viewers);
+           when Twitch's list of drop streams can't be checked, any followed channel streaming the game
+        2. if the campaign may run anywhere: the biggest stream with drops on
+        """
         settings = self.settings()
         if not settings.get("twitch_drops", True):
             self.drop_target = None
@@ -850,32 +857,51 @@ class TwitchMiner:
             return
         now = time.monotonic()
         try:
-            games = self._call(self.client.stream_games, [c.id for c in followed_live]) if followed_live else {}
+            games = self._call(self.client.stream_games, [c.id for c in followed_live], True) if followed_live else {}
         except tw.SignInNeeded:
             raise
         except Exception:
             games = {}
+        viewers = {}
         for c in followed_live:
             if c.id in games:
-                c.game_id, c.game = games[c.id]
+                c.game_id, c.game = games[c.id][0], games[c.id][1]
+                viewers[c.id] = games[c.id][2] if len(games[c.id]) > 2 else 0
         current = self.drop_target[0].id if self.drop_target else ""
+        streams = {}  # game name: live streams with drops on, most viewers first (None: couldn't check)
+
+        def drop_streams(game):
+            if game not in streams:
+                try:
+                    streams[game] = self._call(self.client.drop_streams, game, 100)
+                except tw.SignInNeeded:
+                    raise
+                except Exception:
+                    streams[game] = None
+            return streams[game]
+
         for campaign, anywhere in wanted:
             allowed = {a["id"] for a in campaign["allowed"]} if campaign["allowed"] is not None else None
-            fits = [c for c in followed_live if c.game_id == campaign["game_id"] and (allowed is None or c.id in allowed)
-                    and self._skip_until.get(c.id, 0) <= now]
-            if fits:
-                fits.sort(key=lambda c: (c.id != current, -(c.balance or 0)))
-                self._set_drop_target(fits[0], campaign)
-                return
-            if not anywhere:
-                continue
-            found = self._find_drop_channel(campaign, allowed, current, now)
-            if found:
-                self._set_drop_target(found, campaign)
-                return
+            on_game = [c for c in followed_live if c.game_id == campaign["game_id"]
+                       and (allowed is None or c.id in allowed) and self._skip_until.get(c.id, 0) <= now]
+            order = lambda c: (c.id != current, -viewers.get(c.id, 0), -(c.balance or 0))
+            if on_game:
+                listed = drop_streams(campaign["game"]) if allowed is None else None
+                # a full page may leave out smaller channels: then a followed one counts as unknown, not off
+                enabled = {s["id"] for s in listed} if listed is not None and len(listed) < 100 else None
+                sure = [c for c in on_game if allowed is not None or enabled is None or c.id in enabled]
+                if sure:
+                    self._set_drop_target(sorted(sure, key=order)[0], campaign, "a channel you follow")
+                    return
+            if anywhere:
+                found = self._find_drop_channel(campaign, allowed, current, now)
+                if found:
+                    self._set_drop_target(found[0], campaign, found[1])
+                    return
         self._set_drop_target(None)
 
     def _find_drop_channel(self, campaign, allowed, current, now):
+        """(channel, why) for the biggest stream with drops on for a campaign, or None."""
         try:
             if allowed is not None:
                 ids = [a["id"] for a in campaign["allowed"]][:100]
@@ -885,12 +911,12 @@ class TwitchMiner:
                             "viewers": info[2] if len(info) > 2 else 0}
                            for i, info in games.items() if info[0] == campaign["game_id"]]
             else:
-                options = self._call(self.client.drop_streams, campaign["game"])
+                options = self._call(self.client.drop_streams, campaign["game"], 100)
         except tw.SignInNeeded:
             raise
         except Exception:
             return None
-        options = [o for o in options if self._skip_until.get(o["id"], 0) <= now]
+        options = [o for o in options or [] if self._skip_until.get(o["id"], 0) <= now]
         if not options:
             return None
         options.sort(key=lambda o: (o["id"] != current, -o["viewers"]))
@@ -900,9 +926,9 @@ class TwitchMiner:
         c.game_id, c.game = campaign["game_id"], campaign["game"]
         if pick["id"] not in self.channels:
             self._extra = {pick["id"]: c}
-        return c
+        return c, f"top stream, {pick['viewers']:,} viewers" if pick["viewers"] else "a channel with drops on"
 
-    def _set_drop_target(self, channel, campaign=None):
+    def _set_drop_target(self, channel, campaign=None, why=""):
         old = self.drop_target
         if channel is None:
             if old:
@@ -912,8 +938,8 @@ class TwitchMiner:
             self.drop_target = (channel, campaign["id"])
             if not old or old[0].id != channel.id or old[1] != campaign["id"]:
                 drop = open_drops(campaign)
-                self._log(f"📦 [{self.login}] Watching {channel.name} for {campaign['game']}: "
-                          f"{drop[0]['name'] if drop else campaign['name']}.", channel)
+                self._log(f"📦 [{self.login}] Watching {channel.name}{f' ({why})' if why else ''} for "
+                          f"{campaign['game']}: {drop[0]['name'] if drop else campaign['name']}.", channel)
                 self._drop_watch = {"channel": channel.id, "since": time.monotonic(), "progress_at": time.monotonic()}
         self._report_drops()
 
