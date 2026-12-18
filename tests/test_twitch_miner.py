@@ -659,6 +659,9 @@ class TwitchDropsCacheTests(unittest.TestCase):
             answer = again.twitch_drops({})
             self.assertEqual([[{"id": "c1", "watching": ""}]], [a["campaigns"] for a in answer["accounts"]])
             self.assertTrue(answer["accounts"][0]["cached"])
+            # while it looks for the drop channel after a start, the page hears so
+            again._twitch_drops_changed({"login": "me", "campaigns": [], "synced": "", "searching": True})
+            self.assertTrue(again.twitch_drops({})["accounts"][0]["searching"])
         finally:
             service.DATA_DIR = old
             import shutil

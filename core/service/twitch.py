@@ -325,7 +325,14 @@ class TwitchMixin:
         saved = cache.get(snapshot["login"]) or {}
         if not snapshot.get("synced") and saved:
             if not snapshot.get("error"):
-                return  # nothing checked on Twitch yet since the start: keep the saved list
+                # nothing checked on Twitch yet since the start: keep the saved list, but say it's starting
+                if bool(snapshot.get("searching")) != bool(saved.get("searching")):
+                    saved["searching"] = bool(snapshot.get("searching"))
+                    try:
+                        self.emit({"type": "twitch_drops"})
+                    except Exception:
+                        pass
+                return
             snapshot = dict(saved, error=snapshot["error"])  # keep the list, show why it didn't update
         # a new sync, or the drop channel changed: the pages hear it now, not with the next 5-second round
         keys = ("synced", "error", "target", "searching")

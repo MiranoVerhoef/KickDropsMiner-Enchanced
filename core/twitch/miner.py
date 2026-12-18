@@ -243,6 +243,9 @@ class TwitchMiner:
         return (self.store.load() or {}).get("login", "")
 
     def start(self):
+        settings = self.settings()
+        # like Start queue: the page shows "Starting…" until the first drop channel is chosen
+        self.searching = bool(settings.get("twitch_drops", True)) and not settings.get("twitch_drops_paused", False)
         self._thread = threading.Thread(target=self._run, name=f"twitch-{self.login}", daemon=True)
         self._thread.start()
 
@@ -387,7 +390,9 @@ class TwitchMiner:
         next_follows = time.monotonic() + 60 * 60
         next_live = time.monotonic() + 10 * 60
         self._gift_sync_at = time.monotonic() + 5
-        self._drops_at = time.monotonic() + 20
+        self._drops_at = time.monotonic() + 3  # the followed channels are loaded: check drops right away
+        if self.searching:
+            self._report_drops()  # the page shows "Starting…" for Twitch until the channel is chosen
         while not self._stop.is_set():
             now = time.monotonic()
             if now >= self._drops_at:
@@ -398,7 +403,8 @@ class TwitchMiner:
                 try:
                     self._choose_drop_target()
                 finally:
-                    if self.searching:
+                    # at start-up keep looking until the campaigns are known
+                    if self.searching and (self._drops_synced or self._drops_error or not self.settings().get("twitch_drops", True)):
                         self.searching = False
                         self._report_drops()
                 self._check_manual()
