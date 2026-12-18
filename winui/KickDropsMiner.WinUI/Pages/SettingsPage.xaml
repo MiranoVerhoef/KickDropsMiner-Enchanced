@@ -94,6 +94,20 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- The old Twitch Channel Points Miner: points history, gift subs, drops and settings -->
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="8">
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Import from Twitch Channel Points Miner" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                                       Text="Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed." />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button x:Name="TwitchImportButton" Click="TwitchImport_Click" Content="Choose zip..." />
+                                <ProgressRing x:Name="TwitchImportRing" Width="20" Height="20" IsActive="False" />
+                            </StackPanel>
+                            <InfoBar x:Name="TwitchImportResult" IsClosable="True" IsOpen="False" />
+                        </StackPanel>
+                    </Border>
+
                     <Border Style="{StaticResource SettingsCard}">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>

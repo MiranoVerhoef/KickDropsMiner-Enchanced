@@ -91,7 +91,7 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
-                <!-- Level and streak of one Kick account, from Kick's API; a picker when there are several -->
+                <!-- Kick level and streak of one Kick account, from Kick's API; a picker when there are several -->
                 <NavigationViewItem x:Name="ProfileNavItem" SelectsOnInvoked="False" Height="Auto" Padding="0,6"
                                     Visibility="{Binding ProfileVisibility}">
                     <NavigationViewItem.Icon>
@@ -111,7 +111,13 @@
                                       ItemsSource="{Binding ProfileAccounts}" DisplayMemberPath="Name"
                                       SelectedItem="{Binding Profile, Mode=OneWay}" Visibility="{Binding ProfilePickerVisibility}"
                                       SelectionChanged="ProfilePicker_SelectionChanged" ToolTipService.ToolTip="Account shown here" />
-                            <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Text="{Binding Profile.LevelText}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <!-- level and streak are Kick's: say so now Twitch accounts exist too -->
+                                <Border Background="#53FC18" CornerRadius="3" Padding="5,0" VerticalAlignment="Center">
+                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="Black" Text="Kick" />
+                                </Border>
+                                <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Text="{Binding Profile.LevelText}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                             <ProgressBar Maximum="100" Value="{Binding Profile.LevelPercent}" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" VerticalAlignment="Center">

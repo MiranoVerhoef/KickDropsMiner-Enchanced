@@ -57,7 +57,6 @@
             <SelectorBarItem Text="Channels" Tag="channels" IsSelected="True" />
             <SelectorBarItem Text="History" Tag="history" />
             <SelectorBarItem Text="Predictions" Tag="predictions" />
-            <SelectorBarItem Text="Import" Tag="import" />
         </SelectorBar>
 
         <Grid Grid.Row="2">
@@ -265,23 +264,6 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Import: the old Twitch Channel Points Miner -->
-            <ScrollViewer x:Name="ImportPanel" Visibility="Collapsed">
-                <StackPanel MaxWidth="720" HorizontalAlignment="Left" Spacing="14">
-                    <Border Padding="18" Style="{StaticResource Card}">
-                        <StackPanel Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Import from Twitch Channel Points Miner" />
-                            <TextBlock Style="{StaticResource Muted}" Text="Brings over your points history per channel, streaks and predictions, the gift subs and drops in its logs, and its settings (predictions, raids, streaks, chat). You can import again later: nothing is added twice." />
-                            <TextBlock Style="{StaticResource Muted}" Text="1. Zip the miner's folder: the one with analytics, logs and run.py in it.&#x0a;2. Choose the zip below.&#x0a;3. When it's done, stop the old miner so both don't watch at the same time." />
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <Button x:Name="ImportButton" Click="Import_Click" Content="Choose zip..." Style="{StaticResource AccentButtonStyle}" />
-                                <ProgressRing x:Name="ImportRing" Width="20" Height="20" IsActive="False" />
-                            </StackPanel>
-                            <InfoBar x:Name="ImportResult" IsClosable="True" IsOpen="False" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
         </Grid>
     </Grid>
 </Page>

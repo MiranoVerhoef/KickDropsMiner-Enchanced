@@ -9,6 +9,7 @@ from core.twitch import importer
 
 POINTS_DIR = os.path.join(DATA_DIR, "twitch", "points")
 SUBSCRIPTIONS_FILE = os.path.join(DATA_DIR, "subscriptions.json")
+IMPORT_STATE_FILE = os.path.join(DATA_DIR, "twitch", "import_state.json")
 SUBSCRIPTIONS_LIMIT = 5000
 CHART_POINTS = 800  # most points sent for one line on a chart
 DAY_MS = 86_400_000
@@ -301,7 +302,25 @@ class PointsMixin:
             accounts.add(account)
         new_subs = self.add_subscriptions(subs)
         new_drops = self._add_drop_entries(drops)
-        settings = self._apply_imported_settings(run)
+        # settings only when run.py changed since the last import, so a re-import keeps what you changed here
+        settings = []
+        wanted = {"streamer": run.get("streamer") or {}, "bet": run.get("bet") or {}}
+        fingerprint = json.dumps(wanted, sort_keys=True, default=str)
+        state = _read_json(IMPORT_STATE_FILE)
+        if wanted["streamer"] or wanted["bet"]:
+            if state.get("settings") != fingerprint:
+                settings = self._apply_imported_settings(run)
+                state["settings"] = fingerprint
+        state["last_import"] = datetime.now(timezone.utc).isoformat()
+        _write_json(IMPORT_STATE_FILE, state)
+        if not (points or events or new_subs or new_drops or settings):
+            text = f"Twitch import: nothing new ({channels} channel(s) already up to date)."
+            try:
+                self.emit({"type": "points"})
+            except Exception:
+                pass
+            return {"text": text, "channels": channels, "points": 0, "events": 0, "subscriptions": 0, "drops": 0,
+                    "settings": [], "accounts": sorted(a for a in accounts if a)}
         parts = [f"{channels} channel(s) with {points:,} new point record(s)"]
         if new_subs:
             parts.append(f"{len(new_subs)} gift sub(s)")
@@ -342,3 +361,20 @@ class PointsMixin:
             if changed:
                 self.config.save()
         return changed
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=2)
+    os.replace(tmp, path)

@@ -316,3 +316,4 @@ tr.clickable:hover { background: var(--surface-2); }
   /* eight pages in the bottom bar */
   .nav .nav-item { font-size: 11.5px; padding: 12px 0; }
 }
+.kick-chip { display: inline-block; background: #53fc18; color: #000; font-size: 10px; font-weight: 600; border-radius: 3px; padding: 0 5px; margin-right: 6px; vertical-align: 1px; }

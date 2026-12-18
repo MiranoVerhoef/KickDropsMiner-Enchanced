@@ -82,7 +82,6 @@
         <button role="tab" data-ptab="channels">Channels</button>
         <button role="tab" data-ptab="history">History</button>
         <button role="tab" data-ptab="predictions">Predictions</button>
-        <button role="tab" data-ptab="import">Import</button>
       </div>
       <div data-ppanel="channels">
         <div class="stats">
@@ -140,19 +139,6 @@
         <div class="card table-card">
           <table><tbody id="bet-rows"></tbody></table>
           <p class="empty muted" id="bet-empty">No predictions yet. They show up here once one is made, and from your old miner after an import.</p>
-        </div>
-      </div>
-      <div data-ppanel="import" class="hidden">
-        <div class="card form-card import-card">
-          <h3>Import from Twitch Channel Points Miner</h3>
-          <p class="muted">Brings over your points history per channel, streaks and predictions, the gift subs and drops in its logs, and its settings (predictions, raids, streaks, chat). You can import again later: nothing is added twice.</p>
-          <ol class="muted">
-            <li>Zip the miner's folder: the one with analytics, logs and run.py in it.</li>
-            <li>Choose the zip below (up to 300 MB).</li>
-            <li>When it's done, stop the old miner so both don't watch at the same time.</li>
-          </ol>
-          <label class="button-like primary">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label>
-          <p id="import-status" class="muted"></p>
         </div>
       </div>
     </section>
@@ -325,6 +311,10 @@
             <button id="export-data">Export</button>
             <label class="button-like">Import<input type="file" id="import-file" accept=".json,application/json" hidden></label>
           </div>
+          <h3>Import from Twitch Channel Points Miner</h3>
+          <p class="muted small">Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed.</p>
+          <div class="row-buttons"><label class="button-like">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label></div>
+          <p id="import-status" class="muted small"></p>
         </div>
         <div class="card" data-panel="queue">
           <h3>Queue</h3>

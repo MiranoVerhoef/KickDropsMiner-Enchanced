@@ -8,9 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.Storage.Pickers;
 using Windows.UI;
-using WinRT.Interop;
 
 namespace KickDropsMiner_WinUI.Pages;
 
@@ -84,10 +82,6 @@ public sealed partial class PointsPage : Page
             _ = LoadOverviewAsync();
             _ = LoadPredictionsAsync();
         }
-        else if (type == "twitch_import")
-        {
-            ShowImportResult(data);
-        }
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
@@ -123,7 +117,6 @@ public sealed partial class PointsPage : Page
         ChannelsPanel.Visibility = tab == "channels" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = tab == "history" ? Visibility.Visible : Visibility.Collapsed;
         PredictionsPanel.Visibility = tab == "predictions" ? Visibility.Visible : Visibility.Collapsed;
-        ImportPanel.Visibility = tab == "import" ? Visibility.Visible : Visibility.Collapsed;
         if (tab == "history")
         {
             _ = LoadHistoryAsync();
@@ -232,7 +225,7 @@ public sealed partial class PointsPage : Page
         }
         ChannelsEmpty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ChannelsEmptyText.Text = _channels.Count == 0
-            ? "Import your old Twitch miner on the Import tab, or sign in to Twitch on the Accounts page."
+            ? "Import your old Twitch miner under Settings, or sign in to Twitch on the Accounts page."
             : "No channel matches. Try another account or clear the search.";
     }
 
@@ -406,47 +399,5 @@ public sealed partial class PointsPage : Page
         };
         _ = AppServices.Bridge.SendCommandAsync("update_settings",
             new Dictionary<string, object> { ["twitch_predictions"] = PredictionsSwitch.IsOn, ["twitch_bet"] = bet });
-    }
-
-    // ---- import ---------------------------------------------------------------------------
-
-    private async void Import_Click(object sender, RoutedEventArgs e)
-    {
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads, ViewMode = PickerViewMode.List };
-        picker.FileTypeFilter.Add(".zip");
-        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow));
-        var file = await picker.PickSingleFileAsync();
-        if (file is null)
-        {
-            return;
-        }
-        ImportButton.IsEnabled = false;
-        ImportRing.IsActive = true;
-        ImportResult.IsOpen = false;
-        var result = await AppServices.Bridge.SendCommandAsync("twitch_import", new { path = file.Path });
-        if (result is not { } data || !data.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
-        {
-            ShowImportResult(result ?? default);
-        }
-        // otherwise the backend sends a twitch_import event when it's done
-    }
-
-    private void ShowImportResult(JsonElement data)
-    {
-        ImportButton.IsEnabled = true;
-        ImportRing.IsActive = false;
-        var ok = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("ok", out var flag) && flag.ValueKind == JsonValueKind.True;
-        ImportResult.Severity = ok ? InfoBarSeverity.Success : InfoBarSeverity.Error;
-        ImportResult.Title = ok ? "Imported" : "Import failed";
-        ImportResult.Message = data.ValueKind == JsonValueKind.Object
-            ? (ok ? Str(data, "text") + " You can stop the old miner now." : Str(data, "error"))
-            : "The backend didn't answer.";
-        ImportResult.IsOpen = true;
-        if (ok)
-        {
-            _ = LoadOverviewAsync();
-            _ = LoadPredictionsAsync();
-            _ = AppServices.State.LoadDropHistoryAsync();
-        }
     }
 }

@@ -137,6 +137,7 @@ class PointsBackendTests(unittest.TestCase):
         root = self.folder.name
         for module, name, path in ((points, "POINTS_DIR", os.path.join(root, "points")),
                                    (points, "SUBSCRIPTIONS_FILE", os.path.join(root, "subs.json")),
+                                   (points, "IMPORT_STATE_FILE", os.path.join(root, "import_state.json")),
                                    (drop_history, "DROP_HISTORY_FILE", os.path.join(root, "drops.json"))):
             patcher = patch.object(module, name, path)
             patcher.start()
@@ -154,15 +155,28 @@ class PointsBackendTests(unittest.TestCase):
                                         summary["drops"]))
         self.assertFalse(self.backend.config.twitch_follow_raids)
         self.assertEqual(7, self.backend.config.twitch_bet["percentage"])
+        self.backend.config.twitch_follow_raids = True  # changed here after the first import
         again = self.backend.import_twitch_zip(io.BytesIO(make_zip(SAMPLE)))
         self.assertEqual((0, 0, 0), (again["points"], again["subscriptions"], again["drops"]))
+        self.assertEqual([], again["settings"])
+        self.assertIn("nothing new", again["text"])
+        self.assertTrue(self.backend.config.twitch_follow_raids)
+        # a later zip with more history only adds the delta
+        later = dict(SAMPLE)
+        later["analytics/miranov/shroud.json"] = analytics((NOW_MS - 50 * HOUR, 2_500_000, "Watch"),
+                                                           (NOW_MS - 1000, 2_510_000, "Watch Streak"),
+                                                           (NOW_MS - 500, 2_510_050, "Watch"),
+                                                           notes=[(NOW_MS - 1000, "#45c1ff", "+450 - Watch Streak")])
+        delta = self.backend.import_twitch_zip(io.BytesIO(make_zip(later)))
+        self.assertEqual((1, 0), (delta["points"], delta["events"]))
+        self.assertTrue(self.backend.config.twitch_follow_raids)
 
         overview = self.backend.points_overview({"days": 30})
         self.assertEqual(["shroud", "enardo"], [c["channel"] for c in overview["channels"]])
-        self.assertEqual(2_510_000 + 556_000, overview["total"])
+        self.assertEqual(2_510_050 + 556_000, overview["total"])
         self.assertTrue(overview["chart"])
         channel = self.backend.points_channel({"account": "miranov", "channel": "shroud", "days": 0})
-        self.assertEqual(2, len(channel["series"]))
+        self.assertEqual(3, len(channel["series"]))
         self.assertEqual("streak", channel["events"][0][1])
 
         subs = self.backend.subscriptions()["subscriptions"]

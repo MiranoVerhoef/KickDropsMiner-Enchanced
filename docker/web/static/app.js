@@ -544,7 +544,7 @@ function renderProfiles() {
     a.level_badge ? h("img", { src: a.level_badge, alt: "", referrerpolicy: "no-referrer" }) : null,
     h("div", { class: "profile-main" },
       picker,
-      a.level != null ? h("div", { class: "meta" }, `Level ${a.level}`) : null,
+      a.level != null ? h("div", { class: "meta" }, h("span", { class: "kick-chip" }, "Kick"), `Level ${a.level}`) : null,
       a.level_progress != null ? h("div", { class: "bar", title: `${Math.round(a.level_progress * 100)}% to level ${a.level + 1}` },
         h("span", { style: `width:${Math.round(a.level_progress * 100)}%` })) : null),
     a.streak != null ? h("div", { class: "streak" }, h("b", {}, String(a.streak)), h("span", { class: "muted small" }, "day streak")) : null));
@@ -893,7 +893,7 @@ function renderPointRows() {
   const shown = pointsChannels.filter((c) => (!account || c.account === account) && (!search || c.channel.includes(search)));
   $("points-empty").textContent = pointsChannels.length
     ? "No channel matches. Try another account or clear the search."
-    : "No channel points yet. Import your old Twitch miner on the Import tab.";
+    : "No channel points yet. Import your old Twitch miner under Settings.";
   $("points-empty").classList.toggle("hidden", shown.length > 0);
   $("points-rows").replaceChildren(...shown.map((c) => h("tr", {
     class: "clickable", title: `Last change ${new Date(c.last_seen).toLocaleString()}`,
@@ -1000,7 +1000,7 @@ $("import-zip").addEventListener("change", async (event) => {
 });
 
 function importDone(event) {
-  $("import-status").textContent = event.ok ? `${event.text} You can stop the old miner now.` : `Import failed: ${event.error}`;
+  $("import-status").textContent = event.ok ? `${event.text}` : `Import failed: ${event.error}`;
   if (event.ok) { toast("Twitch import done", event.text); loadPoints(); loadPredictions(); loadDrops(); loadSubs(); }
 }
 
@@ -1040,7 +1040,7 @@ function renderSubRows() {
     && (!account || s.account === account) && (!search || `${s.channel} ${s.gifter}`.toLowerCase().includes(search)));
   shown.sort((a, b) => (active ? 1 : -1) * (new Date(a.ends_at) - new Date(b.ends_at)));
   $("subs-empty").textContent = !subs.length
-    ? "No gift subs yet. Gift subs you get while the miner sits in a channel show up here. Import your old Twitch miner on the Points page to bring in the ones from its logs."
+    ? "No gift subs yet. Gift subs you get while the miner sits in a channel show up here. Import your old Twitch miner under Settings to bring in the ones from its logs."
     : active ? "No active subs. Ended ones are on the History tab." : "Nothing here. Try another platform or account, or clear the search.";
   $("subs-empty").classList.toggle("hidden", shown.length > 0);
   $("subs-rows").replaceChildren(...shown.map((s) => {

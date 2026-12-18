@@ -20,6 +20,56 @@ public sealed partial class SettingsPage : Page
         InitializeComponent();
         ShowTab(_lastTab);
         _ = LoadAsync();
+        AppServices.State.PageEvent += State_PageEvent;
+        Unloaded += (_, _) => AppServices.State.PageEvent -= State_PageEvent;
+    }
+
+    private void State_PageEvent(string type, System.Text.Json.JsonElement data)
+    {
+        if (type == "twitch_import")
+        {
+            ShowTwitchImportResult(data);
+        }
+    }
+
+    // ---- import from the old Twitch miner ------------------------------------------------
+
+    private async void TwitchImport_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.Downloads, ViewMode = PickerViewMode.List };
+        picker.FileTypeFilter.Add(".zip");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindow));
+        var file = await picker.PickSingleFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+        TwitchImportButton.IsEnabled = false;
+        TwitchImportRing.IsActive = true;
+        TwitchImportResult.IsOpen = false;
+        var result = await AppServices.Bridge.SendCommandAsync("twitch_import", new { path = file.Path });
+        if (result is not { } data || !data.TryGetProperty("ok", out var ok) || ok.ValueKind != System.Text.Json.JsonValueKind.True)
+        {
+            ShowTwitchImportResult(result ?? default);
+        }
+        // otherwise the backend sends a twitch_import event when it's done
+    }
+
+    private void ShowTwitchImportResult(System.Text.Json.JsonElement data)
+    {
+        TwitchImportButton.IsEnabled = true;
+        TwitchImportRing.IsActive = false;
+        var isObject = data.ValueKind == System.Text.Json.JsonValueKind.Object;
+        var ok = isObject && data.TryGetProperty("ok", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True;
+        string Text(string name) => isObject && data.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+        TwitchImportResult.Severity = ok ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        TwitchImportResult.Title = ok ? "Imported" : "Import failed";
+        TwitchImportResult.Message = !isObject ? "The backend didn't answer." : ok ? Text("text") : Text("error");
+        TwitchImportResult.IsOpen = true;
+        if (ok)
+        {
+            _ = AppServices.State.LoadDropHistoryAsync();
+        }
     }
 
     // ---- tabs ---------------------------------------------------------------------------
