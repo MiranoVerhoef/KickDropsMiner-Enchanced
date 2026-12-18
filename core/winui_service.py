@@ -20,7 +20,7 @@ from core.service.points import PointsMixin
 from core.service.twitch import TwitchMixin
 
 TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
-                   "twitch_chat", "twitch_predictions")
+                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all")
 
 
 class WinUIBackend(
@@ -125,6 +125,7 @@ class WinUIBackend(
             "subscriptions": self.subscriptions,
             "twitch_import": self.twitch_import,
             "twitch_login_start": self.twitch_login_start,
+            "twitch_drops": self.twitch_drops,
             "twitch_login_cancel": self.twitch_login_cancel,
             "twitch_remove_account": self.twitch_remove_account,
             "shutdown": self.shutdown,
@@ -258,8 +259,11 @@ class WinUIBackend(
                 # A game just chosen: add its drops now instead of at the next 15-minute round.
                 threading.Thread(target=self._auto_add_drops, daemon=True).start()
             self.config.save()
-            if "twitch_points" in payload:
+            if "twitch_points" in payload or "twitch_drops" in payload:
                 threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
+            if {"twitch_drops", "twitch_drops_all", "auto_add_games"} & set(payload):
+                for miner in list(getattr(self, "_twitch_miners", {}).values()):
+                    miner.drops_changed()
             if "show_in_viewer" in payload:
                 self._place_in_viewer(reposition=True)
             for worker in list(self.workers.values()):

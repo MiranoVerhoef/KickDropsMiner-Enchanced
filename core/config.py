@@ -96,6 +96,8 @@ SETTINGS = {
     "twitch_watch_streaks": (True, _flag),
     "twitch_chat": (True, _flag),  # sit in chat without typing
     "twitch_predictions": (True, _flag),
+    "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
+    "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()

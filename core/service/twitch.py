@@ -172,7 +172,9 @@ class TwitchMixin:
     def _twitch_settings(self):
         settings = {key: bool(getattr(self.config, key, True)) for key in (
             "twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks", "twitch_chat",
-            "twitch_predictions")}
+            "twitch_predictions", "twitch_drops")}
+        settings["twitch_drops_all"] = bool(getattr(self.config, "twitch_drops_all", False))
+        settings["auto_add_games"] = list(getattr(self.config, "auto_add_games", []) or [])
         settings["twitch_bet"] = dict(getattr(self.config, "twitch_bet", {}) or {})
         return settings
 
@@ -181,7 +183,7 @@ class TwitchMixin:
         if getattr(self, "_shutting_down", False):
             return
         wanted = {a.get("login") for a in self._twitch_accounts() if a.get("login")}
-        if not getattr(self.config, "twitch_points", True):
+        if not getattr(self.config, "twitch_points", True) and not getattr(self.config, "twitch_drops", True):
             wanted = set()
         for login in list(self._twitch_miners):
             miner = self._twitch_miners[login]
@@ -198,9 +200,38 @@ class TwitchMixin:
                 on_points=self._twitch_points,
                 on_subs=lambda subs, first: self.add_subscriptions(subs, notify_new=not first),
                 on_status=self._emit_state,
+                on_drops=self._twitch_drops_changed,
+                on_claimed=self._twitch_drops_claimed,
             )
             self._twitch_miners[login] = miner
             miner.start()
+
+    # ---- drops -----------------------------------------------------------------------------
+
+    def _twitch_drops_changed(self, snapshot):
+        self.__dict__.setdefault("_twitch_drop_snapshots", {})[snapshot["login"]] = snapshot
+        now = time.monotonic()
+        if now - self.__dict__.get("_twitch_drops_emitted", 0.0) >= 5:
+            self._twitch_drops_emitted = now
+            try:
+                self.emit({"type": "twitch_drops"})
+            except Exception:
+                pass
+
+    def _twitch_drops_claimed(self, entries, quiet):
+        added = self._add_drop_entries(entries)
+        if added and not quiet:
+            for entry in entries:
+                try:
+                    self._notify("Drop claimed", f"{entry['reward']} ({entry.get('game') or 'Twitch'})", "drop_claimed")
+                except Exception:
+                    pass
+
+    def twitch_drops(self, _payload=None):
+        """Every signed-in account's Twitch campaigns with progress, for Browse drops and the Main menu."""
+        snapshots = dict(self.__dict__.get("_twitch_drop_snapshots") or {})
+        live = {login for login in getattr(self, "_twitch_miners", {})}
+        return {"ok": True, "accounts": [snapshots[l] for l in sorted(snapshots) if l in live]}
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)

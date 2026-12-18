@@ -180,6 +180,162 @@ class PredictionTests(unittest.TestCase):
         self.assertEqual(("win", "WIN: +70000"), out["points"][-1][4])
 
 
+def campaign(cid, game, game_id, ends, drops, allowed=None, connected=True):
+    return {"id": cid, "name": f"{game} drops", "status": "ACTIVE", "game": game, "game_id": game_id, "game_slug": "",
+            "game_image": "", "image": "", "starts_at": "2026-12-01T00:00:00Z", "ends_at": ends, "connected": connected,
+            "link_url": "https://example.test/link", "allowed": allowed,
+            "drops": [{"id": did, "name": name, "required": req, "subs": 0, "starts_at": "2026-12-01T00:00:00Z",
+                       "ends_at": ends, "benefits": [{"id": "b-" + did, "name": name, "image": ""}],
+                       "current": 0, "claimed": False, "instance_id": ""} for did, name, req in drops]}
+
+
+class DropClient:
+    def __init__(self, campaigns, progress=None, games=None, streams=None):
+        self.campaigns, self.progress = campaigns, progress or {}
+        self.games, self.streams = games or {}, streams or []
+        self.claimed = []
+
+    def drop_campaigns(self):
+        import copy
+        return copy.deepcopy(self.campaigns)
+
+    def drop_inventory(self):
+        return self.progress, [{"id": "old1", "name": "Old skin", "image": "", "game": "Rust", "at": "2026-11-01"}]
+
+    def claim_drop(self, instance_id):
+        self.claimed.append(instance_id)
+        return True
+
+    def stream_games(self, ids):
+        return {i: g for i, g in self.games.items() if i in ids}
+
+    def drop_streams(self, game):
+        return [s for s in self.streams if s.get("game") == game]
+
+
+class DropTests(unittest.TestCase):
+    def miner(self, client, settings=None):
+        out = {"logs": [], "claimed": [], "snap": []}
+        miner, _ = make_miner(settings or {})
+        miner.on_log = lambda message, channel: out["logs"].append(message)
+        miner.on_claimed = lambda entries, quiet: out["claimed"].append((entries, quiet))
+        miner.on_drops = lambda snap: out["snap"].append(snap)
+        miner.client = client
+        for c in miner.channels.values():
+            c.went_live("b" + c.id)
+        return miner, out
+
+    def test_followed_channel_streaming_the_game_is_watched_first(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            games={"11": ("263490", "Rust"), "10": ("1", "Just Chatting")})
+        miner, out = self.miner(client)
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("b0aty", miner.drop_target[0].login)
+        self.assertEqual(["b0aty", "shroud"], [c.login for c in miner._pick()])
+        self.assertTrue(any("Watching b0aty for Rust: Hoodie" in line for line in out["logs"]))
+        self.assertEqual([([miner._history_entry({"id": "old1", "name": "Old skin", "image": "", "game": "Rust",
+                                                   "at": "2026-11-01"})], True)], out["claimed"])
+
+    def test_other_games_need_the_auto_list_or_the_all_switch(self):
+        rust = campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        client = DropClient([rust], streams=[{"id": "99", "login": "oilrats", "name": "Oilrats", "viewers": 8000,
+                                              "game": "Rust"}])
+        miner, _ = self.miner(client)
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)
+        miner, _ = self.miner(client, {"auto_add_games": ["Rust"]})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual("oilrats", miner.drop_target[0].login)
+        self.assertEqual("oilrats", miner._pick()[0].login)
+
+    def test_allow_list_and_order(self):
+        soon = campaign("c2", "Marvel Rivals", "5", "2099-01-01T00:00:00Z", [("d2", "Skin", 30)],
+                        allowed=[{"id": "12", "login": "enardo", "name": "enardo"}])
+        late = campaign("c1", "Rust", "263490", "2099-06-01T00:00:00Z", [("d1", "Hoodie", 60)])
+        client = DropClient([late, soon], games={"10": ("5", "Marvel Rivals"), "12": ("5", "Marvel Rivals"),
+                                                 "11": ("263490", "Rust")})
+        miner, _ = self.miner(client)
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertEqual(("enardo", "c2"), (miner.drop_target[0].login, miner.drop_target[1]))  # ends first, allowed
+
+    def test_unlinked_campaign_is_skipped_and_told_once(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)],
+                                      connected=False)], games={"11": ("263490", "Rust")})
+        miner, out = self.miner(client, {"auto_add_games": ["rust"]})
+        miner._sync_drops()
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)
+        self.assertEqual(1, sum("link your account" in line for line in out["logs"]))
+
+    def test_progress_then_claim(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            progress={"d1": {"current": 59, "claimed": False, "instance_id": "", "campaign_id": "c1"}},
+                            games={"11": ("263490", "Rust")})
+        miner, out = self.miner(client)
+        miner._sync_drops()
+        self.assertEqual(59, miner.campaigns["c1"]["drops"][0]["current"])
+        miner._handle("user-drop-events.1", {"type": "drop-progress", "data": {
+            "drop_id": "d1", "channel_id": "11", "current_progress_min": 60, "required_progress_min": 60}})
+        self.assertIn("b0aty: Rust: Hoodie: 60/60 min", out["logs"][-1])
+        miner._handle("user-drop-events.1", {"type": "drop-claim", "data": {"drop_id": "d1", "drop_instance_id": "i1"}})
+        self.assertEqual(["i1"], client.claimed)
+        entries, quiet = out["claimed"][-1]
+        self.assertFalse(quiet)
+        self.assertEqual(("twitch|miranov|b-d1", "Hoodie", "Rust"), (entries[0]["key"], entries[0]["reward"],
+                                                                      entries[0]["game"]))
+        self.assertIn("Claimed Hoodie - Rust", out["logs"][-1])
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)  # nothing left to earn
+
+    def test_no_progress_moves_to_another_channel(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            games={"11": ("263490", "Rust"), "12": ("263490", "Rust")})
+        miner, _ = self.miner(client)
+        miner._sync_drops()
+        miner._choose_drop_target()
+        first = miner.drop_target[0].login
+        miner._drop_watch["since"] = miner._drop_watch["progress_at"] = 0
+        miner._check_drop_stuck()
+        miner._choose_drop_target()
+        self.assertNotEqual(first, miner.drop_target[0].login)
+
+    def test_drops_off(self):
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            games={"11": ("263490", "Rust")})
+        miner, _ = self.miner(client, {"twitch_drops": False})
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)
+
+
+class ParseCampaignTests(unittest.TestCase):
+    def test_twitch_shape(self):
+        from core.twitch import client as tw
+        raw = {"id": "c1", "name": "Rust drops", "status": "ACTIVE", "startAt": "2026-12-01T00:00:00Z",
+               "endAt": "2026-12-31T00:00:00Z", "accountLinkURL": "https://rust.example/link", "imageURL": "img",
+               "self": {"isAccountConnected": True},
+               "game": {"id": "263490", "displayName": "Rust", "slug": "rust", "boxArtURL": "box"},
+               "allow": {"isEnabled": True, "channels": [{"id": "5", "name": "hjune", "displayName": "hJune"}]},
+               "timeBasedDrops": [
+                   {"id": "d2", "name": "Jacket", "requiredMinutesWatched": 120, "requiredSubs": 0,
+                    "startAt": "2026-12-01T00:00:00Z", "endAt": "2026-12-31T00:00:00Z",
+                    "benefitEdges": [{"benefit": {"id": "b2", "name": "Jacket", "imageAssetURL": "j.png"}}]},
+                   {"id": "d1", "name": "Hoodie", "requiredMinutesWatched": 60, "requiredSubs": 0,
+                    "startAt": "2026-12-01T00:00:00Z", "endAt": "2026-12-31T00:00:00Z", "benefitEdges": []}]}
+        c = tw.parse_campaign(raw)
+        self.assertEqual(("Rust", "263490", True, "box"), (c["game"], c["game_id"], c["connected"], c["game_image"]))
+        self.assertEqual([{"id": "5", "login": "hjune", "name": "hJune"}], c["allowed"])
+        self.assertEqual(["d1", "d2"], [d["id"] for d in c["drops"]])
+        self.assertEqual([{"id": "b2", "name": "Jacket", "image": "j.png"}], c["drops"][1]["benefits"])
+        raw["allow"] = {"isEnabled": False, "channels": None}
+        self.assertIsNone(tw.parse_campaign(raw)["allowed"])
+
+
 class WebSocketTests(unittest.TestCase):
     def test_handshake_text_ping_and_close(self):
         server = socket.socket()

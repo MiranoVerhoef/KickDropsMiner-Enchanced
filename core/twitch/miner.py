@@ -27,6 +27,36 @@ STREAK_SECONDS = 7 * 60  # a watch streak is in after a few minutes of a stream
 TOPICS_PER_SOCKET = 50
 HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
+DROPS_SYNC_SECONDS = 15 * 60
+DROP_TARGET_SECONDS = 5 * 60
+DROP_STUCK_SECONDS = 20 * 60  # watching for a drop this long without progress: try another channel
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def open_drops(campaign, now=None):
+    """Drops of a campaign that can still be earned by watching."""
+    now = now or _now_iso()
+    return [d for d in campaign.get("drops") or [] if not d["claimed"] and not d["subs"] and d["required"] > 0
+            and (d["starts_at"] or "")[:19] <= now and (not d["ends_at"] or d["ends_at"][:19] > now)]
+
+
+def wanted_campaigns(campaigns, settings, now=None):
+    """Campaigns to farm, most wanted first: games on the auto-add list in that order, then ending soonest.
+    Each comes with whether it may be watched on channels you don't follow."""
+    games = [str(g).lower() for g in settings.get("auto_add_games") or []]
+    everything = bool(settings.get("twitch_drops_all", False))
+    out = []
+    for c in campaigns.values():
+        if not c.get("connected") or not open_drops(c, now):
+            continue
+        game = (c.get("game") or "").lower()
+        rank = games.index(game) if game in games else len(games)
+        out.append((rank, c.get("ends_at") or "9999", c["id"], c, rank < len(games) or everything))
+    out.sort(key=lambda item: item[:3])
+    return [(c, anywhere) for *_, c, anywhere in out]
 
 
 def choose_bet(event, balance, bet):
@@ -134,13 +164,23 @@ class Channel:
 class TwitchMiner:
     """Runs in its own threads until stop(). Everything it finds goes out through the callbacks."""
 
-    def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None):
+    def __init__(self, store, settings, on_log, on_points, on_subs, on_status=None, on_drops=None, on_claimed=None):
         """store: load() -> {access_token, refresh_token, device_id, user_id, login}, save(dict).
         settings: () -> dict of the twitch_* switches. on_log(message, channel). on_points(login, channel,
         balance, reason, event). on_subs(subs, first_sync). on_status()."""
         self.store, self.settings = store, settings
         self.on_log, self.on_points, self.on_subs = on_log, on_points, on_subs
         self.on_status = on_status or (lambda: None)
+        self.on_drops = on_drops or (lambda snapshot: None)  # campaigns and progress, for the pages
+        self.on_claimed = on_claimed or (lambda entries, quiet: None)  # drop history entries
+        self.campaigns = {}  # id -> parse_campaign dict with progress
+        self.drop_target = None  # (Channel, campaign id) being watched for a drop
+        self._extra = {}  # channel id -> Channel watched for drops but not followed
+        self._skip_until = {}  # channel id -> monotonic time: no drop progress there, leave it alone
+        self._drop_watch = {"channel": "", "since": 0.0, "progress_at": 0.0}
+        self._drops_at = self._target_at = 0.0
+        self._said = set()
+        self._history_synced = False
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self.channels = {}  # id -> Channel
@@ -306,8 +346,15 @@ class TwitchMiner:
         next_follows = time.monotonic() + 60 * 60
         next_live = time.monotonic() + 10 * 60
         self._gift_sync_at = time.monotonic() + 5
+        self._drops_at = time.monotonic() + 20
         while not self._stop.is_set():
             now = time.monotonic()
+            if now >= self._drops_at:
+                self._drops_at = now + DROPS_SYNC_SECONDS
+                self._sync_drops()
+            if now >= self._target_at:
+                self._target_at = now + DROP_TARGET_SECONDS
+                self._choose_drop_target()
             if now >= self._gift_sync_at:
                 self._gift_sync_at = now + 30 * 60
                 self._sync_gift_subs()
@@ -366,7 +413,7 @@ class TwitchMiner:
     def _topics(self):
         uid = self.client.user_id
         topics = [f"community-points-user-v1.{uid}", f"user-subscribe-events-v1.{uid}", f"onsite-notifications.{uid}",
-                  f"predictions-user-v1.{uid}"]
+                  f"predictions-user-v1.{uid}", f"user-drop-events.{uid}"]
         with self._lock:
             for cid in self.channels:
                 topics += [f"video-playback-by-id.{cid}", f"raid.{cid}", f"community-moments-channel-v1.{cid}",
@@ -457,6 +504,8 @@ class TwitchMiner:
                 self._prediction_event(ids, kind, data.get("event") or {})
             elif name == "predictions-user-v1":
                 self._prediction_result(kind, data.get("prediction") or {})
+            elif name == "user-drop-events":
+                self._drop_message(kind, data)
             elif name == "community-moments-channel-v1" and kind == "active":
                 self._moment(ids, data.get("moment_id"))
             elif name in ("user-subscribe-events-v1", "onsite-notifications"):
@@ -616,19 +665,245 @@ class TwitchMiner:
             c.balance = balance
             self.on_points(self.login, c.login, balance, "Prediction", (marker, text))
 
+    # ---- drops ---------------------------------------------------------------------------
+
+    def _sync_drops(self):
+        settings = self.settings()
+        if not settings.get("twitch_drops", True):
+            with self._lock:
+                self.campaigns, self.drop_target = {}, None
+            self._report_drops()
+            return
+        try:
+            campaigns = self._call(self.client.drop_campaigns)
+            progress, claimed = self._call(self.client.drop_inventory)
+        except tw.SignInNeeded:
+            raise
+        except Exception as exc:
+            self._log(f"[{self.login}] Couldn't check Twitch drops: {exc}")
+            return
+        now = _now_iso()
+        fresh = {}
+        for c in campaigns:
+            if c["ends_at"] and c["ends_at"][:19] <= now:
+                continue
+            for d in c["drops"]:
+                got = progress.get(d["id"])
+                if got:
+                    d.update(current=got["current"], claimed=got["claimed"], instance_id=got["instance_id"])
+            fresh[c["id"]] = c
+        with self._lock:
+            self.campaigns = fresh
+        if claimed and not self._history_synced:
+            self._history_synced = True
+            self.on_claimed([self._history_entry(e) for e in claimed], True)
+        for c in fresh.values():
+            if not c["connected"] and open_drops(c) and c["id"] not in self._said and self._wants_game(c, settings):
+                self._said.add(c["id"])
+                self._log(f"🔗 [{self.login}] {c['game']}: link your account for \"{c['name']}\" first"
+                          + (f" ({c['link_url']})." if c["link_url"] else "."))
+        self._claim_ready()
+        self._report_drops()
+
+    def _wants_game(self, campaign, settings):
+        games = [str(g).lower() for g in settings.get("auto_add_games") or []]
+        return settings.get("twitch_drops_all", False) or (campaign.get("game") or "").lower() in games
+
+    def _history_entry(self, event):
+        return {"key": f"twitch|{self.login}|{event['id']}", "platform": "twitch", "account_id": f"twitch:{self.login}",
+                "account": self.login, "reward": event["name"], "image": event["image"], "campaign_id": "",
+                "campaign": event["name"], "game": event["game"], "game_image": "", "claimed_at": event["at"],
+                "campaign_starts_at": "", "campaign_ends_at": "", "by_miner": False}
+
+    def _claim_ready(self):
+        with self._lock:
+            ready = [(c, d) for c in self.campaigns.values() if c["connected"]
+                     for d in c["drops"] if d["instance_id"] and not d["claimed"]]
+        for c, d in ready:
+            try:
+                ok = self._call(self.client.claim_drop, d["instance_id"])
+            except tw.SignInNeeded:
+                raise
+            except Exception as exc:
+                self._log(f"[{self.login}] Couldn't claim {d['name']}: {exc}")
+                continue
+            if not ok:
+                continue
+            d["claimed"] = True
+            reward = ", ".join(b["name"] for b in d["benefits"]) or d["name"]
+            self._log(f"🎁 [{self.login}] Claimed {reward} - {c['game']} ({c['name']}).")
+            now = datetime.now(timezone.utc).isoformat()
+            image = d["benefits"][0]["image"] if d["benefits"] else ""
+            entries = [{"key": f"twitch|{self.login}|{b['id'] or d['id']}", "platform": "twitch",
+                        "account_id": f"twitch:{self.login}", "account": self.login, "reward": b["name"],
+                        "image": b["image"] or image, "campaign_id": c["id"], "campaign": c["name"], "game": c["game"],
+                        "game_image": c["game_image"], "claimed_at": now, "campaign_starts_at": c["starts_at"],
+                        "campaign_ends_at": c["ends_at"], "by_miner": True}
+                       for b in (d["benefits"] or [{"id": d["id"], "name": d["name"], "image": ""}])]
+            self.on_claimed(entries, False)
+        if ready:
+            self._report_drops()
+
+    def _drop_message(self, kind, data):
+        drop_id = str(data.get("drop_id") or "")
+        with self._lock:
+            found = [(c, d) for c in self.campaigns.values() for d in c["drops"] if d["id"] == drop_id]
+        if kind == "drop-progress" and found:
+            c, d = found[0]
+            current = int(data.get("current_progress_min") or 0)
+            required = int(data.get("required_progress_min") or d["required"])
+            before, d["current"], d["required"] = d["current"], current, required or d["required"]
+            self._drop_watch["progress_at"] = time.monotonic()
+            target = self._channel(data.get("channel_id")) or self._extra.get(str(data.get("channel_id")))
+            if current != before and (current % 10 == 0 or current >= d["required"] or before == 0):
+                done = sum(1 for x in c["drops"] if x["claimed"] or x["current"] >= x["required"])
+                self._log(f"📦 {target.name if target else c['game']}: {c['game']}: {d['name']}: "
+                          f"{current}/{d['required']} min ({done}/{len(c['drops'])} drops)", target)
+            if current >= d["required"]:
+                self._drops_at = min(self._drops_at, time.monotonic() + 30)  # its claim id comes with the inventory
+            self._report_drops()
+        elif kind == "drop-claim":
+            instance = data.get("drop_instance_id")
+            if found and instance:
+                found[0][1]["instance_id"] = instance
+                self._claim_ready()
+            else:
+                self._drops_at = min(self._drops_at, time.monotonic() + 10)
+
+    def _choose_drop_target(self):
+        settings = self.settings()
+        if not settings.get("twitch_drops", True):
+            self.drop_target = None
+            return
+        with self._lock:
+            campaigns = dict(self.campaigns)
+            followed_live = [c for c in self.channels.values() if c.online]
+        wanted = wanted_campaigns(campaigns, settings)
+        if not wanted:
+            self._set_drop_target(None)
+            return
+        now = time.monotonic()
+        try:
+            games = self._call(self.client.stream_games, [c.id for c in followed_live]) if followed_live else {}
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            games = {}
+        for c in followed_live:
+            if c.id in games:
+                c.game_id, c.game = games[c.id]
+        current = self.drop_target[0].id if self.drop_target else ""
+        for campaign, anywhere in wanted:
+            allowed = {a["id"] for a in campaign["allowed"]} if campaign["allowed"] is not None else None
+            fits = [c for c in followed_live if c.game_id == campaign["game_id"] and (allowed is None or c.id in allowed)
+                    and self._skip_until.get(c.id, 0) <= now]
+            if fits:
+                fits.sort(key=lambda c: (c.id != current, -(c.balance or 0)))
+                self._set_drop_target(fits[0], campaign)
+                return
+            if not anywhere:
+                continue
+            found = self._find_drop_channel(campaign, allowed, current, now)
+            if found:
+                self._set_drop_target(found, campaign)
+                return
+        self._set_drop_target(None)
+
+    def _find_drop_channel(self, campaign, allowed, current, now):
+        try:
+            if allowed is not None:
+                ids = [a["id"] for a in campaign["allowed"]][:100]
+                games = self._call(self.client.stream_games, ids)
+                names = {a["id"]: a for a in campaign["allowed"]}
+                options = [{"id": i, "login": names[i]["login"], "name": names[i]["name"], "viewers": 0}
+                           for i, (game_id, _g) in games.items() if game_id == campaign["game_id"]]
+            else:
+                options = self._call(self.client.drop_streams, campaign["game"])
+        except tw.SignInNeeded:
+            raise
+        except Exception:
+            return None
+        options = [o for o in options if self._skip_until.get(o["id"], 0) <= now]
+        if not options:
+            return None
+        options.sort(key=lambda o: (o["id"] != current, -o["viewers"]))
+        pick = options[0]
+        c = self._channel(pick["id"]) or self._extra.get(pick["id"]) or Channel(pick["id"], pick["login"], pick["name"])
+        c.went_live()
+        c.game_id, c.game = campaign["game_id"], campaign["game"]
+        if pick["id"] not in self.channels:
+            self._extra = {pick["id"]: c}
+        return c
+
+    def _set_drop_target(self, channel, campaign=None):
+        old = self.drop_target
+        if channel is None:
+            if old:
+                self._log(f"📦 [{self.login}] No Twitch drops to watch right now.")
+            self.drop_target = None
+        else:
+            self.drop_target = (channel, campaign["id"])
+            if not old or old[0].id != channel.id or old[1] != campaign["id"]:
+                drop = open_drops(campaign)
+                self._log(f"📦 [{self.login}] Watching {channel.name} for {campaign['game']}: "
+                          f"{drop[0]['name'] if drop else campaign['name']}.", channel)
+                self._drop_watch = {"channel": channel.id, "since": time.monotonic(), "progress_at": time.monotonic()}
+        self._report_drops()
+
+    def _check_drop_stuck(self):
+        """Twitch sends progress every minute; none for a long while means this channel doesn't count."""
+        target = self.drop_target
+        if not target:
+            return
+        now = time.monotonic()
+        if now - max(self._drop_watch["since"], self._drop_watch["progress_at"]) > DROP_STUCK_SECONDS:
+            channel = target[0]
+            self._skip_until[channel.id] = now + 60 * 60
+            self._log(f"📦 [{self.login}] No drop progress on {channel.name}, trying another channel.", channel)
+            self.drop_target = None
+            self._target_at = 0  # choose again now
+
+    def drops_changed(self):
+        """Settings changed: check campaigns and the drop channel again soon."""
+        self._drops_at = min(self._drops_at, time.monotonic() + 2)
+        self._target_at = 0
+
+    def drops_snapshot(self):
+        with self._lock:
+            target = self.drop_target
+            out = []
+            for c in self.campaigns.values():
+                out.append({**c, "drops": [dict(d) for d in c["drops"]],
+                            "watching": target[0].name if target and target[1] == c["id"] else ""})
+        out.sort(key=lambda c: c["ends_at"] or "9999")
+        return {"login": self.login, "campaigns": out, "target": target[0].name if target else ""}
+
+    def _report_drops(self):
+        try:
+            self.on_drops(self.drops_snapshot())
+        except Exception:
+            pass
+
     # ---- watching ------------------------------------------------------------------------
 
     def _pick(self):
-        """The two channels to watch: an open watch streak first, then the most points."""
+        """What to watch: the drop channel first, then an open watch streak, then the most points."""
         streaks = self.settings().get("twitch_watch_streaks", True)
+        target = self.drop_target[0] if self.drop_target else None
         with self._lock:
-            live = [c for c in self.channels.values() if c.online and c.points_enabled]
+            live = [c for c in self.channels.values() if c.online and c.points_enabled
+                    and not (target and c.id == target.id)]
 
         def key(c):
             open_streak = streaks and not c.streak_done and c.watched < STREAK_SECONDS
             return (0 if open_streak else 1, -(c.balance or 0), c.login)
 
-        return sorted(live, key=key)[:SLOTS]
+        picked = sorted(live, key=key)
+        if target and target.online:
+            picked.insert(0, target)
+        if not self.settings().get("twitch_points", True):
+            picked = picked[:1] if target and target.online else []
+        return picked[:SLOTS]
 
     def _watch_loop(self, gen):
         while self._alive(gen):
@@ -655,6 +930,7 @@ class TwitchMiner:
                         return
                 except Exception:
                     c.playlist = ""  # a new token and playlist next round
+            self._check_drop_stuck()
             self._sleep(WATCH_SECONDS - (time.monotonic() - started))
 
     def _watch_once(self, c):
@@ -671,7 +947,8 @@ class TwitchMiner:
             value, signature = self.client.playback_token(c.login)
             c.playlist = self.client.lowest_quality_playlist(c.login, value, signature)
             c.playlist_at = now
-        self.client.watch_segments(c.playlist, c.seen)
+        for_drops = bool(self.drop_target and self.drop_target[0].id == c.id)
+        self.client.watch_segments(c.playlist, c.seen, every_segment=for_drops)
         return self.client.minute_watched(c.id, c.login, c.broadcast_id, c.game, c.game_id)
 
     # ---- chat ----------------------------------------------------------------------------

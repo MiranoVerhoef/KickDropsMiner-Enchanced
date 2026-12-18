@@ -38,7 +38,49 @@ OPS = {
     "WithIsStreamLiveQuery": "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea",
     "SubscriptionsManagement_SubscriptionBenefits": "dfac9fc0965996a636f07fd98ae5f9878a628134b330b47a0d26c02a0c225854",
     "MakePrediction": "b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8",
+    "ViewerDropsDashboard": "d9cae7761dafab85908c85e6683cb4201b449e66ac3bb5e894f15ff12aeafaa7",
+    "DropCampaignDetails": "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1",
+    "Inventory": "3ab317a5753b25125f47d4ce962ebe928ff4e85047b77508340c94ebc20b6230",
+    "DropsPage_ClaimDropRewards": "3b8a08f5a35dc95d7de229dea731a106a9aa9fa2e84c8f693fd159943f273e4f",
 }
+
+
+def _iso(value):
+    return str(value or "")
+
+
+def _benefits(drop):
+    out = []
+    for edge in drop.get("benefitEdges") or []:
+        benefit = edge.get("benefit") or {}
+        if benefit.get("name"):
+            out.append({"id": str(benefit.get("id") or ""), "name": benefit["name"], "image": benefit.get("imageAssetURL") or ""})
+    return out
+
+
+def parse_campaign(raw):
+    """Twitch's DropCampaignDetails campaign as a plain dict."""
+    game = raw.get("game") or {}
+    allow = raw.get("allow") or {}
+    channels = allow.get("channels")
+    allowed = None
+    if allow.get("isEnabled", True) and channels:
+        allowed = [{"id": str(c.get("id") or ""), "login": str(c.get("name") or "").lower(),
+                    "name": c.get("displayName") or c.get("name") or ""} for c in channels if c.get("id")]
+    drops = []
+    for d in raw.get("timeBasedDrops") or []:
+        benefits = _benefits(d)
+        drops.append({"id": str(d.get("id") or ""), "name": d.get("name") or (benefits[0]["name"] if benefits else ""),
+                      "required": int(d.get("requiredMinutesWatched") or 0), "subs": int(d.get("requiredSubs") or 0),
+                      "starts_at": _iso(d.get("startAt")), "ends_at": _iso(d.get("endAt")), "benefits": benefits,
+                      "current": 0, "claimed": False, "instance_id": ""})
+    drops.sort(key=lambda d: d["required"])
+    return {"id": str(raw.get("id") or ""), "name": raw.get("name") or "", "status": raw.get("status") or "",
+            "game": game.get("displayName") or game.get("name") or "", "game_id": str(game.get("id") or ""),
+            "game_slug": game.get("slug") or "", "game_image": game.get("boxArtURL") or "",
+            "image": raw.get("imageURL") or "", "starts_at": _iso(raw.get("startAt")), "ends_at": _iso(raw.get("endAt")),
+            "connected": bool(dig(raw, "self", "isAccountConnected")), "link_url": raw.get("accountLinkURL") or "",
+            "allowed": allowed, "drops": drops}
 
 
 class TwitchError(Exception):
@@ -172,6 +214,13 @@ class TwitchClient:
         answer = self._post_gql(self._gql_body(name, variables))
         return self._data(name, answer)
 
+    def query(self, text, variables=None):
+        """A plain GraphQL query (for public data that has no saved operation)."""
+        body = {"query": text}
+        if variables:
+            body["variables"] = variables
+        return self._data("query", self._post_gql(body))
+
     def gql_many(self, calls):
         """Several operations in one request: a list of their "data" (None where one failed)."""
         if not calls:
@@ -280,6 +329,72 @@ class TwitchClient:
         error = (data.get("makePrediction") or {}).get("error")
         if error:
             raise TwitchError(error.get("code") or "Twitch refused the prediction")
+
+    # ---- drops -------------------------------------------------------------------------------
+
+    def drop_campaigns(self):
+        """Active campaigns with their drops: [parse_campaign dicts]."""
+        data = self.gql("ViewerDropsDashboard", {"fetchRewardCampaigns": False})
+        ids = [str(c["id"]) for c in dig(data, "currentUser", "dropCampaigns") or []
+               if c.get("id") and str(c.get("status") or "").upper() == "ACTIVE"]
+        campaigns = []
+        for start in range(0, len(ids), 20):
+            chunk = ids[start:start + 20]
+            calls = [("DropCampaignDetails", {"dropID": cid, "channelLogin": str(self.user_id)}) for cid in chunk]
+            for data in self.gql_many(calls):
+                raw = dig(data, "user", "dropCampaign") or dig(data, "user", "campaign")
+                if raw and raw.get("id"):
+                    campaigns.append(parse_campaign(raw))
+        return campaigns
+
+    def drop_inventory(self):
+        """({drop id: {current, claimed, instance_id}}, [claimed drop {id, name, image, game, at}])."""
+        data = self.gql("Inventory", {"fetchRewardCampaigns": False})
+        inventory = dig(data, "currentUser", "inventory") or {}
+        progress = {}
+        for campaign in inventory.get("dropCampaignsInProgress") or []:
+            for d in campaign.get("timeBasedDrops") or []:
+                me = d.get("self") or {}
+                progress[str(d.get("id"))] = {"current": int(me.get("currentMinutesWatched") or 0),
+                                             "claimed": bool(me.get("isClaimed")),
+                                             "instance_id": me.get("dropInstanceID") or "",
+                                             "campaign_id": str(campaign.get("id") or "")}
+        claimed = [{"id": str(e.get("id") or ""), "name": e.get("name") or "", "image": e.get("imageURL") or "",
+                    "game": dig(e, "game", "name") or "", "at": _iso(e.get("lastAwardedAt"))}
+                   for e in inventory.get("gameEventDrops") or [] if e.get("id")]
+        return progress, claimed
+
+    def claim_drop(self, instance_id):
+        """True when the reward is (or already was) claimed."""
+        data = self.gql("DropsPage_ClaimDropRewards", {"input": {"dropInstanceID": instance_id}})
+        status = str(dig(data, "claimDropRewards", "status") or "").upper()
+        return status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED")
+
+    def drop_streams(self, game_name, limit=30):
+        """Live channels streaming a game with drops on: [{id, login, name, viewers}], most viewers first."""
+        data = self.query("query($name:String!,$first:Int!){game(name:$name){streams(first:$first,"
+                          "options:{systemFilters:[DROPS_ENABLED]}){edges{node{viewersCount "
+                          "broadcaster{id login displayName}}}}}}", {"name": game_name, "first": limit})
+        out = []
+        for edge in dig(data, "game", "streams", "edges") or []:
+            node = edge.get("node") or {}
+            who = node.get("broadcaster") or {}
+            if who.get("id") and who.get("login"):
+                out.append({"id": str(who["id"]), "login": who["login"].lower(),
+                            "name": who.get("displayName") or who["login"], "viewers": int(node.get("viewersCount") or 0)})
+        return out
+
+    def stream_games(self, channel_ids):
+        """{channel id: (game id, game name)} for live channels."""
+        out = {}
+        for start in range(0, len(channel_ids), 100):
+            chunk = channel_ids[start:start + 100]
+            data = self.query("query($ids:[ID!]){users(ids:$ids){id stream{id game{id displayName}}}}", {"ids": chunk})
+            for user in data.get("users") or []:
+                game = dig(user or {}, "stream", "game") or {}
+                if user and game.get("id"):
+                    out[str(user["id"])] = (str(game["id"]), game.get("displayName") or "")
+        return out
 
     def gift_subs(self):
         """Subscriptions gifted to this account: [{id, channel, channel_id, gifter, tier, ends_at, product}]."""
