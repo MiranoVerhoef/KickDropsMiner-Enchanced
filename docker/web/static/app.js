@@ -98,6 +98,29 @@ document.addEventListener("click", (e) => {
   if (link) { e.preventDefault(); showPage(link.dataset.go); }
 });
 
+// Icons for the phone's bottom bar (hidden on wider screens).
+const NAV_ICONS = {
+  main: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  drops: '<path d="M12 2.7S6 9 6 14a6 6 0 0 0 12 0c0-5-6-11.3-6-11.3z"/>',
+  points: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/>',
+  rewards: '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/>',
+  logs: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/>',
+  subs: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>',
+  accounts: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+};
+document.querySelectorAll(".nav-item[data-page]").forEach((b) => {
+  const ico = document.createElement("span");
+  ico.className = "ico";
+  ico.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICONS[b.dataset.page] || ""}</svg>`;
+  b.prepend(ico);
+});
+// The fade on the right says there is more to swipe to; gone once you're at the end.
+const navBar = document.querySelector(".nav");
+const navEnd = () => navBar.classList.toggle("at-end", navBar.scrollLeft + navBar.clientWidth >= navBar.scrollWidth - 12);
+navBar.addEventListener("scroll", navEnd, { passive: true });
+addEventListener("resize", navEnd);
+
 function showPage(page) {
   // "points/history" or "settings/kick/player" opens that tab too
   const text = String(page || "main");
@@ -105,6 +128,9 @@ function showPage(page) {
   page = document.getElementById(`page-${name}`) ? name : "main";
   currentPage = page;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.page === page));
+  const current = document.querySelector(`.nav-item[data-page="${page}"]`);
+  if (current && matchMedia("(max-width: 760px)").matches) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+  navEnd();
   document.querySelectorAll(".page").forEach((p) => p.classList.toggle("hidden", p.id !== `page-${page}`));
   if (page === "rewards") { loadHistory(); loadDrops(); }
   if (page === "points") { loadPoints(); if (pointsTab === "predictions") { loadPredictions(); fillBetSettings(); } }
