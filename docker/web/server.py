@@ -62,6 +62,7 @@ ALLOWED_COMMANDS = {
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
     "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
+    "twitch_rewards", "twitch_reward_alert",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
@@ -74,7 +75,9 @@ BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_
 
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
-PUBLIC_FILES = {"/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/apple-touch-icon.png"}
+# Phones and desktop shortcuts fetch these without the password when installing the page.
+PUBLIC_FILES = {"/manifest.webmanifest", "/favicon.ico", "/apple-touch-icon.png", "/icon-maskable.png",
+                *(f"/icon-{size}.png" for size in (32, 48, 96, 192, 256, 512))}
 
 
 def apply_container_settings(backend):

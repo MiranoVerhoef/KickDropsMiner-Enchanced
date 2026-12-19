@@ -121,6 +121,7 @@ SETTINGS = {
     "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
     "twitch_drops_followed_only": (False, _flag),
     "twitch_drops_paused": (False, _flag),
+    "twitch_reward_alerts": ([], _as_is),  # [{account, channel, reward_id, title, cost, notified}]: tell me at this many points
     "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
     "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),

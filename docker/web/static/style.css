@@ -255,7 +255,7 @@ td.order { width: 1%; white-space: nowrap; }
   table.queue-table td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
   table.queue-table td.order { position: absolute; top: 8px; right: 36px; width: auto; }
   table.queue-table td:last-child { position: absolute; top: 6px; right: 4px; width: auto; }
-  .drop-body > div:first-child, .drop-body > .url { padding-right: 116px; }
+  table.queue-table .drop-body > div:first-child, table.queue-table .drop-body > .url { padding-right: 116px; }
   .reward-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-left: -52px; }
   .settings { grid-template-columns: 1fr; }
   .tabs button { padding: 8px 10px; }
@@ -289,6 +289,28 @@ td.order { width: 1%; white-space: nowrap; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%;
   color: #fff; font-size: 12px; font-weight: 600; margin-right: 10px; vertical-align: middle; }
 tr.clickable { cursor: pointer; }
+tr.clickable .chev { display: inline-block; width: 14px; color: var(--muted); }
+tr.clickable.open { background: var(--surface-2); }
+.alert-count { margin-left: 8px; font-size: 12px; color: var(--twitch); }
+tr.rewards-row > td { padding: 0 12px 12px 40px; background: var(--surface-2); max-width: 0; }  /* the table keeps its width */
+.rewards { display: flex; flex-direction: column; white-space: normal; }
+.rewards-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0 8px; font-size: 13px; }
+.reward { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(60px, 140px) 80px 36px; gap: 10px; align-items: center;
+  padding: 8px 0; border-top: 1px solid var(--border); }
+.reward.unavailable { opacity: .6; }
+.reward img, .reward .reward-icon { width: 30px; height: 30px; border-radius: 6px; object-fit: contain; display: inline-flex;
+  align-items: center; justify-content: center; background: color-mix(in srgb, var(--twitch) 18%, transparent); color: var(--twitch); }
+.reward-body { min-width: 0; overflow-wrap: anywhere; }
+.reward-body .small { font-size: 12px; }
+.reward .small-tag { margin-left: 6px; font-size: 11px; padding: 1px 8px; }
+.reward-cost { text-align: right; font-variant-numeric: tabular-nums; }
+.reward .bell { min-width: 0; width: 36px; height: 32px; padding: 0; border-radius: 8px; background: transparent; border: 1px solid var(--border); cursor: pointer; filter: grayscale(1); }
+.reward .bell.on { border-color: var(--twitch); filter: none; background: color-mix(in srgb, var(--twitch) 14%, transparent); }
+@media (max-width: 700px) {
+  tr.rewards-row > td { padding-left: 12px; }
+  .reward { grid-template-columns: 30px minmax(0, 1fr) 70px 36px; }
+  .reward .bar { display: none; }
+}
 tr.clickable:hover { background: var(--surface-2); }
 .gain { color: #1a7f37; }
 .loss { color: #c42b1c; }
@@ -352,19 +374,45 @@ tr.clickable:hover { background: var(--surface-2); }
 .qmeta { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .queue-col .reward-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .queue-col .empty { padding: 16px; margin: 0; }
+/* phones: order, status and remove on one line, the drop below it at full width */
 @media (max-width: 760px) {
-  .qrow { grid-template-columns: 56px minmax(0, 1fr) 20px; }
-  .qrow .qstatus { grid-column: 2; grid-row: 2; text-align: left; }
+  .qrow { grid-template-columns: auto minmax(0, 1fr) 24px; grid-template-areas: "order status remove" "body body body"; gap: 8px 10px; padding: 12px 14px; }
+  .qrow > .order { grid-area: order; padding-top: 0; }
+  .qrow > .qbody { grid-area: body; }
+  .qrow > .qstatus { grid-area: status; padding-top: 0; text-align: right; }
+  .qrow > :last-child { grid-area: remove; }
+  .qrow > .order:empty { display: none; }
+  .qrow.note-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body"; }
+  .qrow.note-row > :first-child { display: none; }
+  .qrow.note-row > :last-child { grid-area: body; }
   .queue-col .reward-tiles { margin-left: 0; }
+  /* Start, Stop and Skip on one line; the status wraps under them instead of being cut off */
+  .toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .toolbar > button { padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+  .toolbar > .status { grid-column: 1 / -1; white-space: normal; overflow: visible; max-width: none; line-height: 1.8; }
+  .tabs button { padding: 8px 8px; font-size: 14px; min-width: 0; flex: 1 1 auto; }
 }
 .badge.auto { margin-left: 8px; font-size: 11px; font-weight: 500; color: var(--twitch); background: color-mix(in srgb, var(--twitch) 14%, transparent); vertical-align: 2px; }
 .qbody > .qmeta { margin-left: 52px; }
 .sub-head { margin: 16px 0 4px; }
 #twitch-drops-mode { width: 100%; }
 .status-gap { margin-left: 14px; }
+.status-part + .status-part { margin-left: 14px; }
+@media (max-width: 760px) { .status-part { display: block; } .status-part + .status-part { margin-left: 0; } }
 #logs.one-site .log-site { display: none; }
+/* phones: each account is a small card: name and site, status, then the buttons */
+@media (max-width: 760px) {
+  #page-accounts thead { display: none; }
+  #page-accounts table, #page-accounts tbody { display: block; width: 100%; }
+  #page-accounts tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  #page-accounts tbody tr:last-child { border-bottom: 0; }
+  #page-accounts tbody td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  #page-accounts tbody td:nth-child(3), #page-accounts tbody td:nth-child(4) { grid-column: 1 / -1; }
+  #page-accounts tbody td:nth-child(4) { text-align: left !important; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  #page-accounts tbody td:nth-child(4) .link { padding-left: 0; }
+}
 .status { max-width: 760px; }
 .campaign .actions { flex-wrap: wrap; gap: 8px; }
 .campaign .actions .badge { margin-right: auto; }
 .campaign .actions button, .campaign .actions .button { white-space: nowrap; }
-@media (max-width: 760px) { .campaign .actions .badge { flex-basis: 100%; } }
+@media (max-width: 760px) { .campaign .actions .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } }

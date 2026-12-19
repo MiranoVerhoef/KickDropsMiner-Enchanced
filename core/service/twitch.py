@@ -378,12 +378,102 @@ class TwitchMixin:
 
     def _twitch_points(self, account, channel, balance, reason, event):
         self.add_points(account, channel, balance, reason, event)
+        self._check_reward_alerts(account, channel, balance)
 
         now = time.monotonic()
         if now - self._twitch_points_emitted >= POINTS_EMIT_SECONDS:
             self._twitch_points_emitted = now
             try:
                 self.emit({"type": "points"})
+            except Exception:
+                pass
+
+    # ---- channel point rewards: what a channel sells, and "tell me when I have enough" --------------
+
+    REWARDS_CACHE_SECONDS = 5 * 60
+
+    def _reward_alerts(self):
+        alerts = getattr(self.config, "twitch_reward_alerts", None)
+        return [a for a in alerts if isinstance(a, dict)] if isinstance(alerts, list) else []
+
+    def twitch_rewards(self, payload):
+        """A channel's channel point rewards, with your balance there and the alerts you set."""
+        account = str((payload or {}).get("account") or "")
+        channel = str((payload or {}).get("channel") or "").strip().lower()
+        if not channel:
+            return {"ok": False, "error": "No channel given"}
+        miners = dict(getattr(self, "_twitch_miners", {}) or {})
+        miner = miners.get(account) or next(iter(miners.values()), None)
+        if miner is None:
+            return {"ok": False, "error": "Sign in to a Twitch account to see the rewards."}
+        cache = self.__dict__.setdefault("_rewards_cache", {})
+        key = (account, channel)
+        found = cache.get(key)
+        if not found or time.monotonic() - found[0] > self.REWARDS_CACHE_SECONDS or (payload or {}).get("refresh"):
+            try:
+                found = (time.monotonic(), miner.client.channel_rewards(channel))
+            except Exception as exc:
+                return {"ok": False, "error": f"Twitch didn't give the rewards: {exc}"}
+            cache[key] = found
+            # keep the alerts' names and prices up to date
+            rewards = {r["id"]: r for r in found[1]["rewards"]}
+            with self._lock:
+                changed = False
+                for a in self._reward_alerts():
+                    r = rewards.get(a.get("reward_id"))
+                    if a.get("account") == account and a.get("channel") == channel and r and (
+                            a.get("cost") != r["cost"] or a.get("title") != r["title"]):
+                        a["cost"], a["title"], changed = r["cost"], r["title"], True
+                if changed:
+                    self.config.save()
+        data = found[1]
+        alerts = [a.get("reward_id") for a in self._reward_alerts() if a.get("account") == account and a.get("channel") == channel]
+        return {"ok": True, "account": account, "channel": channel, "enabled": data["enabled"],
+                "points_name": data["name"], "balance": data["balance"], "rewards": data["rewards"], "alerts": alerts}
+
+    def twitch_reward_alert(self, payload):
+        """Switch "tell me when I have enough points for this reward" on or off."""
+        p = payload or {}
+        account, channel = str(p.get("account") or ""), str(p.get("channel") or "").strip().lower()
+        reward_id = str(p.get("reward_id") or "")
+        if not channel or not reward_id:
+            return {"ok": False, "error": "No reward given"}
+        balance = p.get("balance")
+        with self._lock:
+            alerts = [a for a in self._reward_alerts() if not (a.get("account") == account and a.get("channel") == channel
+                                                                 and a.get("reward_id") == reward_id)]
+            if p.get("on", True):
+                cost = max(0, int(p.get("cost") or 0))
+                # already enough: no message for that now, only once you dip under and come back
+                notified = isinstance(balance, (int, float)) and balance >= cost
+                alerts.append({"account": account, "channel": channel, "reward_id": reward_id,
+                               "title": str(p.get("title") or "")[:120], "cost": cost, "notified": notified})
+            self.config.twitch_reward_alerts = alerts
+            self.config.save()
+        return {"ok": True, "alerts": [a["reward_id"] for a in alerts if a.get("account") == account and a.get("channel") == channel]}
+
+    def _check_reward_alerts(self, account, channel, balance):
+        if balance is None:
+            return
+        reached = []
+        with self._lock:
+            changed = False
+            for a in self._reward_alerts():
+                if a.get("account") != account or a.get("channel") != channel:
+                    continue
+                enough = balance >= int(a.get("cost") or 0)
+                if enough and not a.get("notified"):
+                    a["notified"], changed = True, True
+                    reached.append(a)
+                elif not enough and a.get("notified"):
+                    a["notified"], changed = False, True
+            if changed:
+                self.config.save()
+        for a in reached:
+            text = f"You have {balance:,} points on {channel}: enough for {a.get('title') or 'a reward'} ({int(a.get('cost') or 0):,})."
+            self._log(f"🔔 {text}", "Twitch points", channel, platform="twitch")
+            try:
+                self._notify("Enough points", text, "points_goal", "twitch")
             except Exception:
                 pass
 

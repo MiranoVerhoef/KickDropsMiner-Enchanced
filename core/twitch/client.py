@@ -296,6 +296,39 @@ class TwitchClient:
                               "points_enabled": settings.get("isEnabled", True) is not False}
         return out
 
+    # Twitch's own rewards every channel can switch on; the rest are the channel's custom rewards.
+    AUTO_REWARDS = {"SEND_HIGHLIGHTED_MESSAGE": "Highlight my message",
+                    "SINGLE_MESSAGE_BYPASS_SUB_MODE": "Send a message in sub-only mode",
+                    "RANDOM_SUB_EMOTE_UNLOCK": "Unlock a random sub emote",
+                    "CHOSEN_SUB_EMOTE_UNLOCK": "Choose an emote to unlock",
+                    "CHOSEN_MODIFIED_SUB_EMOTE_UNLOCK": "Modify a single emote"}
+
+    def channel_rewards(self, login):
+        """What a channel sells for its points: {enabled, name, balance, rewards: [{id, title, cost, image, color,
+        prompt, available, paused, sold_out, sub_only, auto}]}, cheapest first."""
+        data = self.gql("ChannelPointsContext", {"channelLogin": login})
+        channel = dig(data, "community", "channel") or {}
+        settings = channel.get("communityPointsSettings") or {}
+        rewards = []
+        for r in settings.get("automaticRewards") or []:
+            cost = r.get("cost") or r.get("defaultCost") or 0
+            if r.get("isEnabled") and cost > 0 and r.get("type") in self.AUTO_REWARDS:
+                rewards.append({"id": "auto:" + r["type"], "title": self.AUTO_REWARDS[r["type"]], "cost": int(cost),
+                                "image": "", "color": r.get("backgroundColor") or "", "prompt": "", "available": True,
+                                "paused": False, "sold_out": False, "sub_only": False, "auto": True})
+        for r in settings.get("customRewards") or []:
+            if not r.get("isEnabled") or (r.get("pricingType") or "POINTS") != "POINTS" or not r.get("id"):
+                continue
+            image = r.get("image") or r.get("defaultImage") or {}
+            paused, sold_out = bool(r.get("isPaused")), r.get("isInStock") is False
+            rewards.append({"id": str(r["id"]), "title": r.get("title") or "", "cost": int(r.get("cost") or 0),
+                            "image": image.get("url2x") or image.get("url") or "", "color": r.get("backgroundColor") or "",
+                            "prompt": r.get("prompt") or "", "available": not paused and not sold_out,
+                            "paused": paused, "sold_out": sold_out, "sub_only": bool(r.get("isSubOnly")), "auto": False})
+        rewards.sort(key=lambda r: (r["cost"], r["title"].lower()))
+        return {"enabled": settings.get("isEnabled", True) is not False, "name": settings.get("name") or "",
+                "balance": dig(channel, "self", "communityPoints", "balance"), "rewards": rewards}
+
     def live_streams(self, channel_ids):
         """{channel id: stream id} for the channels that are live now."""
         live = {}

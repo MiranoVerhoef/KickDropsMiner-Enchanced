@@ -135,6 +135,8 @@ class WinUIBackend(
             "twitch_login_cancel": self.twitch_login_cancel,
             "twitch_remove_account": self.twitch_remove_account,
             "twitch_rename_account": self.twitch_rename_account,
+            "twitch_rewards": self.twitch_rewards,
+            "twitch_reward_alert": self.twitch_reward_alert,
             "remove_twitch_link": self.remove_twitch_link,
             "shutdown": self.shutdown,
         }
@@ -190,6 +192,7 @@ class WinUIBackend(
                     "notify_kick": bool(getattr(self.config, "notify_kick", True)),
                     "twitch_drops_paused": bool(getattr(self.config, "twitch_drops_paused", False)),
                     "twitch_manual": [dict(e) for e in (getattr(self.config, "twitch_manual", None) or [])],
+                    "twitch_reward_alerts": [dict(e) for e in self._reward_alerts()],
                     "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
                     "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
                     # Keys are never sent back to the screen; only whether they are set.

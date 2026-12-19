@@ -213,8 +213,8 @@ function renderMain() {
     : !(state.twitch_accounts || []).length ? ""
     : state.settings?.twitch_drops_paused ? "Stopped (Start queue starts drops)"
     : finding.length ? "Finding a drop channel…" : "No drop to watch";
-  $("status").replaceChildren(h("span", { class: "kick-chip" }, "Kick"), kickText,
-    ...(twitchText ? [h("span", { class: "twitch-chip status-gap" }, "Twitch"), twitchText] : []));
+  $("status").replaceChildren(h("span", { class: "status-part" }, h("span", { class: "kick-chip" }, "Kick"), kickText),
+    ...(twitchText ? [h("span", { class: "status-part" }, h("span", { class: "twitch-chip" }, "Twitch"), twitchText)] : []));
   $("status").title = [kickText, twitchText].filter(Boolean).join("\n");
   document.querySelectorAll(".account-select").forEach(accountOptions);
 
@@ -1160,11 +1160,11 @@ function twitchRow(a) {
   const watching = twitchWatching().filter((w) => w.login === a.login).map((w) => w.channel);
   const detail = a.state === "running"
     ? [`${a.online} of ${a.channels} followed channels live`, a.watching.length ? `watching ${a.watching.join(", ")}` : ""].filter(Boolean).join(" · ")
-    : a.error;
+    : a.error || "";
   return accountRow({
     name: a.name, handle: a.login, site: "twitch",
     badge: TWITCH_STATES[a.state] || "Starting", badgeClass: a.state === "running" ? "active" : a.state === "sign_in" ? "expired" : "",
-    detail: detail + (watching.length ? ` · drops on ${watching.join(", ")}` : ""),
+    detail: [detail, watching.length ? `drops on ${watching.join(", ")}` : ""].filter(Boolean).join(" · "),
     signIn: startTwitchLogin,
     rename: () => { const name = prompt(`Name shown here (the Twitch account stays @${a.login})`, a.name); if (name) command("twitch_rename_account", { login: a.login, name }); },
     remove: () => { if (confirm(`Remove ${a.name}? This signs it out of Twitch here; its points history stays.`)) command("twitch_remove_account", { login: a.login }); },
@@ -1399,6 +1399,8 @@ const STRATEGIES = [
 ];
 const MARKER_COLORS = { streak: "#45c1ff", prediction: "#ffe045", win: "#36b535", lose: "#ff4545" };
 let pointsChannels = [];
+const openPoints = new Set();  // channels opened on the Points page, to show their rewards
+const pointsRewards = {};  // "account|channel" -> twitch_rewards answer (or {loading} / {error})
 let pointsTab = "channels";
 
 for (const id of ["pt-range", "ph-range"]) {
@@ -1513,15 +1515,76 @@ function renderPointRows() {
     ? "No channel matches. Try another account or clear the search."
     : "No channel points yet. Import your old Twitch miner under Settings.";
   $("points-empty").classList.toggle("hidden", shown.length > 0);
-  $("points-rows").replaceChildren(...shown.map((c) => h("tr", {
-    class: "clickable", title: `Last change ${new Date(c.last_seen).toLocaleString()}`,
-    onclick: () => { $("ph-channel").value = channelKey(c); showPointsTab("history"); },
-  },
-  h("td", {}, h("span", { class: "avatar", style: `background:${avatarColor(c.channel)}` }, c.channel.slice(0, 1).toUpperCase()), h("b", {}, c.channel)),
-  h("td", { title: `${fmt(c.points)} points` }, h("b", {}, shortNum(c.points))),
-  h("td", { class: c.today > 0 ? "gain" : c.today < 0 ? "loss" : "muted" }, signed(c.today)),
-  h("td", { class: "wide-only muted" }, c.streak ? "Streak kept today" : ""),
-  h("td", { class: "wide-only muted" }, c.account))));
+  $("points-rows").replaceChildren(...shown.flatMap((c) => {
+    const key = `${c.account}|${c.channel}`;
+    const open = openPoints.has(key);
+    const alerts = rewardAlerts(c).length;
+    const row = h("tr", {
+      class: `clickable${open ? " open" : ""}`, title: `Last change ${new Date(c.last_seen).toLocaleString()}. Click to see what you can buy.`,
+      onclick: () => { if (open) openPoints.delete(key); else { openPoints.add(key); loadRewards(c); } renderPointRows(); },
+    },
+    h("td", {}, h("span", { class: "chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
+      h("span", { class: "avatar", style: `background:${avatarColor(c.channel)}` }, c.channel.slice(0, 1).toUpperCase()), h("b", {}, c.channel),
+      alerts ? h("span", { class: "alert-count", title: `${alerts} points alert${alerts === 1 ? "" : "s"} on` }, `🔔 ${alerts}`) : null),
+    h("td", { title: `${fmt(c.points)} points` }, h("b", {}, shortNum(c.points))),
+    h("td", { class: c.today > 0 ? "gain" : c.today < 0 ? "loss" : "muted" }, signed(c.today)),
+    h("td", { class: "wide-only muted" }, c.streak ? "Streak kept today" : ""),
+    h("td", { class: "wide-only muted" }, c.account));
+    return open ? [row, h("tr", { class: "rewards-row" }, h("td", { colspan: "5" }, rewardsPanel(c)))] : [row];
+  }));
+}
+
+// The alerts set for a channel: reward ids.
+function rewardAlerts(c) {
+  return (state.settings?.twitch_reward_alerts || []).filter((a) => a.account === c.account && a.channel === c.channel).map((a) => a.reward_id);
+}
+
+async function loadRewards(c, refresh = false) {
+  const key = `${c.account}|${c.channel}`;
+  if (pointsRewards[key] && !pointsRewards[key].error && !refresh) return;
+  pointsRewards[key] = { loading: true };
+  const result = await command("twitch_rewards", { account: c.account, channel: c.channel, refresh });
+  pointsRewards[key] = result.ok ? result : { error: result.error || "Couldn't load the rewards." };
+  renderPointRows();
+}
+
+// What a channel sells for its points, each with a bar to its price and a bell for "tell me when I have enough".
+function rewardsPanel(c) {
+  const data = pointsRewards[`${c.account}|${c.channel}`] || { loading: true };
+  const history = h("button", { class: "link", onclick: (e) => { e.stopPropagation(); $("ph-channel").value = channelKey(c); showPointsTab("history"); } }, "Points history");
+  if (data.loading || data.error) {
+    return h("div", { class: "rewards" }, h("div", { class: "rewards-head" }, h("span", { class: "muted" }, data.error || "Loading rewards…"), history));
+  }
+  const balance = typeof data.balance === "number" ? data.balance : c.points || 0;
+  const alerts = new Set(rewardAlerts(c));
+  const toggle = async (r, on) => {
+    const result = await command("twitch_reward_alert", { account: c.account, channel: c.channel, reward_id: r.id, title: r.title, cost: r.cost, balance, on });
+    if (!result.ok) return;
+    const others = (state.settings?.twitch_reward_alerts || []).filter((a) => !(a.account === c.account && a.channel === c.channel && a.reward_id === r.id));
+    state.settings = { ...(state.settings || {}), twitch_reward_alerts: on ? [...others, { account: c.account, channel: c.channel, reward_id: r.id, title: r.title, cost: r.cost }] : others };
+    renderPointRows();
+  };
+  const rows = data.rewards.map((r) => {
+    const on = alerts.has(r.id), enough = balance >= r.cost;
+    const tags = [r.paused ? "paused" : "", r.sold_out ? "sold out" : "", r.sub_only ? "subs only" : ""].filter(Boolean);
+    return h("div", { class: `reward${r.available ? "" : " unavailable"}`, title: r.prompt || "" },
+      r.image ? h("img", { src: r.image, alt: "", loading: "lazy", style: r.color ? `background:${r.color}` : "" })
+        : h("span", { class: "reward-icon", style: r.color ? `background:${r.color}` : "" }, "★"),
+      h("div", { class: "reward-body" },
+        h("div", {}, r.title, ...tags.map((t) => h("span", { class: "badge small-tag" }, t))),
+        h("div", { class: "muted small" }, enough ? "You can buy this" : `${fmt(r.cost - balance)} to go`, on ? " · alert on" : "")),
+      bar(Math.min(100, r.cost ? balance * 100 / r.cost : 100), cssVar("--twitch")),
+      h("span", { class: `reward-cost${enough ? " gain" : ""}` }, fmt(r.cost)),
+      h("button", { class: `bell${on ? " on" : ""}`, "aria-pressed": on ? "true" : "false",
+        title: on ? "Alert on: you get a notification when you have enough points. Click to turn it off." : "Tell me when I have enough points for this",
+        onclick: (e) => { e.stopPropagation(); toggle(r, !on); } }, on ? "🔔" : "🔕"));
+  });
+  return h("div", { class: "rewards" },
+    h("div", { class: "rewards-head" },
+      h("span", { class: "muted" }, !data.enabled ? "This channel has channel points switched off."
+        : data.rewards.length ? "" : "This channel sells nothing for points right now."),
+      history),
+    ...rows);
 }
 
 async function loadPointsHistory() {
