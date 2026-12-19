@@ -97,6 +97,7 @@ SETTINGS = {
     "notify_batch_seconds": (60, _seconds),  # Discord/Pushover: combine messages this long
     "discord_webhook": ("", _text),
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
+    "notify_pwa_first": (False, _flag),  # Discord/Pushover only when no installed app (PWA) got the push
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on
     "auto_add_games": ([], _game_names),  # games whose new drops are queued automatically
     "auto_add_account": ("", _text),  # their account ("" = the first)

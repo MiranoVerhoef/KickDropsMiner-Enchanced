@@ -400,6 +400,8 @@ tr.clickable:hover { background: var(--surface-2); }
 .status-part + .status-part { margin-left: 14px; }
 @media (max-width: 760px) { .status-part { display: block; } .status-part + .status-part { margin-left: 0; } }
 #logs.one-site .log-site { display: none; }
+.device-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+#push-this .row-buttons { margin: 4px 0 8px; }
 /* phones: each account is a small card: name and site, status, then the buttons */
 @media (max-width: 760px) {
   #page-accounts thead { display: none; }

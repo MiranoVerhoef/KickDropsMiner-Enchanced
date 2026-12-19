@@ -105,6 +105,10 @@ class WinUIBackend(
             "remove": self.remove,
             "move_item": self.move_item,
             "test_notification": self.test_notification,
+            "push_info": self.push_info,
+            "push_subscribe": self.push_subscribe,
+            "push_unsubscribe": self.push_unsubscribe,
+            "push_test": self.push_test,
             "export_data": self.export_data,
             "import_data": self.import_data,
             "add_auto_games_now": self.add_auto_games_now,
@@ -195,6 +199,7 @@ class WinUIBackend(
                     "twitch_reward_alerts": [dict(e) for e in self._reward_alerts()],
                     "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
                     "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
+                    "notify_pwa_first": bool(getattr(self.config, "notify_pwa_first", False)),
                     # Keys are never sent back to the screen; only whether they are set.
                     "discord_set": bool(getattr(self.config, "discord_webhook", "")),
                     "profile_account": getattr(self.config, "profile_account", ""),
@@ -223,7 +228,7 @@ class WinUIBackend(
     def update_settings(self, payload):
         with self._lock:
             for key in ("light_mode", "mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
+                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "notify_pwa_first", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):

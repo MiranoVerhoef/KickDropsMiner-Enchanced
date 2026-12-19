@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core import webpush
 
 
 class NotificationsMixin:
@@ -16,10 +17,52 @@ class NotificationsMixin:
             title = f"{'Twitch' if platform == 'twitch' else 'Kick'} · {title}"
         if getattr(self.config, "notifications", True) and notify.wants(self.config, event, "app"):
             self.emit({"type": "notify", "title": title, "message": message})
+        pwa = notify.wants(self.config, event, "pwa") and bool(webpush.devices())
+        if pwa and getattr(self.config, "notify_pwa_first", False):
+            # the installed app first; Discord and Pushover only when no device got it
+            def push_then_rest():
+                if not webpush.send(title, message):
+                    self._notify_rest(title, message, event)
+            threading.Thread(target=push_then_rest, daemon=True).start()
+            return
+        if pwa:
+            threading.Thread(target=webpush.send, args=(title, message), daemon=True).start()
+        self._notify_rest(title, message, event)
+
+    def _notify_rest(self, title, message, event):
         try:
             notify.queue(self.config, title, message, event=event)
         except Exception as exc:
             debug_print(f"DEBUG: Sending notification failed: {exc}")
+
+    # ---- the installed app (PWA): push to phones and computers -------------------------------
+
+    def push_info(self, _payload=None):
+        """What the page needs to sign a device up, and the devices signed up."""
+        if not webpush.available():
+            return {"ok": True, "available": False, "devices": []}
+        try:
+            key = webpush.public_key()
+        except Exception as exc:
+            return {"ok": False, "error": f"Couldn't make the push key: {exc}"}
+        return {"ok": True, "available": True, "public_key": key, "devices": webpush.public_devices()}
+
+    def push_subscribe(self, payload):
+        try:
+            webpush.add((payload or {}).get("subscription"), (payload or {}).get("name"))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "devices": webpush.public_devices()}
+
+    def push_unsubscribe(self, payload):
+        webpush.remove(str((payload or {}).get("endpoint") or ""))
+        return {"ok": True, "devices": webpush.public_devices()}
+
+    def push_test(self, payload=None):
+        endpoint = (payload or {}).get("endpoint") or None
+        if webpush.send("StreamDrop Miner", "Test notification: this device gets them.", only=endpoint):
+            return {"ok": True, "message": "Sent"}
+        return {"ok": False, "error": "No device got it. Turn notifications on for this device again."}
 
     def _worker_log(self, item_id, message):
         with self._lock:

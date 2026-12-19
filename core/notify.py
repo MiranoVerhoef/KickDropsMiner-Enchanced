@@ -61,7 +61,7 @@ EVENTS = {
     "gift_sub": "Twitch gift sub received",
     "points_goal": "Twitch points enough for a reward",
 }
-CHANNELS = ("app", "discord", "pushover")
+CHANNELS = ("app", "pwa", "discord", "pushover")  # pwa: push to the page installed as an app (Docker)
 
 
 def routes(config):

@@ -1913,8 +1913,8 @@ $("nav-version").addEventListener("click", (e) => { e.stopPropagation(); showWha
 function renderNotifyTable(settings) {
   const names = settings.notify_event_names || {};
   const routes = settings.notify_events || {};
-  const channels = [["app", "In app"], ["discord", "Discord"], ["pushover", "Pushover"]];
-  const configured = { app: true, discord: !!settings.discord_set, pushover: !!settings.pushover_set };
+  const channels = [["app", "In app"], ["pwa", "Installed app"], ["discord", "Discord"], ["pushover", "Pushover"]];
+  const configured = { app: true, pwa: (pushState?.devices || []).length > 0, discord: !!settings.discord_set, pushover: !!settings.pushover_set };
   const head = h("tr", {}, h("th", {}, "Event"), ...channels.map(([key, label]) =>
     h("th", { title: configured[key] ? "" : "Not set up yet" }, label, configured[key] ? "" : " (not set)")));
   const rows = Object.entries(names).map(([event, label]) => h("tr", {}, h("td", {}, label),
@@ -1924,6 +1924,84 @@ function renderNotifyTable(settings) {
     })))));
   $("notify-table").replaceChildren(h("thead", {}, head), h("tbody", {}, rows));
 }
+
+// ---- the installed app (PWA): push notifications to this device ----------------------
+
+var pushState = { available: false, devices: [], public_key: "" };  // var: the Settings table may draw before this line runs
+
+async function loadPush() {
+  const result = await command("push_info");
+  if (result.ok) pushState = { ...pushState, ...result };
+  renderPush();
+  renderNotifyTable(state.settings || {});
+}
+
+function pushKey(text) {
+  const padded = (text + "=".repeat((4 - text.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+// A name for this device in the list: "iPhone · Safari", "Windows · Edge" and so on.
+function deviceName() {
+  const ua = navigator.userAgent;
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "app" : browser;
+  return [os, installed].filter(Boolean).join(" · ");
+}
+
+async function thisSubscription() {
+  if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function renderPush() {
+  const box = $("push-this");
+  const say = (text, ...buttons) => box.replaceChildren(h("p", { class: "small" }, text), ...(buttons.length ? [h("div", { class: "row-buttons" }, ...buttons)] : []));
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  if (!window.isSecureContext) {
+    say("Open this page over HTTPS (your own domain with a certificate, for example through a reverse proxy) to turn this on. Browsers only allow notifications there.");
+  } else if (!pushState.available) {
+    say("This container can't send push notifications.");
+  } else if (!("PushManager" in window) || !("serviceWorker" in navigator)) {
+    say(ios ? "On iPhone and iPad: tap Share › Add to Home Screen, open StreamDrop Miner from there and turn it on here."
+      : "This browser can't get push notifications.");
+  } else {
+    const sub = await thisSubscription();
+    const known = sub && pushState.devices.some((d) => d.endpoint === sub.endpoint);
+    if (known) {
+      say("On for this device.",
+        h("button", { onclick: async () => { const r = await command("push_test", { endpoint: sub.endpoint }); toast(r.ok ? "Test sent" : "Test failed", r.ok ? "Check this device." : r.error); } }, "Send test"),
+        h("button", { onclick: async () => { await command("push_unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe().catch(() => {}); loadPush(); } }, "Turn off"));
+    } else if (Notification.permission === "denied") {
+      say("Notifications are blocked for this page. Allow them in the browser's or phone's settings, then come back here.");
+    } else {
+      say("Off for this device.", h("button", { class: "primary", onclick: turnOnPush }, "Turn on for this device"));
+    }
+  }
+  $("push-devices").replaceChildren(...(pushState.devices.length ? [
+    h("p", { class: "muted small sub-head" }, "Devices that get them"),
+    ...pushState.devices.map((d) => h("div", { class: "device-row" },
+      h("span", {}, d.name, d.added ? h("span", { class: "muted small" }, ` · since ${new Date(d.added * 1000).toLocaleDateString()}`) : null),
+      h("button", { class: "link danger", onclick: async () => { await command("push_unsubscribe", { endpoint: d.endpoint }); loadPush(); } }, "Remove")))] : []));
+}
+
+async function turnOnPush() {
+  try {
+    if (await Notification.requestPermission() !== "granted") { renderPush(); return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey(pushState.public_key) });
+    const result = await command("push_subscribe", { subscription: sub.toJSON(), name: deviceName() });
+    if (!result.ok) toast("Couldn't turn it on", result.error || "");
+  } catch (exc) {
+    toast("Couldn't turn it on", String(exc.message || exc));
+  }
+  loadPush();
+}
+loadPush();
 
 // ---- add drops automatically --------------------------------------------------------
 

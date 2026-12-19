@@ -62,7 +62,7 @@ ALLOWED_COMMANDS = {
     "update_settings", "sync_progress", "reward_history", "drop_history",
     "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
     "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
-    "twitch_rewards", "twitch_reward_alert",
+    "twitch_rewards", "twitch_reward_alert", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.

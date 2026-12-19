@@ -441,7 +441,14 @@
             </select>
           </label>
           <table class="notify-table" id="notify-table"></table>
-          <p class="muted small">In app is this page's pop-up; Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
+          <p class="muted small">In app is this page's pop-up; Installed app is a push to your phone or computer (turn it on below); Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
+        </div>
+        <div class="card" data-panel="notifications">
+          <h3>Installed app</h3>
+          <p class="muted small">Push notifications to this page installed as an app on your phone or computer, also when it's closed.</p>
+          <div id="push-this"></div>
+          <div id="push-devices"></div>
+          <label class="switch"><input type="checkbox" data-setting="notify_pwa_first"><span>Only use Discord and Pushover when no device got the push</span></label>
         </div>
         <div class="card" data-panel="notifications">
           <h3>Discord and Pushover</h3>
