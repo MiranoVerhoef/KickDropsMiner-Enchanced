@@ -29,6 +29,7 @@ HERMES_URL = f"wss://hermes.twitch.tv/v1?clientId={tw.CLIENT_ID_WEB}"
 MIN_BET = 10  # Twitch's smallest prediction
 DROPS_SYNC_SECONDS = 15 * 60
 DROP_GAMES_SECONDS = 30 * 60  # how long the list of games with drops streams live is kept
+CLAIM_RETRY_SECONDS = 2 * 60  # a fully watched drop that isn't claimed yet: check the inventory this often
 DROP_TARGET_SECONDS = 2 * 60  # look again for the best drop channel this often
 DROP_STUCK_SECONDS = 15 * 60  # watching for a drop this long without progress: try another channel
 
@@ -43,9 +44,10 @@ def box_art(url):
 
 
 def open_drops(campaign, now=None):
-    """Drops of a campaign that can still be earned by watching."""
+    """Drops of a campaign that can still be earned by watching (a fully watched one only waits for its claim)."""
     now = now or _now_iso()
     return [d for d in campaign.get("drops") or [] if not d["claimed"] and not d["subs"] and d["required"] > 0
+            and int(d.get("current") or 0) < d["required"]
             and (d["starts_at"] or "")[:19] <= now and (not d["ends_at"] or d["ends_at"][:19] > now)]
 
 
@@ -217,6 +219,7 @@ class TwitchMiner:
         self._drops_at = self._target_at = 0.0
         self.searching = False  # Start queue pressed: looking for the drop channel
         self._said = set()
+        self._claim_said = {}  # drop id -> last thing logged about its claim
         self._history_synced = False
         self._drops_synced = ""
         self._drops_error = ""
@@ -872,6 +875,10 @@ class TwitchMiner:
                 self._log(f"[{self.login}] Couldn't claim {d['name']}: {exc}")
                 continue
             if not ok:
+                status = getattr(self.client, "last_claim_status", "") or "no answer"
+                if self._claim_said.get(d["id"]) != status:
+                    self._claim_said[d["id"]] = status
+                    self._log(f"📦 [{self.login}] Twitch didn't hand out {d['name']} yet ({status}); trying again soon.")
                 continue
             d["claimed"] = True
             reward = ", ".join(b["name"] for b in d["benefits"]) or d["name"]
@@ -887,6 +894,22 @@ class TwitchMiner:
             self.on_claimed(entries, False)
         if ready:
             self._report_drops()
+        self._retry_pending_claims()
+
+    def _retry_pending_claims(self):
+        """A drop watched to the end but not claimed yet: Twitch gives its claim id a little later, so check the
+        inventory again soon instead of waiting for the next full check (and keep watching for other drops)."""
+        with self._lock:
+            pending = [(c, d) for c in self.campaigns.values() for d in c["drops"]
+                       if not d["claimed"] and not d["subs"] and d["required"] > 0 and d["current"] >= d["required"]]
+        for c, d in pending:
+            if d["id"] not in self._claim_said:
+                self._claim_said[d["id"]] = ""
+                why = "" if c["connected"] else " Link your account for it first."
+                self._log(f"📦 [{self.login}] {c['game']}: {d['name']} is fully watched; waiting for Twitch to let "
+                          f"it be claimed.{why}")
+        if pending:
+            self._drops_at = min(self._drops_at, time.monotonic() + CLAIM_RETRY_SECONDS)
 
     def _drop_message(self, kind, data):
         drop_id = str(data.get("drop_id") or "")

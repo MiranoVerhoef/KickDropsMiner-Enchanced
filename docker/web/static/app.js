@@ -675,6 +675,8 @@ function twitchCampaignStatus(c) {
   // sub drops come from subscribing, not watching: say so instead of a button that can't do anything
   if (!c.drops.some(isOpen) && c.drops.some((d) => !d.claimed && d.subs)) return ["Needs a sub", ""];
   if (!c.connected && !(state.settings?.twitch_added_drops || []).includes(c.id)) return ["Not linked", "warn"];
+  const open = c.drops.filter(isOpen);
+  if (open.length && open.every((d) => d.current >= d.required)) return ["Claiming…", "active"];
   if (c.watching) return [`Watching ${c.watching}`, "active"];
   if (!c.drops.some(isOpen)) return ["Nothing to watch", ""];
   if (c.drops.some((d) => d.current > 0 && !d.claimed)) return ["In progress", "active"];
@@ -824,8 +826,9 @@ function renderTwitchQueue() {
     const open = c.drops.filter(isOpen);
     const d = open.find((x) => x.current < x.required) || open[0] || c.drops[0] || { name: c.name, current: 0, required: 0 };
     const fallback = (state.settings?.twitch_drops_mode || "auto") === "auto";
-    const status = paused ? "Stopped" : c.watching ? "Watching" : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
-    const tip = c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
+    const claiming = !d.claimed && d.required > 0 && d.current >= d.required;
+    const status = paused ? "Stopped" : claiming ? "Claiming…" : c.watching ? "Watching" : finding.has(login) ? "Starting…" : c.anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow";
+    const tip = claiming ? "Fully watched. Twitch hands it out shortly and it gets claimed then." : c.watching ? "" : c.anywhere ? "No live stream with drops for this game right now."
       : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
       : "Waits until a channel you follow streams this game. Add it to let it use the top stream.";
     return queueRow(

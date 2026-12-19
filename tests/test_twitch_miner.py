@@ -324,6 +324,23 @@ class DropTests(unittest.TestCase):
         miner._choose_drop_target()
         self.assertIsNone(miner.drop_target)  # nothing left to earn
 
+    def test_fully_watched_drop_waits_for_its_claim_without_hopping_channels(self):
+        done = {"d1": {"current": 60, "claimed": False, "instance_id": "", "campaign_id": "c1"}}
+        client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
+                            progress=done, games={"11": ("263490", "Rust")})
+        miner, out = self.miner(client)
+        miner._drops_at = time.monotonic() + m.DROPS_SYNC_SECONDS
+        miner._sync_drops()
+        miner._choose_drop_target()
+        self.assertIsNone(miner.drop_target)  # 60/60: more watching won't help
+        self.assertLess(miner._drops_at, time.monotonic() + m.CLAIM_RETRY_SECONDS + 5)  # asks again soon
+        self.assertEqual(1, sum("Hoodie is fully watched" in line for line in out["logs"]))
+        client.claim_drop = lambda instance_id: setattr(client, "last_claim_status", "DROP_INSTANCE_NOT_ELIGIBLE")
+        done["d1"]["instance_id"] = "i1"
+        miner._sync_drops()
+        miner._sync_drops()
+        self.assertEqual(1, sum("DROP_INSTANCE_NOT_ELIGIBLE" in line for line in out["logs"]))  # told once
+
     def test_no_progress_moves_to_another_channel(self):
         client = DropClient([campaign("c1", "Rust", "263490", "2099-01-01T00:00:00Z", [("d1", "Hoodie", 60)])],
                             games={"11": ("263490", "Rust"), "12": ("263490", "Rust")},

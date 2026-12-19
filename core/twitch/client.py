@@ -500,6 +500,7 @@ class TwitchClient:
         """True when the reward is (or already was) claimed."""
         data = self.query(self._CLAIM, {"input": {"dropInstanceID": instance_id}})
         status = str(dig(data, "claimDropRewards", "status") or "").upper()
+        self.last_claim_status = status or "; ".join(data.get("__errors") or [])
         if not status and data.get("__errors"):
             raise TwitchError("; ".join(data["__errors"]))
         return status in ("ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED")

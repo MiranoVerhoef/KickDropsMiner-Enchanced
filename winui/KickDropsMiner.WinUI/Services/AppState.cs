@@ -864,6 +864,7 @@ public sealed class AppState : INotifyPropertyChanged
             var anywhere = ReadBool(c, "anywhere");
             var connected = ReadBool(c, "connected");
             var game = ReadString(c, "game");
+            var claiming = required > 0 && current >= required;
             rows.Add(new TwitchQueueRow
             {
                 Kind = "campaign",
@@ -884,9 +885,9 @@ public sealed class AppState : INotifyPropertyChanged
                     many ? login : "",
                     connected ? "" : "link your account to claim",
                 }.Where(x => x.Length > 0)),
-                Status = paused ? "Stopped" : watching.Length > 0 ? "Watching" : finding.Contains(login) ? "Starting…"
+                Status = paused ? "Stopped" : claiming ? "Claiming…" : watching.Length > 0 ? "Watching" : finding.Contains(login) ? "Starting…"
                     : anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow",
-                StatusTip = watching.Length > 0 ? "" : anywhere ? "No live stream with drops for this game right now."
+                StatusTip = claiming ? "Fully watched. Twitch hands it out shortly and it gets claimed then." : watching.Length > 0 ? "" : anywhere ? "No live stream with drops for this game right now."
                     : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
                     : "Waits until a channel you follow streams this game. Add it to let it use the top stream.",
                 Active = watching.Length > 0 && !paused,

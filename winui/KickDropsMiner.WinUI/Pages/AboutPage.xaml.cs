@@ -637,6 +637,8 @@ public sealed partial class AboutPage : Page
         // sub drops come from subscribing, not watching: say so instead of a button that can't do anything
         if (!drops.Any(IsOpenDrop) && drops.Any(d => !Flag(d, "claimed") && Num(d, "subs") > 0)) return ("Needs a sub", "");
         if (!Flag(c, "connected") && !AppServices.State.TwitchAddedDrops.Contains(Str(c, "id"))) return ("Not linked", "warn");
+        var open = drops.Where(IsOpenDrop).ToList();
+        if (open.Count > 0 && open.All(d => Num(d, "current") >= Num(d, "required"))) return ("Claiming…", "active");
         if (Str(c, "watching") is { Length: > 0 } who) return ($"Watching {who}", "active");
         if (!drops.Any(IsOpenDrop)) return ("Nothing to watch", "");
         if (drops.Any(d => Num(d, "current") > 0 && !Flag(d, "claimed"))) return ("In progress", "active");
