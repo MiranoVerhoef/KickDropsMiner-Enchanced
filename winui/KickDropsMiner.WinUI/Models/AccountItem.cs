@@ -16,6 +16,36 @@ public sealed class AccountItem : INotifyPropertyChanged
 
     public string Id { get; set; } = "";
 
+    /// <summary>"kick" or "twitch". Twitch accounts only show on the Accounts page; the queue is Kick's.</summary>
+    public string Platform { get; set; } = "kick";
+    public bool IsTwitch => Platform == "twitch";
+    public string Login { get; set; } = "";
+    private string _twitchState = "";
+    private string _twitchDetail = "";
+
+    /// <summary>The Twitch miner: running, starting, sign_in, error or off.</summary>
+    public string TwitchState
+    {
+        get => _twitchState;
+        set { if (SetField(ref _twitchState, value)) { Notify(nameof(CookieStatus)); Notify(nameof(SignInAgainVisibility)); } }
+    }
+
+    /// <summary>Live channels and the two being watched, shown under the status.</summary>
+    public string TwitchDetail
+    {
+        get => _twitchDetail;
+        set { if (SetField(ref _twitchDetail, value)) { Notify(nameof(DetailVisibility)); } }
+    }
+
+    public string PlatformText => IsTwitch ? "Twitch" : "Kick";
+    public Microsoft.UI.Xaml.Media.Brush PlatformBrush => DropEntry.BrushFor(Platform);
+    public Microsoft.UI.Xaml.Visibility KickOnlyVisibility =>
+        IsTwitch ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+    public Microsoft.UI.Xaml.Visibility SignInAgainVisibility =>
+        IsTwitch && TwitchState == "sign_in" ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility DetailVisibility =>
+        TwitchDetail.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
     public string Name
     {
         get => _name;
@@ -35,7 +65,7 @@ public sealed class AccountItem : INotifyPropertyChanged
         }
     }
 
-    public string KickUserText => string.IsNullOrWhiteSpace(KickUsername) ? "" : "@" + KickUsername;
+    public string KickUserText => IsTwitch ? "@" + Login : string.IsNullOrWhiteSpace(KickUsername) ? "" : "@" + KickUsername;
 
     public bool CookiesValid
     {
@@ -62,7 +92,14 @@ public sealed class AccountItem : INotifyPropertyChanged
         }
     }
 
-    public string CookieStatus => LoginStatus switch
+    public string CookieStatus => IsTwitch ? TwitchState switch
+    {
+        "running" => "Earning points",
+        "sign_in" => "Sign in again",
+        "error" => "Paused, retrying",
+        "off" => "Twitch points off",
+        _ => "Starting",
+    } : LoginStatus switch
     {
         "expired" => "Login expired, sign in again",
         "ok" => "Valid (checked with Kick)",

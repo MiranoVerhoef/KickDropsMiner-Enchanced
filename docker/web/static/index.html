@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamDrop Miner</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2353FC18'/%3E%3Cpath d='M9 7h5v6h2V10h3V7h5v7h-3v4h3v7h-5v-3h-3v-3h-2v6H9z' fill='%23000'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230b0e0f'/%3E%3Cpath d='M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z' fill='%23ffb020' stroke='%23ffb020' stroke-width='20' stroke-linejoin='round'/%3E%3Cpath d='M228 258 L228 362 L318 310 Z' fill='%230b0e0f' stroke='%230b0e0f' stroke-width='18' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="shortcut icon" href="favicon.ico">
   <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="theme-color" content="#202020">
@@ -16,12 +19,14 @@
 </head>
 <body>
   <aside class="nav">
-    <div class="brand"><span class="logo">K</span> StreamDrop Miner</div>
+    <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#0b0e0f"/><path d="M256 70 L365.3 239.6 A130 130 0 1 1 146.7 239.6 Z" fill="#ffb020" stroke="#ffb020" stroke-width="20" stroke-linejoin="round"/><path d="M228 258 L228 362 L318 310 Z" fill="#0b0e0f" stroke="#0b0e0f" stroke-width="18" stroke-linejoin="round"/></svg> StreamDrop Miner</div>
     <button class="nav-item active" data-page="main"><span class="full">Main menu</span><span class="short">Queue</span></button>
     <button class="nav-item" data-page="drops"><span class="full">Browse drops</span><span class="short">Drops</span></button>
+    <button class="nav-item" data-page="points"><span class="full">Twitch Points</span><span class="short">Points</span></button>
+    <button class="nav-item" data-page="subs"><span class="full">Subscriptions</span><span class="short">Subs</span></button>
     <button class="nav-item" data-page="rewards">Rewards</button>
     <button class="nav-item" data-page="logs"><span class="full">Logging</span><span class="short">Log</span></button>
-    <button class="nav-item" data-page="accounts">Accounts</button>
+    <button class="nav-item" data-page="accounts"><span class="full">Accounts</span><span class="short">Accounts</span></button>
     <div class="nav-spacer"></div>
     <div class="nav-profile" id="nav-profile"></div>
     <button class="nav-item" data-page="settings">Settings <span class="nav-version" id="nav-version"></span></button>
@@ -43,21 +48,33 @@
         <span class="status muted" id="status">Ready</span>
       </div>
       <form class="card form-inline hidden" id="add-link">
-        <input name="url" placeholder="kick.com/channel or URL" required>
+        <input name="url" id="add-link-url" placeholder="kick.com/channel or twitch.tv/channel" required>
         <input name="minutes" type="number" min="0" value="60" title="Minutes to watch (0 = until stopped)">
-        <select name="account_id" class="account-select"></select>
+        <select name="account_id" class="account-select" id="add-link-kick"></select>
+        <select name="twitch_account" id="add-link-twitch" class="hidden" aria-label="Twitch account"></select>
         <button class="primary" type="submit">Add</button>
         <button type="button" id="add-link-close">Cancel</button>
       </form>
       <div id="waiting" class="card waiting hidden"><span class="spinner"></span><span id="waiting-text"></span></div>
       <h3 id="watching-title" class="hidden">Now watching</h3>
       <div class="grid" id="watching"></div>
-      <div class="card table-card">
-        <table class="queue-table">
-          <thead><tr><th title="The queue watches drops in this order; a drop higher up takes over when it can run">Order</th><th>Drop</th><th>Creator</th><th>Progress</th><th>Account</th><th>Status</th><th></th></tr></thead>
-          <tbody id="queue"></tbody>
-        </table>
-        <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
+      <div id="earning" class="hidden">
+        <h3>Earning points now</h3>
+        <div class="earn-strip" id="earning-cards"></div>
+      </div>
+      <div class="queues" id="queues">
+        <div class="card queue-col">
+          <div class="queue-head"><span class="kick-chip">Kick</span><span>Queue</span>
+            <span class="muted small" title="The queue watches drops in this order; a drop higher up takes over when it can run">top to bottom</span></div>
+          <div id="queue"></div>
+          <p class="empty muted" id="queue-empty">The queue is empty. Add drops from Browse drops, or add a link.</p>
+        </div>
+        <div class="card queue-col" id="twitch-col">
+          <div class="queue-head"><span class="twitch-chip">Twitch</span><span>Queue</span>
+            <span class="muted small" title="Twitch drops run next to Kick; the top one with a live channel is watched">top to bottom</span></div>
+          <div id="twitch-queue"></div>
+          <p class="empty muted hidden" id="twitch-queue-empty">No Twitch drops to farm right now. Add one on Browse drops.</p>
+        </div>
       </div>
     </section>
 
@@ -65,9 +82,120 @@
     <section class="page hidden" id="page-drops">
       <header class="page-head">
         <div><h1>Browse drops</h1><p class="muted" id="drops-status">Kick drop campaigns.</p></div>
-        <div class="row"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
+        <div class="row" id="drops-kick-tools"><select class="account-select" id="drops-account"></select><button id="drops-refresh">Refresh from Kick</button></div>
+        <div class="row hidden" id="drops-twitch-tools"><select id="twitch-drops-account" aria-label="Twitch account"></select><button id="twitch-drops-refresh">Refresh from Twitch</button></div>
       </header>
-      <div id="campaigns"></div>
+      <div class="tabs" role="tablist" id="drops-tabs">
+        <button role="tab" data-dtab="kick">Kick</button>
+        <button role="tab" data-dtab="twitch">Twitch</button>
+      </div>
+      <div id="campaigns" data-dpanel="kick"></div>
+      <div class="hidden" data-dpanel="twitch">
+        <p class="muted small" id="twitch-drops-note"></p>
+        <div id="twitch-campaigns"></div>
+      </div>
+    </section>
+
+    <!-- Points (Twitch channel points) -->
+    <section class="page hidden" id="page-points">
+      <header class="page-head">
+        <div><h1>Twitch Points</h1></div>
+        <button id="points-refresh">Refresh</button>
+      </header>
+      <div class="tabs" role="tablist" id="points-tabs">
+        <button role="tab" data-ptab="channels">Channels</button>
+        <button role="tab" data-ptab="history">History</button>
+        <button role="tab" data-ptab="predictions">Predictions</button>
+      </div>
+      <div data-ppanel="channels">
+        <div class="stats">
+          <div class="card stat"><span class="muted" id="pt-total-label">Points</span><b id="pt-total">0</b></div>
+          <div class="card stat"><span class="muted">Today</span><b id="pt-today">+0</b></div>
+          <div class="card stat"><span class="muted">Streaks kept this month</span><b id="pt-streaks">0</b></div>
+          <div class="card stat"><span class="muted">Accounts</span><b id="pt-accounts">0</b></div>
+        </div>
+        <div class="card chart-card">
+          <div class="row chart-head"><b>Total points</b><select id="pt-range"></select></div>
+          <div class="chart" id="pt-chart"></div>
+        </div>
+        <div class="filters">
+          <select id="pf-account"></select>
+          <input type="search" id="pf-search" placeholder="Search channels">
+        </div>
+        <div class="card table-card">
+          <table>
+            <thead><tr><th>Channel</th><th>Points</th><th>Today</th><th class="wide-only">Streak</th><th class="wide-only">Account</th></tr></thead>
+            <tbody id="points-rows"></tbody>
+          </table>
+          <p class="empty muted" id="points-empty">No channel points yet. Import your old Twitch miner on the Import tab.</p>
+        </div>
+      </div>
+      <div data-ppanel="history" class="hidden">
+        <div class="filters">
+          <input id="ph-search" type="search" placeholder="Search channel" autocomplete="off">
+          <select id="ph-channel"></select>
+          <select id="ph-range"></select>
+          <span class="muted push" id="ph-summary"></span>
+        </div>
+        <div class="card chart-card"><div class="chart tall" id="ph-chart"></div></div>
+        <div class="legend">
+          <span><i style="background:#45c1ff"></i>Watch streak</span><span><i style="background:#ffe045"></i>Prediction made</span>
+          <span><i style="background:#36b535"></i>Prediction won</span><span><i style="background:#ff4545"></i>Prediction lost</span>
+        </div>
+      </div>
+      <div data-ppanel="predictions" class="hidden">
+        <div class="card form-card">
+          <label class="switch-row"><input type="checkbox" id="bet-on"> Make predictions with channel points</label>
+          <div class="bet-grid">
+            <label>Strategy<select id="bet-strategy"></select></label>
+            <label>Bet this % of your points<input type="number" id="bet-percentage" min="1" max="100"></label>
+            <label>Never more than (points)<input type="number" id="bet-max" min="10"></label>
+            <label>Smart: switch side when the gap is over %<input type="number" id="bet-gap" min="0" max="100"></label>
+            <label>Bet this many seconds before it closes<input type="number" id="bet-delay" min="1" max="300"></label>
+            <label class="switch-row"><input type="checkbox" id="bet-stealth"> Stealth (never the top bet)</label>
+          </div>
+          <p class="muted" id="bet-help"></p>
+        </div>
+        <div class="stats three">
+          <div class="card stat"><span class="muted">Predictions made</span><b id="bet-made">0</b></div>
+          <div class="card stat"><span class="muted">Won</span><b id="bet-won">0</b></div>
+          <div class="card stat"><span class="muted">Lost</span><b id="bet-lost">0</b></div>
+        </div>
+        <div class="card table-card">
+          <table><tbody id="bet-rows"></tbody></table>
+          <p class="empty muted" id="bet-empty">No predictions yet. They show up here once one is made, and from your old miner after an import.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Subscriptions -->
+    <section class="page hidden" id="page-subs">
+      <header class="page-head">
+        <div><h1>Subscriptions</h1></div>
+        <button id="subs-refresh">Refresh</button>
+      </header>
+      <div class="tabs" role="tablist" id="subs-tabs">
+        <button role="tab" data-stab="active">Active</button>
+        <button role="tab" data-stab="history">History</button>
+      </div>
+      <div class="stats">
+        <div class="card stat"><span class="muted">Active gift subs</span><b id="ss-active">0</b></div>
+        <div class="card stat"><span class="muted">Received this month</span><b id="ss-month">0</b></div>
+        <div class="card stat"><span class="muted">Received in total</span><b id="ss-total">0</b></div>
+        <div class="card stat"><span class="muted">Ending this week</span><b id="ss-ending">0</b></div>
+      </div>
+      <div class="filters">
+        <select id="sf-platform"><option value="">All platforms</option><option value="twitch">Twitch</option><option value="kick">Kick</option></select>
+        <select id="sf-account"></select>
+        <input type="search" id="sf-search" placeholder="Search channels or gifters">
+      </div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>Channel</th><th class="wide-only">Tier</th><th>From</th><th class="wide-only">Since</th><th>Time left</th><th class="wide-only">Platform</th><th class="wide-only">Account</th></tr></thead>
+          <tbody id="subs-rows"></tbody>
+        </table>
+        <p class="empty muted" id="subs-empty"></p>
+      </div>
     </section>
 
     <!-- Rewards -->
@@ -121,17 +249,22 @@
     <!-- Logging -->
     <section class="page hidden" id="page-logs">
       <header class="page-head">
-        <div><h1>Logging</h1><p class="muted">Queue, creator switching and progress: the latest 500 lines.</p></div>
+        <div><h1>Logging</h1><p class="muted">Queue, creator switching, points and progress: the latest 500 lines.</p></div>
         <button id="logs-clear">Clear</button>
       </header>
+      <div class="tabs" role="tablist" id="log-tabs">
+        <button role="tab" data-ltab="">All</button>
+        <button role="tab" data-ltab="kick">Kick</button>
+        <button role="tab" data-ltab="twitch">Twitch</button>
+      </div>
       <div class="card logs" id="logs"></div>
     </section>
 
     <!-- Accounts -->
     <section class="page hidden" id="page-accounts">
       <header class="page-head">
-        <div><h1>Accounts</h1><p class="muted">Kick accounts used for watching. Logins are checked with Kick every few hours.</p></div>
-        <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="login-start">Add account</button></div>
+        <div><h1>Accounts</h1><p class="muted">Kick and Twitch accounts. Kick logins are checked every few hours.</p></div>
+        <div class="row"><button id="accounts-check">Check logins</button><button class="primary" id="twitch-login-start">Add Twitch account</button><button class="primary" id="login-start">Add Kick account</button></div>
       </header>
       <div class="card login hidden" id="login">
         <h3>Sign in to Kick</h3>
@@ -179,9 +312,17 @@
         </div>
         <p class="login-error hidden" id="login-error"></p>
       </div>
+      <div class="card login hidden" id="twitch-login">
+        <h3>Add a Twitch account</h3>
+        <p>Open <a id="twitch-login-link" href="https://www.twitch.tv/activate" target="_blank" rel="noopener">twitch.tv/activate</a>, sign in with the account you want to add and enter this code:</p>
+        <div class="device-code-row"><span class="device-code" id="twitch-login-code"></span><button class="primary" id="twitch-login-copy" title="Copy code">Copy code</button></div>
+        <p class="muted" id="twitch-login-status">Waiting for you to enter the code...</p>
+        <p class="muted small">Only Twitch's sign-in token is saved (in <code>/data/twitch/accounts</code>), never your password. Removing the account here deletes it.</p>
+        <div class="row"><button id="twitch-login-cancel">Cancel</button></div>
+      </div>
       <div class="card table-card">
         <table>
-          <thead><tr><th>Account</th><th>Login</th><th></th></tr></thead>
+          <thead><tr><th>Account</th><th>Platform</th><th>Status</th><th></th></tr></thead>
           <tbody id="accounts"></tbody>
         </table>
         <p class="empty muted" id="accounts-empty">No accounts yet. Add one to start watching.</p>
@@ -190,12 +331,20 @@
 
     <!-- Settings -->
     <section class="page hidden" id="page-settings">
-      <header class="page-head"><div><h1>Settings</h1><p class="muted">Queue, player, notifications and backups.</p></div></header>
+      <header class="page-head"><div><h1>Settings</h1><p class="muted">General, Kick, Twitch and notifications.</p></div></header>
       <div class="tabs" role="tablist" id="settings-tabs">
         <button role="tab" data-tab="general">General</button>
-        <button role="tab" data-tab="queue">Queue</button>
-        <button role="tab" data-tab="player">Player</button>
+        <button role="tab" data-tab="kick">Kick</button>
+        <button role="tab" data-tab="twitch">Twitch</button>
         <button role="tab" data-tab="notifications">Notifications</button>
+      </div>
+      <div class="subtabs hidden" role="tablist" id="settings-sub" data-site="kick">
+        <button role="tab" data-sub="queue">Queue</button>
+        <button role="tab" data-sub="player">Player</button>
+      </div>
+      <div class="subtabs hidden" role="tablist" id="settings-sub-twitch" data-site="twitch">
+        <button role="tab" data-sub="points">Channel points</button>
+        <button role="tab" data-sub="drops">Drops</button>
       </div>
       <div class="settings">
         <div class="card" data-panel="general">
@@ -208,8 +357,35 @@
             <button id="export-data">Export</button>
             <label class="button-like">Import<input type="file" id="import-file" accept=".json,application/json" hidden></label>
           </div>
+          <h3>Import from Twitch Channel Points Miner</h3>
+          <p class="muted small">Zip the old miner's folder (analytics, logs and run.py; leave out cookies) and choose it here. Brings over your points history, streaks, predictions, gift subs and drops from its logs, and its settings. Import again any time: only what's new gets added, and settings you changed here are kept unless run.py changed.</p>
+          <div class="row-buttons"><label class="button-like">Choose zip...<input type="file" id="import-zip" accept=".zip,application/zip" hidden></label></div>
+          <p id="import-status" class="muted small"></p>
         </div>
-        <div class="card" data-panel="queue">
+        <div class="card" data-panel="twitch/points">
+          <h3>Channel points</h3>
+          <p class="muted small">Every Twitch account (add one on Accounts) collects points on all channels it follows. Twitch counts watch time on two channels per account at a time; the rest works on all of them.</p>
+          <label class="switch"><input type="checkbox" data-setting="twitch_points"><span>Collect channel points</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_bonus_chests"><span>Claim bonus chests and moments</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_follow_raids"><span>Follow raids</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_watch_streaks"><span>Keep watch streaks (watch new streams first)</span></label>
+          <label class="switch"><input type="checkbox" data-setting="twitch_chat"><span>Sit in chat of live channels (never types)</span></label>
+          <p class="muted small">Predictions are set on <a href="#points/predictions" data-go="points/predictions">Twitch Points › Predictions</a>.</p>
+        </div>
+        <div class="card" data-panel="twitch/drops">
+          <h3>Drops</h3>
+          <label class="field">Which channels count
+            <select id="twitch-drops-mode">
+              <option value="off">Off</option>
+              <option value="followed">Only channels you follow</option>
+              <option value="auto">Followed, then top (your games)</option>
+              <option value="all">Followed, then top (all drops)</option>
+            </select>
+          </label>
+          <p class="muted small" id="twitch-drops-mode-note"></p>
+          <p class="muted small">The order is set on the <a href="#main" data-go="main">Main menu</a>; games to farm by themselves are on <a href="#settings/general" data-go="settings/general">General</a>.</p>
+        </div>
+        <div class="card" data-panel="kick/queue">
           <h3>Queue</h3>
           <label class="switch"><input type="checkbox" data-setting="auto_start"><span>Auto-start queue</span></label>
           <label class="switch"><input type="checkbox" data-setting="parallel_accounts"><span>Watch with every account at once</span></label>
@@ -219,20 +395,21 @@
             <input id="farm-channel" placeholder="Top live stream"></label>
           <button id="delete-finished">Delete finished drops</button>
         </div>
-        <div class="card" data-panel="queue">
-          <h3>Add drops automatically</h3>
-          <p class="muted small">New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
+        <div class="card" data-panel="general">
+          <h3>Games to farm by themselves</h3>
+          <p class="muted small"><span class="kick-chip">Kick</span> New drops of these games, also upcoming ones, are added to the queue as soon as Kick lists them (checked every 15 minutes). A drop you remove is not added again.</p>
+          <p class="muted small"><span class="twitch-chip">Twitch</span> Campaigns of these games are farmed without adding them, on a channel you follow or the top stream (see Twitch › Drops).</p>
           <div class="chips" id="auto-games"></div>
           <div class="row">
             <input id="auto-game-input" list="auto-game-list" placeholder="Rust">
             <datalist id="auto-game-list"></datalist>
             <button id="auto-game-add">Add game</button>
           </div>
-          <label class="field">For account
+          <label class="field">Kick account for new drops
             <select id="auto-account"></select></label>
         </div>
-        <div class="card" data-panel="player">
-          <h3>Player</h3>
+        <div class="card" data-panel="kick/player">
+          <h3>Kick player</h3>
           <label class="switch"><input type="checkbox" data-setting="light_mode"><span>Light mode (no video)</span></label>
           <p class="muted small">Watches Kick without Chrome. Switches a drop to the Chrome player when Kick stops counting it.
             Kick counts one stream per account: don't watch Kick on the same account elsewhere (or in a second miner) meanwhile.</p>
@@ -253,8 +430,25 @@
         <div class="card wide" data-panel="notifications">
           <h3>What goes where</h3>
           <label class="switch"><input type="checkbox" data-setting="notifications"><span>Notifications on</span></label>
+          <label class="switch"><input type="checkbox" data-setting="notify_kick"><span>About Kick</span></label>
+          <label class="switch"><input type="checkbox" data-setting="notify_twitch"><span>About Twitch</span></label>
+          <label class="field">Discord and Pushover
+            <select id="notify-batch">
+              <option value="0">Send each one at once</option>
+              <option value="60">Combine what comes within 1 minute</option>
+              <option value="300">Combine what comes within 5 minutes</option>
+              <option value="900">Combine what comes within 15 minutes</option>
+            </select>
+          </label>
           <table class="notify-table" id="notify-table"></table>
-          <p class="muted small">In app is this page's pop-up; Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
+          <p class="muted small">In app is this page's pop-up; Installed app is a push to your phone or computer (turn it on below); Discord and Pushover need their keys below. KDM_NOTIFY_URL, when the container has one, gets every notification.</p>
+        </div>
+        <div class="card" data-panel="notifications">
+          <h3>Installed app</h3>
+          <p class="muted small">Push notifications to this page installed as an app on your phone or computer, also when it's closed.</p>
+          <div id="push-this"></div>
+          <div id="push-devices"></div>
+          <label class="switch"><input type="checkbox" data-setting="notify_pwa_first"><span>Only use Discord and Pushover when no device got the push</span></label>
         </div>
         <div class="card" data-panel="notifications">
           <h3>Discord and Pushover</h3>

@@ -28,7 +28,19 @@ public sealed class RewardEntry
 
     public string Title => Duplicate
         ? WatchMinutes > 0 ? $"Duplicate · +{WatchMinutes} min watch time" : "Duplicate"
-        : string.IsNullOrWhiteSpace(Type) ? Item : $"{Item} {Type}";
+        : string.IsNullOrWhiteSpace(Type) ? ItemName(Item) : $"{ItemName(Item)} {Type}";
+
+    /// <summary>Kick's internal names for some items ("placeholderxp") as people read them ("XP").</summary>
+    public static string ItemName(string item)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(item ?? "", "^placeholder[ _-]?([a-z0-9]+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success)
+        {
+            return item ?? "";
+        }
+        var name = m.Groups[1].Value;
+        return name.Length <= 3 ? name.ToUpperInvariant() : char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant();
+    }
 
     public string Subtitle => Case;
 
@@ -40,6 +52,11 @@ public sealed class RewardEntry
     {
         get
         {
+            // Kick gives some cases a date without a time (00:00:00 UTC): show the day only, not a made-up hour
+            if (ClaimedAt.UtcDateTime.TimeOfDay == TimeSpan.Zero)
+            {
+                return ClaimedAt.UtcDateTime.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+            }
             var local = ClaimedAt.ToLocalTime();
             var days = (DateTime.Today - local.Date).Days;
             return days switch

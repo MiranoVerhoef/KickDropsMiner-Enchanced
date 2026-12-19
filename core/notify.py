@@ -5,6 +5,7 @@ itself (claimed rewards, login needed, queue finished), never a login.
 """
 import json
 import threading
+import time
 import urllib.parse
 import urllib.request
 
@@ -50,15 +51,17 @@ def masked(value):
 EVENTS = {
     "watch_started": "Started watching a streamer",
     "drop_claimed": "Drop claimed",
-    "case_claimed": "Reward case claimed",
+    "case_claimed": "Kick reward case claimed",
     "login_needed": "Login needed",
-    "queue_finished": "Queue finished",
-    "player_problem": "Player can't start or Kick isn't counting",
-    "wont_finish": "Drop can't finish in time",
-    "auto_added": "Drops added automatically",
+    "queue_finished": "Kick queue finished",
+    "player_problem": "Kick player can't start or isn't counting",
+    "wont_finish": "Kick drop can't finish in time",
+    "auto_added": "Kick drops added automatically",
     "update_available": "New version available",
+    "gift_sub": "Twitch gift sub received",
+    "points_goal": "Twitch points enough for a reward",
 }
-CHANNELS = ("app", "discord", "pushover")
+CHANNELS = ("app", "pwa", "discord", "pushover")  # pwa: push to the page installed as an app (Docker)
 
 
 def routes(config):
@@ -88,6 +91,47 @@ def channels(config):
     if user.strip() and token.strip():
         found.append(("Pushover", lambda title, message: send_pushover(user, token, title, message)))
     return found
+
+
+# Messages to Discord and Pushover wait this long so several become one (fewer pushes, less of the
+# Pushover monthly limit). The in-app pop-up is never held back.
+_pending = {}  # channel name: (send, [(title, message)])
+_pending_lock = threading.Lock()
+
+
+def combined(messages):
+    """One (title, message) for a list of them."""
+    if len(messages) == 1:
+        return messages[0]
+    return f"StreamDrop Miner: {len(messages)} updates", "\n".join(f"• {t}: {m}" for t, m in messages)
+
+
+def _flush(name):
+    with _pending_lock:
+        send, messages = _pending.pop(name, (None, []))
+    if send and messages:
+        try:
+            send(*combined(messages))
+        except Exception:
+            pass  # a failed notification never stops the miner
+
+
+def queue(config, title, message, event=None, delay=None):
+    """Send to every configured channel this event is on for, combined with others sent within delay seconds."""
+    delay = int(getattr(config, "notify_batch_seconds", 60) if delay is None else delay)
+    if delay <= 0:
+        return send_all(config, title, message, event=event)
+    for name, send in channels(config):
+        if not wants(config, event, name.lower()):
+            continue
+        with _pending_lock:
+            first = name not in _pending
+            _pending.setdefault(name, (send, []))[1].append((title, message))
+        if first:
+            timer = threading.Timer(delay, _flush, args=(name,))
+            timer.daemon = True
+            timer.start()
+    return {}
 
 
 def send_all(config, title, message, wait=False, event=None):

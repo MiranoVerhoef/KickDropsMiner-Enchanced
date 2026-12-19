@@ -18,8 +18,24 @@ def _flag(value):
     return bool(value)
 
 
+def _seconds(value):
+    try:
+        return max(0, min(900, int(value)))
+    except (TypeError, ValueError):
+        return 60
+
+
 def _as_is(value):
     return value
+
+
+def _ids(value):
+    """A list of ids as strings, each once, in order."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if item not in (None, "") and str(item) not in out:
+            out.append(str(item))
+    return out[:200]
 
 
 def _quality(value):
@@ -39,6 +55,27 @@ def _recent_ids(value):
     return [str(i) for i in value][-KEEP_AUTO_ADDED:] if isinstance(value, list) else []
 
 
+BET_DEFAULTS = {"strategy": "SMART", "percentage": 5, "percentage_gap": 20, "max_points": 50000,
+                "minimum_points": 0, "stealth_mode": True, "delay_mode": "FROM_END", "delay": 6}
+
+
+def _bet(value):
+    """Prediction settings: known keys only, the old miner's defaults for the rest."""
+    result = dict(BET_DEFAULTS)
+    if isinstance(value, dict):
+        for key, default in BET_DEFAULTS.items():
+            got = value.get(key)
+            if isinstance(default, bool):
+                if isinstance(got, bool):
+                    result[key] = got
+            elif isinstance(default, int):
+                if isinstance(got, (int, float)) and not isinstance(got, bool) and got >= 0:
+                    result[key] = int(got)
+            elif isinstance(got, str) and got.strip():
+                result[key] = got.strip().upper()
+    return result
+
+
 # name: (default, how a saved value is read back). Order is the order in config.json.
 SETTINGS = {
     "chromedriver_path": (None, _as_is),
@@ -55,8 +92,12 @@ SETTINGS = {
     "auto_start": (False, _as_is),
     "parallel_accounts": (True, _flag),  # one stream per account at the same time
     "notifications": (True, _flag),
+    "notify_kick": (True, _flag),  # notifications about Kick
+    "notify_twitch": (True, _flag),  # notifications about Twitch
+    "notify_batch_seconds": (60, _seconds),  # Discord/Pushover: combine messages this long
     "discord_webhook": ("", _text),
     "show_in_viewer": (True, _flag),  # Docker: players stay on the screen the viewer shows
+    "notify_pwa_first": (False, _flag),  # Discord/Pushover only when no installed app (PWA) got the push
     "notify_events": ({}, _event_table),  # {event: {channel: on}}; missing means on
     "auto_add_games": ([], _game_names),  # games whose new drops are queued automatically
     "auto_add_account": ("", _text),  # their account ("" = the first)
@@ -68,8 +109,25 @@ SETTINGS = {
     "auto_claim_rewards": (True, _flag),  # Kick's daily, weekly and event reward cases
     "farm_reward_cases": (True, _flag),  # watch for reward cases when no drop needs watching
     "farm_channel": ("", _text),  # favourite channel for that ("" = top live stream)
+    # Twitch channel points (all followed channels; watch time on 2 at a time per account)
+    "twitch_points": (True, _flag),
+    "twitch_bonus_chests": (True, _flag),  # +50 chests and moments
+    "twitch_follow_raids": (True, _flag),
+    "twitch_watch_streaks": (True, _flag),
+    "twitch_chat": (True, _flag),  # sit in chat without typing
+    "twitch_predictions": (True, _flag),
+    "twitch_drops": (True, _flag),  # watch for Twitch drops on followed channels and claim them
+    "twitch_drops_all": (False, _flag),  # also every other game's drops, on channels you don't follow
+    "twitch_added_drops": ([], _ids),  # campaigns added on Browse drops: farmed first, on any channel
+    "twitch_drop_order": ([], _ids),  # your priority order of Twitch campaigns (the arrows on the Main menu)
+    "twitch_drops_followed_only": (False, _flag),
+    "twitch_drops_paused": (False, _flag),
+    "twitch_reward_alerts": ([], _as_is),  # [{account, channel, reward_id, title, cost, notified}]: tell me at this many points
+    "twitch_manual": ([], _as_is),  # Add link: [{id, channel, account, minutes, watched}] Twitch channels to watch  # Stop queue on the Main menu stops Twitch drops too (points go on)  # drops only on channels you follow (added ones excepted)
+    "twitch_bet": (dict(BET_DEFAULTS), _bet),
     "debug": (False, _as_is),
     "accounts": ([], _as_is),  # tidied in _tidy_accounts()
+    "twitch_accounts": ([], _as_is),  # [{login, user_id, name}]; sign-ins are in twitch/accounts/<login>.json
     "default_account_id": (None, _as_is),
     "account_selection_mode": ("default", _as_is),
 }

@@ -36,22 +36,36 @@ public static class WhatsNew
         {
             return Array.Empty<(string, string)>();
         }
-        var notes = new List<(Version Key, string Version, string Text)>();
+        var notes = new List<(Version Key, bool Beta, string Version, string Text)>();
         foreach (var file in Directory.EnumerateFiles(dir, "v*.md"))
         {
             var version = Path.GetFileNameWithoutExtension(file)[1..];
-            if (Version.TryParse(version, out var key))
+            // v3.0.0-beta.md holds the test builds of 3.0.0, newest on top; the real 3.0.0 notes replace it
+            var beta = version.EndsWith("-beta", StringComparison.OrdinalIgnoreCase);
+            if (Version.TryParse(beta ? version[..^5] : version, out var key))
             {
-                notes.Add((key, version, File.ReadAllText(file)));
+                notes.Add((key, beta, beta ? $"{key} test builds" : version, File.ReadAllText(file)));
             }
         }
-        return notes.OrderByDescending(n => n.Key).Take(limit).Select(n => (n.Version, n.Text)).ToList();
+        // test builds first (opened): the release removes the beta file, so the final version shows its own notes
+        return notes.OrderByDescending(n => n.Key).ThenByDescending(n => n.Beta).Take(limit).Select(n => (n.Version, n.Text)).ToList();
+    }
+
+    /// <summary>What was seen: the version, plus the newest test build ("## 3.0.0-beta.11") so each one shows once.</summary>
+    private static string SeenKey(IReadOnlyList<(string Version, string Text)> notes)
+    {
+        var current = CurrentVersion;
+        var top = notes.FirstOrDefault(n => n.Version.StartsWith(current, StringComparison.Ordinal) && n.Version.EndsWith("test builds", StringComparison.Ordinal));
+        var heading = top.Text is null ? null : Regex.Match(top.Text, @"^##\s+(\S+)", RegexOptions.Multiline);
+        return heading is { Success: true } ? $"{current} {heading.Groups[1].Value}" : current;
     }
 
     /// <summary>Shows the dialog once per version (or always with force).</summary>
     public static async Task ShowAsync(XamlRoot root, bool force = false)
     {
         var current = CurrentVersion;
+        var notes = Notes();
+        var key = SeenKey(notes);
         string seen;
         try
         {
@@ -61,11 +75,10 @@ public static class WhatsNew
         {
             seen = "";
         }
-        if (!force && seen == current)
+        if (!force && seen == key)
         {
             return;
         }
-        var notes = Notes();
         if (notes.Count == 0)
         {
             return;
@@ -73,7 +86,7 @@ public static class WhatsNew
         try
         {
             Directory.CreateDirectory(AppPaths.DataDir);
-            File.WriteAllText(SeenFile, current);
+            File.WriteAllText(SeenFile, key);
         }
         catch (IOException)
         {
@@ -88,7 +101,7 @@ public static class WhatsNew
             var (version, text) = notes[i];
             list.Children.Add(new Expander
             {
-                Header = version == current ? $"Version {version} (this version)" : $"Version {version}",
+                Header = version == current || version == $"{current} test builds" ? $"Version {version} (this version)" : $"Version {version}",
                 IsExpanded = i == 0,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -104,7 +117,42 @@ public static class WhatsNew
             XamlRoot = root,
         };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
-        await dialog.ShowAsync();
+
+        // Shown by itself after an update: closes after 20 seconds unless you start reading (as on the Docker page)
+        DispatcherTimer? timer = null;
+        if (!force)
+        {
+            var left = 20;
+            dialog.CloseButtonText = $"Got it ({left})";
+            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (_, _) =>
+            {
+                left--;
+                if (left <= 0)
+                {
+                    timer.Stop();
+                    dialog.Hide();
+                    return;
+                }
+                dialog.CloseButtonText = $"Got it ({left})";
+            };
+            void Stop()
+            {
+                if (timer.IsEnabled)
+                {
+                    timer.Stop();
+                    dialog.CloseButtonText = "Got it";
+                }
+            }
+            dialog.PointerPressed += (_, _) => Stop();
+            dialog.PointerWheelChanged += (_, _) => Stop();
+            dialog.KeyDown += (_, _) => Stop();
+            dialog.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Stop()), true);
+            dialog.AddHandler(UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => Stop()), true);
+            timer.Start();
+        }
+        await dialog.ShowThemedAsync();
+        timer?.Stop();
     }
 
     private static string Plain(string line) => Regex.Replace(line, @"\*\*(.+?)\*\*|`(.+?)`", m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);

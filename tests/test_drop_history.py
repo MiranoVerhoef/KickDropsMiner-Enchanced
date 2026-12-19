@@ -39,6 +39,19 @@ class DropHistoryTests(unittest.TestCase):
         self.assertTrue(first["claimed_at"])
         self.assertEqual("drop_history", self.events[-1]["type"])
 
+    def test_a_bare_twitch_row_gets_the_full_details_later(self):
+        backend = self.make()
+        bare = {"key": "twitch|me|b1", "platform": "twitch", "reward": "Hoodie", "campaign": "Hoodie", "image": "",
+                "campaign_id": "", "game": "Rust", "game_image": "", "claimed_at": "2026-12-01T10:00:00+00:00"}
+        self.assertEqual(1, backend._add_drop_entries([bare]))
+        full = dict(bare, reward="Hazmat Hoodie", campaign="Rust Twitch Drops 42", image="h.png", campaign_id="c9",
+                    game_image="box.png", claimed_at="2026-12-02T10:00:00+00:00")
+        self.assertEqual(0, backend._add_drop_entries([full]))
+        row = backend.drop_history()["history"][0]
+        self.assertEqual(("Hazmat Hoodie", "Rust Twitch Drops 42", "h.png", "box.png", "2026-12-01T10:00:00+00:00"),
+                         (row["reward"], row["campaign"], row["image"], row["game_image"], row["claimed_at"]))
+        self.assertEqual("drop_history", self.events[-1]["type"])
+
     def test_each_reward_is_recorded_once(self):
         backend = self.make()
         pair = (campaign("c1"), reward("r1"))

@@ -13,8 +13,10 @@ public sealed partial class HomePage : Page
     {
         InitializeComponent();
         DataContext = State;
-        Loaded += (_, _) => ApplyCardTheme();
+        Loaded += (_, _) => { ApplyCardTheme(); LayoutQueues(); };
         ActualThemeChanged += (_, _) => ApplyCardTheme();
+        SizeChanged += (_, _) => LayoutQueues();
+        State.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.HasTwitch)) LayoutQueues(); };
         _ = State.RefreshFromBridgeAsync();
     }
 
@@ -25,6 +27,16 @@ public sealed partial class HomePage : Page
         {
             drop.RefreshTheme();
         }
+    }
+
+    /// <summary>Kick and Twitch queues side by side; stacked when the window is narrow or Twitch isn't used.</summary>
+    private void LayoutQueues()
+    {
+        var sideBySide = ActualWidth >= 1000 && State.HasTwitch;
+        TwitchColumn.Width = sideBySide ? new Microsoft.UI.Xaml.GridLength(1, Microsoft.UI.Xaml.GridUnitType.Star) : new Microsoft.UI.Xaml.GridLength(0);
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(TwitchQueue, sideBySide ? 1 : 0);
+        Microsoft.UI.Xaml.Controls.Grid.SetRow(TwitchQueue, sideBySide ? 0 : 1);
+        Queues.ColumnSpacing = sideBySide ? 14 : 0;
     }
 
     /// <summary>Gently pulses the coloured dot on a "Now watching" card.</summary>
@@ -57,7 +69,7 @@ public sealed partial class HomePage : Page
 
     private async Task ShowManualLinkDialogAsync(DropItem? item)
     {
-        var urlBox = new TextBox { PlaceholderText = "https://kick.com/channel" };
+        var urlBox = new TextBox { PlaceholderText = "https://kick.com/channel or twitch.tv/channel" };
         var targetMode = new ComboBox
         {
             Header = "Target handling",
@@ -98,11 +110,29 @@ public sealed partial class HomePage : Page
         };
         minutesBox.IsEnabled = (targetMode.SelectedItem as string) == "Timed Based";
 
+        // A twitch.tv address watches that channel in a Twitch slot: then the Twitch account is asked, not the Kick one.
+        var twitchLogins = State.TwitchLogins.ToArray();
+        var twitchBox = new ComboBox
+        {
+            Header = "Twitch account",
+            ItemsSource = twitchLogins,
+            SelectedIndex = twitchLogins.Length > 0 ? 0 : -1,
+        };
+        void SiteChanged()
+        {
+            var twitch = IsTwitchLink(urlBox.Text);
+            accountBox.Visibility = twitch ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+            twitchBox.Visibility = twitch && twitchLogins.Length > 1 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        }
+        urlBox.TextChanged += (_, _) => SiteChanged();
+        SiteChanged();
+
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(urlBox);
         panel.Children.Add(targetMode);
         panel.Children.Add(minutesBox);
         panel.Children.Add(accountBox);
+        panel.Children.Add(twitchBox);
 
         var dialog = new ContentDialog
         {
@@ -113,7 +143,7 @@ public sealed partial class HomePage : Page
             XamlRoot = XamlRoot
         };
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(urlBox.Text))
+        if (await dialog.ShowThemedAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(urlBox.Text))
         {
             var minutes = (targetMode.SelectedItem as string) == "Timed Based"
                 ? (int)Math.Max(0, minutesBox.Value)
@@ -125,7 +155,8 @@ public sealed partial class HomePage : Page
                 {
                     url = urlBox.Text.Trim(),
                     minutes,
-                    account_id = account?.Id
+                    account_id = account?.Id,
+                    twitch_account = twitchBox.SelectedItem as string,
                 }
                 : new
                 {
@@ -143,6 +174,10 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private static bool IsTwitchLink(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^(?:https?://)?(?:www\.|m\.)?twitch\.tv/[A-Za-z0-9_]{2,25}/?$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     private async void Refresh_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
         await State.RefreshFromBridgeAsync();
@@ -150,6 +185,7 @@ public sealed partial class HomePage : Page
 
     private async void StartQueue_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
+        State.TwitchQueueNow(true);
         var result = await AppServices.Bridge.SendCommandAsync("start_queue");
         if (result.HasValue)
         {
@@ -160,6 +196,7 @@ public sealed partial class HomePage : Page
 
     private async void StopQueue_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
+        State.TwitchQueueNow(false);
         var result = await AppServices.Bridge.SendCommandAsync("stop_queue");
         if (result.HasValue)
         {
@@ -180,27 +217,12 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private async void Edit_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    private async void EditRow_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        if (DropList.SelectedItem is not DropItem item)
+        if (sender is Button { Tag: string id } && State.Drops.FirstOrDefault(d => d.Id == id) is { IsManualLink: true } item)
         {
-            return;
+            await ShowManualLinkDialogAsync(item);
         }
-
-        if (!item.IsManualLink)
-        {
-            var dialog = new ContentDialog
-            {
-                Title = "Campaign drops cannot be edited",
-                Content = "Only manually added stream links can be edited. Campaign drops are managed from Browse Drops.",
-                CloseButtonText = "OK",
-                XamlRoot = XamlRoot
-            };
-            await dialog.ShowAsync();
-            return;
-        }
-
-        await ShowManualLinkDialogAsync(item);
     }
 
     private async void MoveUp_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => await MoveAsync(sender, "up");
@@ -221,17 +243,85 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private async void Remove_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    private async void RemoveRow_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
     {
-        if (DropList.SelectedItem is not DropItem item)
+        if (sender is not Button { Tag: string id } || State.Drops.FirstOrDefault(d => d.Id == id) is not { } item)
         {
             return;
         }
-
         var result = await AppServices.Bridge.SendCommandAsync("remove", new { item_id = item.Id, index = item.Index });
         if (result.HasValue)
         {
             State.ApplyBackendState(result.Value);
         }
+    }
+
+    // ---- the Twitch column ----
+
+    private async void TwitchUp_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => await MoveTwitchAsync(sender, -1);
+
+    private async void TwitchDown_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => await MoveTwitchAsync(sender, 1);
+
+    /// <summary>The arrows change the Twitch order (twitch_drop_order), like on the Docker page.</summary>
+    private async Task MoveTwitchAsync(object sender, int step)
+    {
+        if (sender is not Button { Tag: string id })
+        {
+            return;
+        }
+        var list = State.TwitchQueueRows.Where(r => r.Kind == "campaign" && r.Position >= 0).OrderBy(r => r.Position).Select(r => r.Id).ToList();
+        // campaigns folded away keep their place after the shown ones
+        foreach (var other in State.TwitchDropOrder.Where(x => !list.Contains(x)))
+        {
+            list.Add(other);
+        }
+        var at = list.IndexOf(id);
+        var to = at + step;
+        if (at < 0 || to < 0 || to >= list.Count)
+        {
+            return;
+        }
+        (list[at], list[to]) = (list[to], list[at]);
+        await SaveTwitchAsync(new Dictionary<string, object> { ["twitch_drop_order"] = list });
+    }
+
+    private async void TwitchRemove_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: TwitchQueueRow row })
+        {
+            return;
+        }
+        if (row.Kind == "manual")
+        {
+            var result = await AppServices.Bridge.SendCommandAsync("remove_twitch_link", new { id = row.Id });
+            if (result.HasValue)
+            {
+                State.ApplyBackendState(result.Value);
+            }
+            return;
+        }
+        await SaveTwitchAsync(new Dictionary<string, object>
+        {
+            ["twitch_added_drops"] = State.TwitchAddedDrops.Where(x => x != row.Id).ToList(),
+            ["twitch_drop_order"] = State.TwitchDropOrder.Where(x => x != row.Id).ToList(),
+        });
+    }
+
+    private async Task SaveTwitchAsync(Dictionary<string, object> settings)
+    {
+        var result = await AppServices.Bridge.SendCommandAsync("update_settings", settings);
+        if (result.HasValue)
+        {
+            State.ApplyBackendState(result.Value);
+        }
+        // the miner ranks the campaigns again; the new order comes with the next list
+        await Task.Delay(1500);
+        await State.LoadTwitchDropsAsync();
+    }
+
+    private void TwitchShowAll_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+    {
+        State.ShowAllTwitch = !State.ShowAllTwitch;
+        State.RebuildTwitch();
     }
 }

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -11,6 +11,12 @@ public sealed class AppState : INotifyPropertyChanged
 {
     public ObservableCollection<DropItem> Drops { get; } = [];
     public ObservableCollection<AccountItem> Accounts { get; } = [];
+
+    /// <summary>Kick and Twitch accounts together, for the Accounts page.</summary>
+    public ObservableCollection<AccountItem> AllAccounts { get; } = [];
+    private readonly List<AccountItem> _twitchAccounts = [];
+    /// <summary>The signed-in Twitch accounts' logins (for Add link's account picker).</summary>
+    public IReadOnlyList<string> TwitchLogins => _twitchAccounts.Select(a => a.Login).Where(l => l.Length > 0).ToList();
     public ObservableCollection<LogEntry> Logs { get; } = [];
 
     /// <summary>Rows being watched right now (drops and reward case streams), for the "Now watching" cards.</summary>
@@ -21,6 +27,52 @@ public sealed class AppState : INotifyPropertyChanged
 
     /// <summary>The queue runs but nothing is being watched (checking cases, waiting for a live creator).</summary>
     public bool ShowWaiting { get => _showWaiting; private set => SetField(ref _showWaiting, value); }
+
+    // ---- Twitch on the Main menu and Browse drops ----
+    public ObservableCollection<TwitchDropRow> TwitchDropRows { get; } = [];
+    public ObservableCollection<EarningCard> EarningCards { get; } = [];
+    private bool _hasEarning;
+    public bool HasEarning { get => _hasEarning; private set => SetField(ref _hasEarning, value); }
+    private bool _hasTwitchDropRows;
+    public bool HasTwitchDropRows { get => _hasTwitchDropRows; private set => SetField(ref _hasTwitchDropRows, value); }
+    private string _twitchWaitingText = "";
+    public string TwitchWaitingText { get => _twitchWaitingText; private set => SetField(ref _twitchWaitingText, value); }
+    private bool _hasTwitchWaiting;
+    public bool HasTwitchWaiting { get => _hasTwitchWaiting; private set => SetField(ref _hasTwitchWaiting, value); }
+    // The Main menu as on the Docker page: Kick and Twitch status, "Now watching" for both, two queue columns.
+    public ObservableCollection<object> WatchCards { get; } = [];
+    private bool _hasWatchCards;
+    public bool HasWatchCards { get => _hasWatchCards; private set => SetField(ref _hasWatchCards, value); }
+    public ObservableCollection<TwitchQueueRow> TwitchQueueRows { get; } = [];
+    private bool _hasTwitch;
+    /// <summary>A Twitch account is signed in: the Twitch column and status show.</summary>
+    public bool HasTwitch { get => _hasTwitch; private set => SetField(ref _hasTwitch, value); }
+    private bool _twitchQueueEmpty;
+    public bool TwitchQueueEmpty { get => _twitchQueueEmpty; private set => SetField(ref _twitchQueueEmpty, value); }
+    private bool _kickQueueEmpty = true;
+    public bool KickQueueEmpty { get => _kickQueueEmpty; private set => SetField(ref _kickQueueEmpty, value); }
+    private string _kickStatusText = "Ready";
+    public string KickStatusText { get => _kickStatusText; private set => SetField(ref _kickStatusText, value); }
+    private string _twitchStatusText = "";
+    public string TwitchStatusText { get => _twitchStatusText; private set => SetField(ref _twitchStatusText, value); }
+    private bool _hasTwitchStatus;
+    public bool HasTwitchStatus { get => _hasTwitchStatus; private set => SetField(ref _hasTwitchStatus, value); }
+    public bool ShowAllTwitch { get; set; }
+    public bool TwitchDropsPaused { get; private set; }
+    public string TwitchDropsMode { get; private set; } = "auto";
+    public List<string> TwitchAddedDrops { get; private set; } = [];
+    public List<string> TwitchDropOrder { get; private set; } = [];
+    private List<JsonElement> _twitchManual = [];
+    private readonly HashSet<string> _twitchSearching = [];
+    public bool NotifyKick { get; private set; } = true;
+    public bool NotifyTwitch { get; private set; } = true;
+    public int NotifyBatchSeconds { get; private set; } = 60;
+
+    /// <summary>The backend's twitch_drops answer: accounts with their campaigns (for Browse drops).</summary>
+    public JsonElement? TwitchDrops { get; private set; }
+    private readonly Dictionary<string, (string State, List<string> Watching, int Online)> _twitchLive = [];
+    private DateTimeOffset _twitchDropsLoaded = DateTimeOffset.MinValue;
+    private bool _twitchDropsLoading;
     private const int MaxLogEntries = 2000;
 
     /// <summary>Reward cases still being filled, for every account.</summary>
@@ -130,6 +182,13 @@ public sealed class AppState : INotifyPropertyChanged
                 CampaignStart = Date("campaign_starts_at"),
                 CampaignEnd = Date("campaign_ends_at"),
             });
+        }
+        // newest first: by claim date, or the campaign's dates when Kick didn't keep it
+        var sorted = DropHistory.OrderByDescending(d => d.ClaimedAt ?? d.CampaignStart ?? d.CampaignEnd ?? DateTimeOffset.MinValue).ToList();
+        DropHistory.Clear();
+        foreach (var d in sorted)
+        {
+            DropHistory.Add(d);
         }
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         var weekAgo = DateTimeOffset.Now.AddDays(-7);
@@ -283,6 +342,9 @@ public sealed class AppState : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Backend events a page handles itself: points, subscriptions, twitch_import.</summary>
+    public event Action<string, JsonElement>? PageEvent;
+
     public void ApplyBridgeEvent(JsonElement eventElement)
     {
         void Apply()
@@ -292,7 +354,7 @@ public sealed class AppState : INotifyPropertyChanged
                 var typeValue = type.GetString();
                 if (typeValue == "log" && eventElement.TryGetProperty("log", out var log))
                 {
-                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"));
+                    AddLog(ReadString(log, "drop"), ReadString(log, "creator"), ReadString(log, "message"), ReadString(log, "platform"));
                 }
                 else if (typeValue == "reward_history" && eventElement.TryGetProperty("history", out var history))
                 {
@@ -301,6 +363,14 @@ public sealed class AppState : INotifyPropertyChanged
                 else if (typeValue == "drop_history" && eventElement.TryGetProperty("history", out var drops))
                 {
                     ApplyDropHistory(drops);
+                }
+                else if (typeValue == "twitch_drops")
+                {
+                    _ = LoadTwitchDropsAsync();
+                }
+                else if (typeValue is "points" or "subscriptions" or "twitch_import" or "twitch_login")
+                {
+                    PageEvent?.Invoke(typeValue, eventElement.Clone());
                 }
                 else if (typeValue == "notify")
                 {
@@ -369,12 +439,33 @@ public sealed class AppState : INotifyPropertyChanged
                 ? games.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String).Select(g => g.GetString() ?? "").Where(g => g.Length > 0).ToList()
                 : [];
             AutoAddAccount = ReadString(settings, "auto_add_account");
+            TwitchDropsPaused = ReadBool(settings, "twitch_drops_paused", false);
+            var mode = ReadString(settings, "twitch_drops_mode");
+            TwitchDropsMode = string.IsNullOrEmpty(mode) ? "auto" : mode;
+            TwitchAddedDrops = ReadStrings(settings, "twitch_added_drops");
+            TwitchDropOrder = ReadStrings(settings, "twitch_drop_order");
+            _twitchManual = settings.TryGetProperty("twitch_manual", out var manual) && manual.ValueKind == JsonValueKind.Array
+                ? manual.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).Select(e => e.Clone()).ToList()
+                : [];
+            NotifyKick = ReadBool(settings, "notify_kick", true);
+            NotifyTwitch = ReadBool(settings, "notify_twitch", true);
+            NotifyBatchSeconds = ReadNullableInt(settings, "notify_batch_seconds") ?? 60;
         }
 
         if (root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
         {
             SyncAccounts(accounts);
         }
+        if (root.TryGetProperty("twitch_accounts", out var twitchAccounts) && twitchAccounts.ValueKind == JsonValueKind.Array)
+        {
+            SyncTwitchAccounts(twitchAccounts);
+            RebuildTwitchHome();
+            if (DateTimeOffset.Now - _twitchDropsLoaded > TimeSpan.FromSeconds(60))
+            {
+                _ = LoadTwitchDropsAsync();
+            }
+        }
+        SyncAllAccounts();
         SyncProfile();
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
@@ -387,7 +478,37 @@ public sealed class AppState : INotifyPropertyChanged
             RewardCaseProgress.Sync(RewardCases, rewardCases);
             HasRewardCases = RewardCases.Count > 0;
         }
+        RebuildTwitchHome();
     }
+
+    private static List<string> ReadStrings(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList()
+            : [];
+
+    /// <summary>Start/Stop queue: Twitch shows it at once, like Kick; the backend's answer follows.</summary>
+    public void TwitchQueueNow(bool running)
+    {
+        if (!HasTwitch)
+        {
+            return;
+        }
+        TwitchDropsPaused = !running;
+        _twitchSearching.Clear();
+        _twitchStopped = !running;
+        if (running && TwitchDrops is { } accounts)
+        {
+            foreach (var account in accounts.EnumerateArray())
+            {
+                if (account.TryGetProperty("campaigns", out var c) && c.ValueKind == JsonValueKind.Array && c.GetArrayLength() > 0)
+                {
+                    _twitchSearching.Add(ReadString(account, "login"));
+                }
+            }
+        }
+        RebuildTwitchHome();
+    }
+    private bool _twitchStopped;
 
     // Progress arrives every second. Updating rows in place (instead of Clear + Add)
     // keeps the selection, scroll position and open dialogs intact.
@@ -514,6 +635,378 @@ public sealed class AppState : INotifyPropertyChanged
 
         HasActiveStreams = ActiveStreams.Count > 0;
         ShowWaiting = QueueRunning && !HasActiveStreams;
+        KickQueueEmpty = Drops.Count == 0;
+        RebuildWatchCards();
+    }
+
+    private void SyncTwitchAccounts(JsonElement accounts)
+    {
+        var incoming = accounts.EnumerateArray().ToList();
+        _twitchAccounts.RemoveAll(a => incoming.All(d => ReadString(d, "id") != a.Id));
+        _twitchLive.Clear();
+        foreach (var data in incoming)
+        {
+            var id = ReadString(data, "id");
+            var item = _twitchAccounts.FirstOrDefault(a => a.Id == id);
+            if (item is null)
+            {
+                item = new AccountItem { Id = id, Platform = "twitch", Login = ReadString(data, "login") };
+                _twitchAccounts.Add(item);
+            }
+            item.Name = ReadString(data, "name");
+            item.TwitchState = ReadString(data, "state");
+            var watching = data.TryGetProperty("watching", out var w) && w.ValueKind == JsonValueKind.Array
+                ? w.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList()
+                : [];
+            var online = ReadNullableInt(data, "online") ?? 0;
+            var channels = ReadNullableInt(data, "channels") ?? 0;
+            _twitchLive[item.Login] = (item.TwitchState, watching, online);
+            item.TwitchDetail = item.TwitchState == "running"
+                ? $"{online} of {channels} channels live" + (watching.Count > 0 ? $" · watching {string.Join(", ", watching)}" : "")
+                : ReadString(data, "error");
+        }
+    }
+
+    public async Task LoadTwitchDropsAsync(bool refresh = false)
+    {
+        if (_twitchDropsLoading)
+        {
+            return;
+        }
+        _twitchDropsLoading = true;
+        try
+        {
+            var result = refresh
+                ? await AppServices.Bridge.SendCommandAsync("twitch_drops", new Dictionary<string, object> { ["refresh"] = true })
+                : await AppServices.Bridge.SendCommandAsync("twitch_drops");
+            if (result is { } data && data.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array)
+            {
+                _twitchDropsLoaded = DateTimeOffset.Now;
+                void Apply()
+                {
+                    TwitchDrops = accounts.Clone();
+                    _twitchSearching.Clear();
+                    _twitchStopped = false;
+                    RebuildTwitchHome();
+                    PageEvent?.Invoke("twitch_drops", data.Clone());
+                }
+                if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
+                {
+                    _dispatcherQueue.TryEnqueue(Apply);
+                }
+                else
+                {
+                    Apply();
+                }
+            }
+        }
+        finally
+        {
+            _twitchDropsLoading = false;
+        }
+    }
+
+    private static bool OpenDrop(JsonElement d) =>
+        !ReadBool(d, "claimed") && (ReadNullableInt(d, "subs") ?? 0) == 0 && (ReadNullableInt(d, "required") ?? 0) > 0;
+
+    private static bool ReadBool(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+
+    /// <summary>The Main menu's Twitch parts, as on the Docker page: the status line, the "Now watching" cards,
+    /// the "Earning points now" strip and the Twitch queue column (Add link channels, campaigns in order,
+    /// campaigns that need a linked account). Rows only change where something changed.</summary>
+    private void RebuildTwitchHome()
+    {
+        HasTwitch = _twitchAccounts.Count > 0;
+        var paused = TwitchDropsPaused;
+        var targets = new Dictionary<string, string>();
+        var searching = new HashSet<string>(_twitchSearching);
+        var ranked = new List<(JsonElement C, string Login, int Priority)>();
+        var linking = new List<(JsonElement C, string Login)>();
+        var cards = new List<TwitchWatchCard>();
+        var logins = new HashSet<string>();
+        string Watching(JsonElement c) => _twitchStopped ? "" : ReadString(c, "watching");
+        (string Name, int Current, int Required) DropOf(JsonElement c)
+        {
+            var drops = c.TryGetProperty("drops", out var ds) && ds.ValueKind == JsonValueKind.Array ? ds.EnumerateArray().ToList() : [];
+            var open = drops.Where(OpenDrop).ToList();
+            var d = open.FirstOrDefault(x => (ReadNullableInt(x, "current") ?? 0) < (ReadNullableInt(x, "required") ?? 0));
+            if (d.ValueKind == JsonValueKind.Undefined)
+            {
+                d = open.Count > 0 ? open[0] : drops.Count > 0 ? drops[0] : default;
+            }
+            return d.ValueKind == JsonValueKind.Undefined
+                ? (ReadString(c, "name"), 0, 0)
+                : (ReadString(d, "name"), ReadNullableInt(d, "current") ?? 0, ReadNullableInt(d, "required") ?? 0);
+        }
+        bool HasOpen(JsonElement c) =>
+            c.TryGetProperty("drops", out var ds) && ds.ValueKind == JsonValueKind.Array && ds.EnumerateArray().Any(OpenDrop);
+
+        if (TwitchDrops is { } accounts)
+        {
+            foreach (var account in accounts.EnumerateArray())
+            {
+                var login = ReadString(account, "login");
+                targets[login] = _twitchStopped ? "" : ReadString(account, "target");
+                if (ReadBool(account, "searching"))
+                {
+                    searching.Add(login);
+                }
+                if (!account.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+                foreach (var c in campaigns.EnumerateArray())
+                {
+                    var priority = ReadNullableInt(c, "priority") ?? 0;
+                    if (priority > 0)
+                    {
+                        ranked.Add((c, login, priority));
+                        logins.Add(login);
+                    }
+                    else if (!ReadBool(c, "connected") && ReadBool(c, "cares") && HasOpen(c) && !ReadBool(c, "upcoming"))
+                    {
+                        linking.Add((c, login));
+                    }
+                }
+            }
+            var manyAccounts = accounts.EnumerateArray().Select(a => ReadString(a, "login")).Distinct().Count() > 1;
+            foreach (var account in accounts.EnumerateArray())
+            {
+                if (!account.TryGetProperty("campaigns", out var campaigns) || campaigns.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+                foreach (var c in campaigns.EnumerateArray())
+                {
+                    var channel = Watching(c);
+                    if (channel.Length == 0)
+                    {
+                        continue;
+                    }
+                    var (name, current, required) = DropOf(c);
+                    cards.Add(new TwitchWatchCard
+                    {
+                        Channel = channel,
+                        Subtitle = $"{name} | {ReadString(c, "game")}" + (manyAccounts ? $" | {ReadString(account, "login")}" : ""),
+                        Current = current,
+                        Required = required,
+                        IsAuto = (ReadNullableInt(c, "priority") ?? 0) > 0 && !ReadBool(c, "added"),
+                        AutoTip = "Farmed without adding it: it can run on a channel you follow" + (ReadBool(c, "anywhere") ? ", or the top stream" : "") + ". Add it to put it first.",
+                    });
+                }
+            }
+        }
+
+        // Start queue pressed (or the app just started): "Starting…" until the drop channel is chosen
+        var busy = TwitchDrops is { } all
+            ? all.EnumerateArray().Where(a => a.TryGetProperty("campaigns", out var cs) && cs.ValueKind == JsonValueKind.Array
+                && cs.EnumerateArray().Any(c => Watching(c).Length > 0)).Select(a => ReadString(a, "login")).ToHashSet()
+            : [];
+        var finding = paused ? [] : searching.Where(l => !busy.Contains(l)).ToList();
+        foreach (var login in finding)
+        {
+            cards.Add(new TwitchWatchCard
+            {
+                Starting = true,
+                Channel = login,
+                Subtitle = "Finding the best channel for your drops" + (_twitchAccounts.Count > 1 ? $" · {login}" : ""),
+            });
+        }
+        _twitchCards = cards;
+
+        TwitchStatusText = cards.Any(c => !c.Starting)
+            ? string.Join(" · ", cards.Where(c => !c.Starting).Select(c =>
+                $"Watching {c.Channel}" + (c.Required > 0 ? $" · {DropItem.FormatClock(Math.Max(0, c.Required - c.Current) * 60)} left" : "")))
+            : !HasTwitch ? ""
+            : paused ? "Stopped (Start queue starts drops)"
+            : finding.Count > 0 ? "Finding a drop channel…" : "No drop to watch";
+        HasTwitchStatus = TwitchStatusText.Length > 0;
+
+        // ---- the Twitch queue column ----
+        ranked.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        var ids = ranked.Select(r => ReadString(r.C, "id")).Distinct().ToList();
+        var many = logins.Count > 1;
+        bool Started(JsonElement c) => c.TryGetProperty("drops", out var ds) && ds.ValueKind == JsonValueKind.Array
+            && ds.EnumerateArray().Any(d => (ReadNullableInt(d, "current") ?? 0) > 0 && !ReadBool(d, "claimed"));
+        bool Important(JsonElement c) => Watching(c).Length > 0 || ReadBool(c, "cares") || ReadBool(c, "added") || Started(c);
+        var foldable = ranked.Count(r => !Important(r.C));
+        var shown = ranked.Where(r => ShowAllTwitch || Important(r.C)).ToList();
+        var fallback = TwitchDropsMode == "auto";
+        var rows = new List<TwitchQueueRow>();
+
+        var live = _twitchLive.SelectMany(a => a.Value.Watching.Select(n => $"{a.Key}|{n.ToLowerInvariant()}")).ToHashSet();
+        foreach (var e in _twitchManual)
+        {
+            var channel = ReadString(e, "channel");
+            var account = ReadString(e, "account");
+            var on = live.Contains($"{account}|{channel.ToLowerInvariant()}");
+            var watched = ReadNullableInt(e, "watched") ?? 0;
+            var target = (ReadNullableInt(e, "minutes") ?? 0) * 60;
+            rows.Add(new TwitchQueueRow
+            {
+                Kind = "manual",
+                Id = ReadString(e, "id"),
+                Title = channel,
+                Subtitle = $"twitch.tv/{channel}",
+                Letter = channel.Length > 0 ? channel[..1].ToUpperInvariant() : "?",
+                Current = watched / 60,
+                Required = target / 60,
+                ShowBar = target > 0,
+                Meta = string.Join(" · ", new[] { target > 0 ? $"{DropItem.FormatClock(watched)} / {DropItem.FormatClock(target)}" : $"watched {DropItem.FormatClock(watched)}", many ? account : "" }.Where(x => x.Length > 0)),
+                Status = on ? "Watching" : "Waiting for live",
+                Active = on && !paused,
+                CanRemove = true,
+            });
+        }
+        foreach (var (c, login, _) in shown)
+        {
+            var (name, current, required) = DropOf(c);
+            var watching = Watching(c);
+            var anywhere = ReadBool(c, "anywhere");
+            var connected = ReadBool(c, "connected");
+            var game = ReadString(c, "game");
+            var claiming = required > 0 && current >= required;
+            rows.Add(new TwitchQueueRow
+            {
+                Kind = "campaign",
+                Id = ReadString(c, "id"),
+                Position = ids.IndexOf(ReadString(c, "id")),
+                Count = ids.Count,
+                Title = name,
+                Subtitle = $"{game} · {ReadString(c, "name")}",
+                GameImage = TwitchImages.BoxArt(ReadString(c, "game_image")),
+                Letter = game.Length > 0 ? game[..1].ToUpperInvariant() : "?",
+                Current = current,
+                Required = required,
+                ShowBar = true,
+                Meta = string.Join(" · ", new[]
+                {
+                    watching,
+                    required > 0 ? $"{DropItem.FormatClock(current * 60)} / {DropItem.FormatClock(required * 60)}" : "",
+                    many ? login : "",
+                    connected ? "" : "link your account to claim",
+                }.Where(x => x.Length > 0)),
+                Status = paused ? "Stopped" : claiming ? "Claiming…" : watching.Length > 0 ? "Watching" : finding.Contains(login) ? "Starting…"
+                    : anywhere ? "No channel live" : fallback ? "In line" : "Waiting for a channel you follow",
+                StatusTip = claiming ? "Fully watched. Twitch hands it out shortly and it gets claimed then." : watching.Length > 0 ? "" : anywhere ? "No live stream with drops for this game right now."
+                    : fallback ? "Runs on a channel you follow when one streams the game, or on the top stream when nothing above it can run."
+                    : "Waits until a channel you follow streams this game. Add it to let it use the top stream.",
+                Active = watching.Length > 0 && !paused,
+                CanRemove = ReadBool(c, "added"),
+                IsAuto = (ReadNullableInt(c, "priority") ?? 0) > 0 && !ReadBool(c, "added"),
+                AutoTip = "Farmed without adding it: it can run on a channel you follow" + (anywhere ? ", or the top stream" : "") + ". Add it to put it first.",
+            });
+        }
+        if (foldable > 0)
+        {
+            var hidden = ranked.Count - shown.Count;
+            rows.Add(new TwitchQueueRow
+            {
+                Kind = "note",
+                Subtitle = ShowAllTwitch
+                    ? "Showing every campaign that can run on a channel you follow."
+                    : $"{hidden} more campaign{(hidden == 1 ? "" : "s")} can run on channels you follow.",
+                NoteButton = ShowAllTwitch ? "Show fewer" : "Show them",
+            });
+        }
+        foreach (var (c, login) in linking)
+        {
+            var game = ReadString(c, "game");
+            rows.Add(new TwitchQueueRow
+            {
+                Kind = "link",
+                Id = ReadString(c, "id"),
+                Title = ReadString(c, "name"),
+                Subtitle = game + (many ? $" · {login}" : ""),
+                GameImage = TwitchImages.BoxArt(ReadString(c, "game_image")),
+                Letter = game.Length > 0 ? game[..1].ToUpperInvariant() : "?",
+                Meta = "Link your game account to Twitch, or this campaign won't count.",
+                LinkUrl = ReadString(c, "link_url"),
+                Status = "Not linked",
+            });
+        }
+        SyncList(TwitchQueueRows, rows);
+        TwitchQueueEmpty = HasTwitch && rows.Count == 0;
+
+        // ---- earning points: the channels watched for points (the drop channel is on "Now watching") ----
+        var earning = new List<EarningCard>();
+        var running = _twitchLive.Where(a => a.Value.State == "running").ToList();
+        foreach (var (login, state) in running)
+        {
+            foreach (var name in state.Watching)
+            {
+                if (targets.TryGetValue(login, out var target) && string.Equals(target, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                earning.Add(new EarningCard { Name = name, Subtitle = "Earning points" + (running.Count > 1 ? $" · {login}" : "") });
+            }
+            var rest = state.Online - state.Watching.Count;
+            if (rest > 0)
+            {
+                earning.Add(new EarningCard { Name = $"{rest} more live", Subtitle = "In chat; chests, raids and predictions on", IsChannel = false });
+            }
+        }
+        SyncList(EarningCards, earning);
+        HasEarning = EarningCards.Count > 0;
+        RebuildWatchCards();
+    }
+
+    private List<TwitchWatchCard> _twitchCards = [];
+
+    public void RebuildTwitch() => RebuildTwitchHome();
+
+    /// <summary>"Now watching": Kick drops first, then Twitch; and the status line for both sites.</summary>
+    private void RebuildWatchCards()
+    {
+        var wanted = new List<object>(ActiveStreams);
+        wanted.AddRange(_twitchCards);
+        SyncList(WatchCards, wanted);
+        HasWatchCards = WatchCards.Count > 0;
+
+        var kick = ActiveStreams.Where(d => d.Status == "Watching" && !d.IsRewardCase && d.Creator.Length > 0).ToList();
+        KickStatusText = kick.Count > 0
+            ? string.Join(" · ", kick.Select(d => $"Watching {d.Creator}" + (d.TargetSeconds > 0 ? $" · {DropItem.FormatClock(Math.Max(0, d.TargetSeconds - d.WatchedSeconds))} left" : "")))
+            : string.IsNullOrEmpty(StatusText) ? "Ready" : StatusText;
+    }
+
+    /// <summary>Make a list show these items, touching only the places that differ (no flicker every second).</summary>
+    private static void SyncList<T>(ObservableCollection<T> target, IReadOnlyList<T> wanted)
+    {
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            if (i < target.Count && Equals(target[i], wanted[i]))
+            {
+                continue;
+            }
+            if (i < target.Count)
+            {
+                target[i] = wanted[i];
+            }
+            else
+            {
+                target.Add(wanted[i]);
+            }
+        }
+        while (target.Count > wanted.Count)
+        {
+            target.RemoveAt(target.Count - 1);
+        }
+    }
+
+    private void SyncAllAccounts()
+    {
+        var wanted = Accounts.Concat(_twitchAccounts).ToList();
+        if (wanted.SequenceEqual(AllAccounts))
+        {
+            return;
+        }
+        AllAccounts.Clear();
+        foreach (var account in wanted)
+        {
+            AllAccounts.Add(account);
+        }
     }
 
     private void SyncAccounts(JsonElement accounts)
@@ -713,7 +1206,7 @@ public sealed class AppState : INotifyPropertyChanged
         AddLog(current.Drop, current.Creator, $"Skipped creator: {current.Creator}.");
     }
 
-    public void AddLog(string drop, string creator, string message)
+    public void AddLog(string drop, string creator, string message, string platform = "")
     {
         void Add()
         {
@@ -721,7 +1214,8 @@ public sealed class AppState : INotifyPropertyChanged
             {
                 Drop = drop,
                 Creator = creator,
-                Message = message
+                Message = message,
+                Platform = platform ?? ""
             });
             while (Logs.Count > MaxLogEntries)
             {

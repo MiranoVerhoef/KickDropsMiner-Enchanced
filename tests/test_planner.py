@@ -38,10 +38,33 @@ class RoutingTests(unittest.TestCase):
         backend.config.notifications = True
         backend.config.notify_events = {"queue_finished": {"app": False}}
         backend.emit = mock.Mock()
-        with mock.patch.object(notify, "send_all"):
+        with mock.patch.object(notify, "queue"):
             backend._notify("Queue finished", "done", event="queue_finished")
             backend._notify("Drop claimed", "Rust", event="drop_claimed")
-        self.assertEqual(["Drop claimed"], [c.args[0]["title"] for c in backend.emit.call_args_list])
+        self.assertEqual(["Kick · Drop claimed"], [c.args[0]["title"] for c in backend.emit.call_args_list])
+
+    def test_a_platform_can_be_switched_off(self):
+        backend = backend_with([])
+        backend.config.notifications = True
+        backend.config.notify_twitch = False
+        backend.emit = mock.Mock()
+        with mock.patch.object(notify, "queue") as queued:
+            backend._notify("Drop claimed", "Hoodie", event="drop_claimed", platform="twitch")
+            backend._notify("Drop claimed", "Rust", event="drop_claimed")
+        self.assertEqual(["Kick · Drop claimed"], [c.args[0]["title"] for c in backend.emit.call_args_list])
+        self.assertEqual(1, queued.call_count)
+
+    def test_messages_sent_close_together_go_out_as_one(self):
+        sent = []
+        config = mock.Mock(notify_events={}, notify_batch_seconds=60)
+        with mock.patch.object(notify, "channels", return_value=[("Pushover", lambda t, m: sent.append((t, m)))]), \
+                mock.patch.object(notify.threading, "Timer") as timer:
+            notify.queue(config, "Kick · Drop claimed", "Rust")
+            notify.queue(config, "Twitch · Started watching", "Oilrats")
+            self.assertEqual(1, timer.call_count)
+            notify._flush("Pushover")
+        self.assertEqual([("StreamDrop Miner: 2 updates",
+                           "• Kick · Drop claimed: Rust\n• Twitch · Started watching: Oilrats")], sent)
 
 
 class WatchStartedTests(unittest.TestCase):

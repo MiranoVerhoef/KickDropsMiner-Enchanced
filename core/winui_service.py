@@ -16,11 +16,21 @@ from core.service.notifications import NotificationsMixin
 from core.service.planner import PlannerMixin
 from core.service.transfer import TransferMixin
 from core.service.drop_history import DropHistoryMixin
+from core.service.points import PointsMixin
+from core.service.twitch import TwitchMixin
+from core.service.kick_subs import KickSubsMixin
+
+TWITCH_SWITCHES = ("twitch_points", "twitch_bonus_chests", "twitch_follow_raids", "twitch_watch_streaks",
+                   "twitch_chat", "twitch_predictions", "twitch_drops", "twitch_drops_all", "twitch_drops_followed_only")
+from core.twitch.miner import drops_mode  # noqa: E402
+
+TWITCH_DROP_MODES = {"off": (False, False, False), "followed": (True, False, True),
+                     "auto": (True, False, False), "all": (True, True, False)}  # drops, all, followed only
 
 
 class WinUIBackend(
     AccountsMixin, QueueMixin, RewardCasesMixin, FarmMixin, ProgressMixin, CampaignsMixin, NotificationsMixin,
-    PlannerMixin, TransferMixin, DropHistoryMixin,
+    PlannerMixin, TransferMixin, DropHistoryMixin, PointsMixin, TwitchMixin, KickSubsMixin,
 ):
     """Small command service that owns queue workers outside any UI toolkit."""
 
@@ -79,6 +89,8 @@ class WinUIBackend(
         threading.Thread(target=self._account_check_loop, daemon=True).start()
         threading.Thread(target=self._farm_loop, daemon=True).start()
         threading.Thread(target=self._planner_loop, daemon=True).start()
+        self._twitch_init()
+        self._kick_subs_init()
 
     def handle(self, command, payload=None):
         payload = payload or {}
@@ -93,6 +105,10 @@ class WinUIBackend(
             "remove": self.remove,
             "move_item": self.move_item,
             "test_notification": self.test_notification,
+            "push_info": self.push_info,
+            "push_subscribe": self.push_subscribe,
+            "push_unsubscribe": self.push_unsubscribe,
+            "push_test": self.push_test,
             "export_data": self.export_data,
             "import_data": self.import_data,
             "add_auto_games_now": self.add_auto_games_now,
@@ -113,6 +129,19 @@ class WinUIBackend(
             "check_accounts": self.check_accounts,
             "reward_history": self.reward_history,
             "drop_history": self.drop_history,
+            "points_overview": self.points_overview,
+            "points_channel": self.points_channel,
+            "points_predictions": self.points_predictions,
+            "subscriptions": self.subscriptions,
+            "twitch_import": self.twitch_import,
+            "twitch_login_start": self.twitch_login_start,
+            "twitch_drops": self.twitch_drops,
+            "twitch_login_cancel": self.twitch_login_cancel,
+            "twitch_remove_account": self.twitch_remove_account,
+            "twitch_rename_account": self.twitch_rename_account,
+            "twitch_rewards": self.twitch_rewards,
+            "twitch_reward_alert": self.twitch_reward_alert,
+            "remove_twitch_link": self.remove_twitch_link,
             "shutdown": self.shutdown,
         }
         handler = handlers.get(command)
@@ -147,6 +176,7 @@ class WinUIBackend(
                     if not item.get("claimed")
                 ] + self._farm_rows(),
                 "reward_cases": self._reward_case_rows(),
+                "twitch_accounts": self.twitch_accounts_state(),
                 "settings": {
                     "mute": self.config.mute,
                     "show_in_viewer": bool(getattr(self.config, "show_in_viewer", True)),
@@ -163,6 +193,13 @@ class WinUIBackend(
                     "auto_start": self.config.auto_start,
                     "parallel_accounts": self.config.parallel_accounts,
                     "notifications": self.config.notifications,
+                    "notify_kick": bool(getattr(self.config, "notify_kick", True)),
+                    "twitch_drops_paused": bool(getattr(self.config, "twitch_drops_paused", False)),
+                    "twitch_manual": [dict(e) for e in (getattr(self.config, "twitch_manual", None) or [])],
+                    "twitch_reward_alerts": [dict(e) for e in self._reward_alerts()],
+                    "notify_twitch": bool(getattr(self.config, "notify_twitch", True)),
+                    "notify_batch_seconds": int(getattr(self.config, "notify_batch_seconds", 60)),
+                    "notify_pwa_first": bool(getattr(self.config, "notify_pwa_first", False)),
                     # Keys are never sent back to the screen; only whether they are set.
                     "discord_set": bool(getattr(self.config, "discord_webhook", "")),
                     "profile_account": getattr(self.config, "profile_account", ""),
@@ -180,13 +217,18 @@ class WinUIBackend(
                     "language": self.config.language,
                     "chromedriver_path": self.config.chromedriver_path,
                     "extension_path": self.config.extension_path,
+                    **{key: bool(getattr(self.config, key, True)) for key in TWITCH_SWITCHES},
+                    "twitch_bet": dict(getattr(self.config, "twitch_bet", {}) or {}),
+                    "twitch_added_drops": list(getattr(self.config, "twitch_added_drops", []) or []),
+                    "twitch_drop_order": list(getattr(self.config, "twitch_drop_order", []) or []),
+                    "twitch_drops_mode": drops_mode({k: getattr(self.config, k, False) for k in TWITCH_SWITCHES}),
                 },
             }
 
     def update_settings(self, payload):
         with self._lock:
             for key in ("light_mode", "mute", "hide_player", "mini_player", "force_160p", "auto_start", "dark_mode",
-                        "parallel_accounts", "notifications", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
+                        "parallel_accounts", "notifications", "notify_kick", "notify_twitch", "notify_pwa_first", "close_to_tray", "auto_claim_rewards", "farm_reward_cases"):
                 if key in payload:
                     setattr(self.config, key, bool(payload[key]))
             for key in ("language", "chromedriver_path", "extension_path"):
@@ -214,6 +256,24 @@ class WinUIBackend(
                 self.config.dark_mode = self.config.theme_mode == "dark"
             if "show_in_viewer" in payload:
                 self.config.show_in_viewer = bool(payload["show_in_viewer"])
+            for key in TWITCH_SWITCHES:
+                if key in payload:
+                    setattr(self.config, key, bool(payload[key]))
+            if payload.get("twitch_drops_mode") in TWITCH_DROP_MODES:
+                (self.config.twitch_drops, self.config.twitch_drops_all,
+                 self.config.twitch_drops_followed_only) = TWITCH_DROP_MODES[payload["twitch_drops_mode"]]
+            for key in ("twitch_added_drops", "twitch_drop_order"):
+                if isinstance(payload.get(key), list):
+                    from core.config import _ids
+                    setattr(self.config, key, _ids(payload[key]))
+            if isinstance(payload.get("twitch_bet"), dict):
+                from core.config import _bet
+                self.config.twitch_bet = _bet({**self.config.twitch_bet, **payload["twitch_bet"]})
+            if "notify_batch_seconds" in payload:
+                try:
+                    self.config.notify_batch_seconds = max(0, min(900, int(payload["notify_batch_seconds"])))
+                except (TypeError, ValueError):
+                    pass
             if isinstance(payload.get("notify_events"), dict):
                 table = notify.routes(self.config)
                 for event, row in payload["notify_events"].items():
@@ -235,6 +295,12 @@ class WinUIBackend(
                 # A game just chosen: add its drops now instead of at the next 15-minute round.
                 threading.Thread(target=self._auto_add_drops, daemon=True).start()
             self.config.save()
+            if "twitch_points" in payload or "twitch_drops" in payload:
+                threading.Thread(target=self._twitch_sync_miners, daemon=True).start()
+            if {"twitch_drops", "twitch_drops_all", "twitch_drops_followed_only", "twitch_drops_mode", "twitch_added_drops",
+                "twitch_drop_order", "auto_add_games"} & set(payload):
+                for miner in list(getattr(self, "_twitch_miners", {}).values()):
+                    miner.drops_changed()
             if "show_in_viewer" in payload:
                 self._place_in_viewer(reposition=True)
             for worker in list(self.workers.values()):
@@ -255,6 +321,7 @@ class WinUIBackend(
                 return {"ok": True}
             self._shutting_down = True
         self.stop_queue()
+        self._twitch_stop_all()
         for driver in list(self._login_drivers.values()):
             try:
                 driver.quit()
@@ -281,12 +348,15 @@ class WinUIBackend(
         except Exception:
             pass
 
-    def _log(self, message, drop=None, creator=None):
+    def _log(self, message, drop=None, creator=None, platform=None):
+        if platform is None:  # Twitch lines say so; a line about a drop or creator is Kick; the rest is general
+            platform = "kick" if (drop or creator) else ""
         record = {
             "time": time.strftime("%H:%M:%S"),
             "message": message,
             "drop": drop or "",
             "creator": creator or "",
+            "platform": platform,
         }
         self.emit({"type": "log", "log": record})
 

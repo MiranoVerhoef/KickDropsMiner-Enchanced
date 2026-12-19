@@ -104,7 +104,8 @@ jobs:
         shell: bash
         run: |
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' winui/KickDropsMiner.WinUI/KickDropsMiner.WinUI.csproj | head -1)
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then version="$version-pr${{ github.event.number }}"; else version="$version-edge"; fi
+          beta=$(sed -n "s/^## \($version-beta\.[0-9]*\)\s*$/\1/p" "docs/release-notes/v$version-beta.md" 2>/dev/null | head -1)
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then version="${beta:-$version-pr${{ github.event.number }}}"; else version="$version-edge"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "App version: $version"
 

@@ -11,7 +11,7 @@
 
 <sub>Formerly Kick Drop Miner.</sub>
 
-[![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=53fc18&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-53fc18?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/streamdropminer) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-53fc18?style=flat-square&labelColor=1b1b1b)
+[![Latest release](https://img.shields.io/github/v/release/BlameTheDNS/StreamDropMiner?style=flat-square&label=release&color=ffb020&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) [![Downloads](https://img.shields.io/github/downloads/BlameTheDNS/StreamDropMiner/total?style=flat-square&color=ffb020&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/releases) [![Docker image](https://img.shields.io/badge/docker-ghcr.io-ffb020?style=flat-square&labelColor=1b1b1b)](https://github.com/BlameTheDNS/StreamDropMiner/pkgs/container/streamdropminer) ![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20Docker-ffb020?style=flat-square&labelColor=1b1b1b)
 
 [**Download for Windows**](https://github.com/BlameTheDNS/StreamDropMiner/releases/latest) &nbsp;·&nbsp; [**Run with Docker**](#docker) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [FAQ](#faq)
 
@@ -211,6 +211,8 @@ Not yet: Google publishes no Chrome for ARM Linux, so the Docker image is x86-64
 
 <div align="center">
 
-Based on the original Kick Drop Miner by [HyperBeats](https://github.com/HyperBeats). Not affiliated with Kick.
+Based on the original Kick Drop Miner by [HyperBeats](https://github.com/HyperBeats). The Twitch part builds on [Twitch Channel Points Miner](https://github.com/mpforce1/Twitch-Channel-Points-Miner) (GPL-3.0). Not affiliated with Kick or Twitch.
+
+Licensed under the [GNU GPL v3.0](LICENSE).
 
 </div>

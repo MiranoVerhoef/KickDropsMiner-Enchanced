@@ -2,19 +2,73 @@
 from __future__ import annotations
 
 from core.service.common import *  # noqa: F401,F403  (imports and constants shared by the backend)
+from core import webpush
 
 
 class NotificationsMixin:
     """Part of WinUIBackend: notifications (app, Discord, Pushover) and the Docker viewer."""
 
-    def _notify(self, title, message, event=None):
-        """Show a notification in the app and send it to Discord and Pushover, as Settings routes the event."""
+    def _notify(self, title, message, event=None, platform="kick"):
+        """Show a notification in the app and send it to Discord and Pushover, as Settings routes the event.
+        platform: kick, twitch, or None for the app itself (updates); each platform can be switched off."""
+        if platform and not getattr(self.config, f"notify_{platform}", True):
+            return
+        if platform:
+            title = f"{'Twitch' if platform == 'twitch' else 'Kick'} · {title}"
         if getattr(self.config, "notifications", True) and notify.wants(self.config, event, "app"):
             self.emit({"type": "notify", "title": title, "message": message})
+        pwa = notify.wants(self.config, event, "pwa") and bool(webpush.devices())
+        if pwa and getattr(self.config, "notify_pwa_first", False):
+            # the installed app first; Discord and Pushover only when no device got it
+            def push_then_rest():
+                if not self._push(title, message):
+                    self._notify_rest(title, message, event)
+            threading.Thread(target=push_then_rest, daemon=True).start()
+            return
+        if pwa:
+            threading.Thread(target=self._push, args=(title, message), daemon=True).start()
+        self._notify_rest(title, message, event)
+
+    def _push(self, title, message, only=None):
+        delivered = webpush.send(title, message, only=only)
+        if webpush.last_error:
+            self._log(f"Push to the installed app failed: {webpush.last_error}", "Notifications", "")
+        return delivered
+
+    def _notify_rest(self, title, message, event):
         try:
-            notify.send_all(self.config, title, message, event=event)
+            notify.queue(self.config, title, message, event=event)
         except Exception as exc:
             debug_print(f"DEBUG: Sending notification failed: {exc}")
+
+    # ---- the installed app (PWA): push to phones and computers -------------------------------
+
+    def push_info(self, _payload=None):
+        """What the page needs to sign a device up, and the devices signed up."""
+        if not webpush.available():
+            return {"ok": True, "available": False, "devices": []}
+        try:
+            key = webpush.public_key()
+        except Exception as exc:
+            return {"ok": False, "error": f"Couldn't make the push key: {exc}"}
+        return {"ok": True, "available": True, "public_key": key, "devices": webpush.public_devices()}
+
+    def push_subscribe(self, payload):
+        try:
+            webpush.add((payload or {}).get("subscription"), (payload or {}).get("name"))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "devices": webpush.public_devices()}
+
+    def push_unsubscribe(self, payload):
+        webpush.remove(str((payload or {}).get("endpoint") or ""))
+        return {"ok": True, "devices": webpush.public_devices()}
+
+    def push_test(self, payload=None):
+        endpoint = (payload or {}).get("endpoint") or None
+        if self._push("StreamDrop Miner", "Test notification: this device gets them.", only=endpoint):
+            return {"ok": True, "message": "Sent"}
+        return {"ok": False, "error": f"The push didn't go through: {webpush.last_error or 'no device signed up'}"}
 
     def _worker_log(self, item_id, message):
         with self._lock:

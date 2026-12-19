@@ -51,6 +51,8 @@ VNC_INTERNAL = ("127.0.0.1", 6080)
 VNC_TOKEN = secrets.token_urlsafe(24)
 VNC_ENABLED = os.environ.get("KDM_VNC", "1") == "1"
 
+MAX_BODY = 300 * 1024 * 1024  # a zip of the old Twitch miner's folder, base64 in JSON
+
 # Commands the web interface may run. "shutdown" stays with the container.
 ALLOWED_COMMANDS = {
     "state", "cached_drops", "add_manual", "edit_manual", "fetch_drops", "add_campaign",
@@ -58,6 +60,9 @@ ALLOWED_COMMANDS = {
     "remove_account", "rename_account", "start_login", "finish_login", "cancel_login",
     "login_password", "login_code",
     "update_settings", "sync_progress", "reward_history", "drop_history",
+    "points_overview", "points_channel", "points_predictions", "subscriptions", "twitch_import",
+    "twitch_login_start", "twitch_login_cancel", "twitch_remove_account", "twitch_rename_account", "remove_twitch_link", "twitch_drops",
+    "twitch_rewards", "twitch_reward_alert", "push_info", "push_subscribe", "push_unsubscribe", "push_test",
     "export_data", "import_data", "add_auto_games_now",
 }
 # Lowest stream resolution (160p) unless KDM_LOW_BANDWIDTH=0.
@@ -70,7 +75,9 @@ BLOCKED_SETTINGS = {"chromedriver_path", "extension_path", "hide_player", "mini_
 
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
-PUBLIC_FILES = {"/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/apple-touch-icon.png"}
+# Phones and desktop shortcuts fetch these without the password when installing the page.
+PUBLIC_FILES = {"/manifest.webmanifest", "/favicon.ico", "/apple-touch-icon.png", "/icon-maskable.png",
+                *(f"/icon-{size}.png" for size in (32, 48, 96, 192, 256, 512))}
 
 
 def apply_container_settings(backend):
@@ -177,7 +184,31 @@ def release_notes(limit=8):
         with open(os.path.join(NOTES_DIR, name), encoding="utf-8") as file:
             notes.append((key, {"version": version, "text": file.read()}))
     notes.sort(key=lambda entry: entry[0], reverse=True)
-    return [note for _, note in notes[:limit]]
+    return test_build_notes() + [note for _, note in notes[:limit]]
+
+
+def test_build_notes(running=None):
+    """For a test build (3.0.0-beta.N): the changes per beta, up to this one, newest first."""
+    running = running if running is not None else os.environ.get("KDM_VERSION", "")
+    if "-beta." not in running:
+        return []
+    base = running.split("-beta.")[0]
+    try:
+        with open(os.path.join(NOTES_DIR, f"v{base}-beta.md"), encoding="utf-8") as file:
+            text = file.read()
+    except OSError:
+        return []
+    out = []
+    for block in text.split("\n## ")[1:]:
+        title, _, body = block.partition("\n")
+        version = title.strip()
+        try:
+            newer = int(version.split("-beta.")[1]) > int(running.split("-beta.")[1])
+        except (IndexError, ValueError):
+            continue
+        if not newer:
+            out.append({"version": version, "text": body.strip()})
+    return out
 
 
 class UpdateCheck:
@@ -332,11 +363,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(503, {"ok": False, "error": "Starting up"})
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                return self._send_json(413, {"ok": False, "error": "Upload too big (max 300 MB)."})
             payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
             if not isinstance(payload, dict):
                 payload = {}
         except Exception:
             return self._send_json(400, {"ok": False, "error": "Invalid JSON"})
+        if command == "twitch_import":
+            payload.pop("path", None)  # the web page uploads the zip; it never names files in the container
         if command == "update_settings":
             payload = {key: value for key, value in payload.items() if key not in BLOCKED_SETTINGS}
         try:

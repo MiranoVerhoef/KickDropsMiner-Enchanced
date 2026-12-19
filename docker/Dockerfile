@@ -33,12 +33,14 @@ RUN pip install --no-cache-dir --no-deps websockify \
 
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+ && pip install --no-cache-dir pywebpush
 
 COPY core ./core
 COPY utils ./utils
 COPY docker ./docker
 COPY docs/release-notes ./docs/release-notes
+COPY LICENSE ./LICENSE
 
 # Shown in the web interface; the workflow passes the app version.
 ARG KDM_VERSION=dev
