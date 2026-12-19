@@ -89,7 +89,7 @@ class PwaFirstTests(unittest.TestCase):
             notify_pwa_first = pwa_first
 
         backend = NotificationsMixin()
-        backend.config, backend.emit = Config(), lambda event: None
+        backend.config, backend.emit, backend._log = Config(), lambda event: None, lambda *a, **k: None
         queued, pushed = [], []
 
         def start_now(target, args=(), daemon=None):
@@ -108,3 +108,10 @@ class PwaFirstTests(unittest.TestCase):
     def test_pwa_first_skips_the_rest_when_a_device_got_it(self):
         self.assertEqual((1, 0), self.run_notify(True, 1))
         self.assertEqual((1, 1), self.run_notify(True, 0))  # nobody got it: Discord/Pushover after all
+
+
+class ContactTests(unittest.TestCase):
+    def test_contact_is_a_sub_pywebpush_accepts(self):
+        # py_vapid only takes mailto: or a bare https host; anything else stops every push before it is sent
+        import re
+        self.assertRegex(webpush.CONTACT, re.compile(r"^https://[\w-]+\.[\w.-]+$"))

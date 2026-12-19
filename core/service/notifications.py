@@ -21,13 +21,19 @@ class NotificationsMixin:
         if pwa and getattr(self.config, "notify_pwa_first", False):
             # the installed app first; Discord and Pushover only when no device got it
             def push_then_rest():
-                if not webpush.send(title, message):
+                if not self._push(title, message):
                     self._notify_rest(title, message, event)
             threading.Thread(target=push_then_rest, daemon=True).start()
             return
         if pwa:
-            threading.Thread(target=webpush.send, args=(title, message), daemon=True).start()
+            threading.Thread(target=self._push, args=(title, message), daemon=True).start()
         self._notify_rest(title, message, event)
+
+    def _push(self, title, message, only=None):
+        delivered = webpush.send(title, message, only=only)
+        if webpush.last_error:
+            self._log(f"Push to the installed app failed: {webpush.last_error}", "Notifications", "")
+        return delivered
 
     def _notify_rest(self, title, message, event):
         try:
@@ -60,9 +66,9 @@ class NotificationsMixin:
 
     def push_test(self, payload=None):
         endpoint = (payload or {}).get("endpoint") or None
-        if webpush.send("StreamDrop Miner", "Test notification: this device gets them.", only=endpoint):
+        if self._push("StreamDrop Miner", "Test notification: this device gets them.", only=endpoint):
             return {"ok": True, "message": "Sent"}
-        return {"ok": False, "error": "No device got it. Turn notifications on for this device again."}
+        return {"ok": False, "error": f"The push didn't go through: {webpush.last_error or 'no device signed up'}"}
 
     def _worker_log(self, item_id, message):
         with self._lock:

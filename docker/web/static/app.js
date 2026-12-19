@@ -1973,7 +1973,7 @@ async function renderPush() {
     const known = sub && pushState.devices.some((d) => d.endpoint === sub.endpoint);
     if (known) {
       say("On for this device.",
-        h("button", { onclick: async () => { const r = await command("push_test", { endpoint: sub.endpoint }); toast(r.ok ? "Test sent" : "Test failed", r.ok ? "Check this device." : r.error); } }, "Send test"),
+        h("button", { onclick: async () => { const r = await command("push_test", { endpoint: sub.endpoint }); if (r.ok) toast("Test sent", "Check this device."); } }, "Send test"),
         h("button", { onclick: async () => { await command("push_unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe().catch(() => {}); loadPush(); } }, "Turn off"));
     } else if (Notification.permission === "denied") {
       say("Notifications are blocked for this page. Allow them in the browser's or phone's settings, then come back here.");

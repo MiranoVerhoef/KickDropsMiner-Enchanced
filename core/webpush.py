@@ -16,10 +16,12 @@ from utils.helpers import DATA_DIR
 
 KEY_FILE = os.path.join(DATA_DIR, "webpush_key.pem")
 DEVICES_FILE = os.path.join(DATA_DIR, "webpush_devices.json")
-# Push services want a contact for the sender: the project's page, nothing personal.
-CONTACT = "https://github.com/BlameTheDNS/StreamDropMiner"
+# Push services want a contact for the sender: nothing personal. pywebpush only takes a bare https
+# address (no path) or a mailto: here and refuses to send anything else.
+CONTACT = "https://github.com"
 
 _lock = threading.Lock()
+last_error = ""  # why the last push failed, for the log and the test button
 
 
 def available():
@@ -106,7 +108,9 @@ def public_devices():
 def send(title, message, url="./", only=None):
     """Push to every device (or the one endpoint in only). Returns how many got it.
     Devices the push service says are gone are dropped."""
+    global last_error
     if not available():
+        last_error = "pywebpush isn't installed"
         return 0
     from pywebpush import WebPushException, webpush
     targets = [d for d in devices() if only is None or d["endpoint"] == only]
@@ -114,18 +118,21 @@ def send(title, message, url="./", only=None):
         return 0
     _ensure_key()
     payload = json.dumps({"title": title, "body": message, "url": url, "tag": f"sdm-{int(time.time() * 1000)}"})
-    delivered, gone = 0, []
+    delivered, gone, errors = 0, [], []
     for device in targets:
         try:
             webpush({"endpoint": device["endpoint"], "keys": device["keys"]}, payload, vapid_private_key=KEY_FILE,
                     vapid_claims={"sub": CONTACT}, ttl=6 * 3600, timeout=10)
             delivered += 1
         except WebPushException as exc:
-            status = getattr(getattr(exc, "response", None), "status_code", None)
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
             if status in (404, 410):
                 gone.append(device["endpoint"])
-        except Exception:
-            pass  # a failed push never stops the miner
+            errors.append(f"{device.get('name') or 'Device'}: {status or ''} {(getattr(response, 'text', '') or str(exc))[:200]}".strip())
+        except Exception as exc:  # a failed push never stops the miner
+            errors.append(f"{device.get('name') or 'Device'}: {type(exc).__name__}: {exc}"[:300])
     for endpoint in gone:
         remove(endpoint)
+    last_error = "; ".join(errors)
     return delivered
