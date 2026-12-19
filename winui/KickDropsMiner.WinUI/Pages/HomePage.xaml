@@ -91,7 +91,13 @@
                         <Border Grid.Column="1" Padding="5,0" CornerRadius="3" Background="#9146FF" VerticalAlignment="Center">
                             <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="White" Text="Twitch" />
                         </Border>
-                        <TextBlock Grid.Column="2" FontSize="15" FontWeight="SemiBold" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                            <Border Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind TwitchBrush}" VerticalAlignment="Center"
+                                    Visibility="{x:Bind AutoVisibility}" ToolTipService.ToolTip="{x:Bind AutoTip}">
+                                <TextBlock FontSize="11" Foreground="{x:Bind TwitchBrush}" Text="Auto" />
+                            </Border>
+                        </StackPanel>
                         <Border Grid.Column="3" Padding="8,2" VerticalAlignment="Center" BorderBrush="{x:Bind TwitchBrush}" BorderThickness="1" CornerRadius="10">
                             <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{x:Bind TwitchBrush}" Text="{x:Bind PillText}" />
                         </Border>
@@ -239,7 +245,17 @@
                             </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock FontWeight="SemiBold" Text="{x:Bind Title}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock FontWeight="SemiBold" Text="{x:Bind Title}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                <Border Grid.Column="1" Padding="6,0" CornerRadius="8" BorderThickness="1" BorderBrush="{x:Bind TwitchBrush}"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{x:Bind AutoVisibility}" ToolTipService.ToolTip="{x:Bind AutoTip}">
+                                    <TextBlock FontSize="11" Foreground="{x:Bind TwitchBrush}" Text="Auto" />
+                                </Border>
+                            </Grid>
                             <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Subtitle}" TextTrimming="CharacterEllipsis" />
                             <ProgressBar Margin="0,4,0,0" Foreground="{x:Bind TwitchBrush}" Maximum="100" Value="{x:Bind Percent}" Visibility="{x:Bind BarVisibility}" />
                             <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Meta}" TextWrapping="WrapWholeWords" Visibility="{x:Bind MetaVisibility}" />

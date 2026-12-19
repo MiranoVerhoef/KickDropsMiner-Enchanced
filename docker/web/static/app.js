@@ -331,11 +331,16 @@ function twitchWatchCard(w) {
     h("div", { class: "watch-head" },
       h("span", { class: "dot", style: `background:${color}` }),
       h("span", { class: "twitch-chip" }, "Twitch"),
-      h("b", {}, w.channel),
+      h("b", {}, w.channel, autoBadge(w.campaign)),
       h("span", { class: "pill", style: `color:${color};border-color:${color}` }, "LIVE")),
     h("div", { class: "sub" }, `${d.name} | ${w.campaign.game}${many ? ` | ${w.login}` : ""}`),
     bar(d.required ? d.current * 100 / d.required : 0, color),
     h("div", { class: "sub" }, `${clock(d.current * 60)} of ${clock(d.required * 60)} · ${clock(Math.max(0, d.required - d.current) * 60)} left`));
+}
+
+// "Auto" next to a Twitch campaign that is farmed without being added (as on Browse drops).
+function autoBadge(c) {
+  return c.priority > 0 && !c.added ? h("span", { class: "badge auto", title: "Farmed without adding it: it can run on a channel you follow" + (c.anywhere ? ", or the top stream" : "") + ". Add it to put it first." }, "Auto") : null;
 }
 
 // Like Kick's "Starting…" card: Start queue was pressed and the drop channel is being found.
@@ -836,7 +841,7 @@ function renderTwitchQueue() {
       [h("div", { class: "drop-cell" },
         c.game_image ? h("img", { class: "game-icon", src: boxArt(c.game_image), alt: "", loading: "lazy" }) : h("span", { class: "game-icon letter" }, (c.game || "?").slice(0, 1)),
         h("div", { class: "drop-body" },
-          h("div", { class: "drop-title" }, d.name),
+          h("div", { class: "drop-title" }, d.name, autoBadge(c)),
           h("div", { class: "url" }, `${c.game} · ${c.name}`),
           bar(d.required ? d.current * 100 / d.required : 0, cssVar("--twitch")),
           h("div", { class: "qmeta" }, [c.watching, d.required ? `${clock(d.current * 60)} / ${clock(d.required * 60)}` : "", many ? login : "",

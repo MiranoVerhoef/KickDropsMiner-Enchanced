@@ -791,6 +791,8 @@ public sealed class AppState : INotifyPropertyChanged
                         Subtitle = $"{name} | {ReadString(c, "game")}" + (manyAccounts ? $" | {ReadString(account, "login")}" : ""),
                         Current = current,
                         Required = required,
+                        IsAuto = (ReadNullableInt(c, "priority") ?? 0) > 0 && !ReadBool(c, "added"),
+                        AutoTip = "Farmed without adding it: it can run on a channel you follow" + (ReadBool(c, "anywhere") ? ", or the top stream" : "") + ". Add it to put it first.",
                     });
                 }
             }
@@ -892,6 +894,8 @@ public sealed class AppState : INotifyPropertyChanged
                     : "Waits until a channel you follow streams this game. Add it to let it use the top stream.",
                 Active = watching.Length > 0 && !paused,
                 CanRemove = ReadBool(c, "added"),
+                IsAuto = (ReadNullableInt(c, "priority") ?? 0) > 0 && !ReadBool(c, "added"),
+                AutoTip = "Farmed without adding it: it can run on a channel you follow" + (anywhere ? ", or the top stream" : "") + ". Add it to put it first.",
             });
         }
         if (foldable > 0)

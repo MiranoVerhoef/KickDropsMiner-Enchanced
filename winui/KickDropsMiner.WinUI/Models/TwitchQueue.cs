@@ -13,6 +13,10 @@ public sealed record TwitchWatchCard
     public int Current { get; init; }
     public int Required { get; init; }
     public bool Starting { get; init; }
+    /// <summary>Farmed without being added ("Auto" on Browse drops too).</summary>
+    public bool IsAuto { get; init; }
+    public string AutoTip { get; init; } = "";
+    public Visibility AutoVisibility => IsAuto && !Starting ? Visibility.Visible : Visibility.Collapsed;
 
     public string Title => Starting ? "Starting…" : Channel;
     public string PillText => Starting ? "Starting" : "LIVE";
@@ -48,6 +52,9 @@ public sealed record TwitchQueueRow
     public string GameImage { get; init; } = "";
     public string Letter { get; init; } = "?";
     public string NoteButton { get; init; } = "";
+    /// <summary>Farmed without being added ("Auto" on Browse drops too).</summary>
+    public bool IsAuto { get; init; }
+    public string AutoTip { get; init; } = "";
 
     public bool IsNote => Kind == "note";
     public Visibility RowVisibility => IsNote ? Visibility.Collapsed : Visibility.Visible;
@@ -69,6 +76,7 @@ public sealed record TwitchQueueRow
     public Brush TwitchBrush => DropEntry.BrushFor("twitch");
     /// <summary>The green "Watching" pill shows over the grey one (theme brushes come from the XAML).</summary>
     public Visibility ActiveVisibility => Active ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility AutoVisibility => IsAuto ? Visibility.Visible : Visibility.Collapsed;
     public double UpOpacity => CanUp ? 1 : 0.3;
     public double DownOpacity => CanDown ? 1 : 0.3;
 }
