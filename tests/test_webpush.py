@@ -10,10 +10,15 @@ from unittest import mock
 from core import webpush
 
 # loaded before the tests patch sys.modules, which would otherwise unload them half-way
-from cryptography.hazmat.primitives import serialization  # noqa: F401,E402
-from cryptography.hazmat.primitives.asymmetric import ec  # noqa: F401,E402
+try:
+    from cryptography.hazmat.primitives import serialization  # noqa: F401
+    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: F401
+    HAVE_CRYPTO = True
+except ImportError:  # only the Docker image has it (with pywebpush)
+    HAVE_CRYPTO = False
 
 
+@unittest.skipUnless(HAVE_CRYPTO, "cryptography is only in the Docker image")
 class WebPushTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.mkdtemp()
